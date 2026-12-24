@@ -13,62 +13,106 @@ struct TerminalSheet: View {
     @State private var busy = false
     @State private var problem: String?
     @State private var confirming = false
+    @State private var debugging = false
     @FocusState private var focused: Bool
 
     private var ready: Bool { !busy && problem == nil && lease != nil && phase == .active }
+
+    private var debugOnly: Bool { lease?.debugOnly == true }
+    private var showsInput: Bool { lease != nil && !debugging && !debugOnly }
+    private var endTitle: String { debugOnly ? "End session" : "End terminal" }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Temporary snapshot · 5 minutes · No network", systemImage: "clock")
                     .font(.callout.weight(.medium))
-                Text("Changes are discarded. Output shows the most recent 32 KB. Detach to return before the session expires.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    debugOnly
+                        ? "Debug an isolated copy. Shell access to the Local Agent is unavailable."
+                        : "Changes are discarded. Output shows the most recent 32 KB. Detach to return before expiration."
+                )
+                .font(.caption).foregroundStyle(.secondary)
                 if let lease {
                     Text("Revision \(lease.revision.prefix(12))").font(.caption.monospaced())
                 }
-                transcript
+                if debugging, let lease, supportsDebugging(lease) {
+                    DebuggerControls(
+                        lease: lease, ready: ready,
+                        scope: DebuggerPreferences.Scope(
+                            server: workspace.apiRoot, authority: catalog.draftScope, session: id),
+                        read: { path in try await source(path, in: lease) },
+                        send: { action in Task { await debug(action) } }
+                    )
+                    .id(lease.id)
+                } else if debugOnly {
+                    Label("No debugger available for this snapshot", systemImage: "ladybug")
+                } else if lease == nil && problem == nil {
+                    ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    transcript
+                }
                 if let problem {
                     Text(problem).font(.callout).textSelection(.enabled)
                     Button("Reconnect") { Task { await connect() } }.disabled(busy)
                 }
-                HStack {
-                    TextField("Enter a line", text: $input)
-                        .font(.system(.body, design: .monospaced))
-                        .textFieldStyle(.roundedBorder)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .focused($focused)
-                        .onSubmit { Task { await send(interrupt: false) } }
-                        .disabled(!ready)
-                    Button("Send", systemImage: "arrow.up.circle.fill") {
-                        Task { await send(interrupt: false) }
+                if showsInput {
+                    HStack {
+                        TextField("Enter a line", text: $input)
+                            .font(.system(.body, design: .monospaced))
+                            .textFieldStyle(.roundedBorder)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                            #endif
+                            .focused($focused)
+                            .onSubmit { Task { await send(interrupt: false) } }
+                            .disabled(!ready)
+                        Button("Send", systemImage: "arrow.up.circle.fill") {
+                            Task { await send(interrupt: false) }
+                        }
+                        .labelStyle(.iconOnly)
+                        .disabled(!ready || !CodeShell.accepts(input))
                     }
-                    .labelStyle(.iconOnly)
-                    .disabled(!ready || !CodeShell.accepts(input))
+                    if !CodeShell.accepts(input) { Text("Send one line without control characters.").font(.caption) }
                 }
-                if !CodeShell.accepts(input) { Text("Send one line without control characters.").font(.caption) }
                 HStack {
-                    Button("Ctrl+C") { Task { await send(interrupt: true) } }
-                        .disabled(!ready)
-                        .keyboardShortcut(".", modifiers: .command)
+                    if showsInput {
+                        Button("Ctrl+C") { Task { await send(interrupt: true) } }
+                            .disabled(!ready)
+                            .keyboardShortcut(".", modifiers: .command)
+                    }
                     if busy { ProgressView().controlSize(.small) }
                     Spacer()
-                    Button("End terminal", role: .destructive) { confirming = true }
+                    Button(endTitle, role: .destructive) { confirming = true }
                         .disabled(lease == nil || busy)
-                        .confirmationDialog("End the shell and discard its changes?", isPresented: $confirming, titleVisibility: .visible) {
-                            Button("End terminal", role: .destructive) { Task { await close() } }
+                        .confirmationDialog(
+                            "End this session and discard the isolated copy?", isPresented: $confirming,
+                            titleVisibility: .visible
+                        ) {
+                            Button(endTitle, role: .destructive) { Task { await close() } }
                         }
                 }
             }
             .padding()
-            .navigationTitle("Terminal")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Detach") { dismiss() }.disabled(busy) } }
+            .navigationTitle(debugOnly ? "Debugger" : "Terminal")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Detach") { dismiss() }.disabled(busy) }
+                if let lease, !debugOnly, supportsDebugging(lease) {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(debugging ? "Line input" : "Debugger", systemImage: debugging ? "terminal" : "ladybug") {
+                            debugging.toggle()
+                            focused = !debugging
+                        }.disabled(busy || lease.debug?.state.active == true)
+                    }
+                }
+            }
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
             .interactiveDismissDisabled(busy)
             #if os(macOS)
-            .frame(minWidth: 640, minHeight: 440)
+                .frame(minWidth: 640, minHeight: 440)
             #endif
         }
         .task {
@@ -104,11 +148,13 @@ struct TerminalSheet: View {
             try Task.checkCancellation()
             let opened = try await workspace.openShell(in: session, capabilities: catalog)
             if opened.id != lease?.id { input = "" }
+            debugging = supportsDebugging(opened)
+                && (opened.debugOnly == true || debugging || opened.debug?.state.active == true)
             lease = opened
             problem = nil
-            focused = true
+            focused = !debugging
         } catch {
-            problem = "The terminal is busy or unavailable. Check the session and try again."
+            problem = "The session is busy or unavailable. Check the session and try again."
         }
     }
 
@@ -119,23 +165,75 @@ struct TerminalSheet: View {
                 try await Task.sleep(for: .seconds(1))
                 let updated = try await workspace.readShell(current, sessionID: id)
                 guard !Task.isCancelled, token == generation, ready else { return }
-                if updated.sequence >= current.sequence { lease = updated }
+                if updated.sequence >= current.sequence {
+                    lease = updated
+                    if !supportsDebugging(updated) {
+                        debugging = false
+                    } else if updated.debugOnly == true || updated.debug?.state.active == true {
+                        debugging = true
+                        focused = false
+                    }
+                }
             }
         } catch {
-            if !Task.isCancelled && token == generation { problem = "Connection lost or terminal expired. Reconnect to check the latest output." }
+            if !Task.isCancelled && token == generation {
+                problem = "Connection lost or session expired. Reconnect to check the latest output."
+            }
+        }
+    }
+
+    private func supportsDebugging(_ lease: CodeShell) -> Bool {
+        !lease.debugAdapters.isEmpty || (lease.dap == true && lease.debug?.state.active == true)
+    }
+
+    /// Never present a newer checkout file as the source for an older paused frame.
+    private func source(_ path: String, in shell: CodeShell) async throws -> String {
+        guard CodeDebugger.validPath(path), phase == .active, lease?.id == shell.id else {
+            throw NetworkError.invalidResponse
+        }
+        let before = try await workspace.sessions.detail(id: id)
+        guard before.review?.revision == shell.revision, catalog.allowsShell(before) else {
+            throw NetworkError.invalidResponse
+        }
+        let file = try await workspace.file(id: id, path: path)
+        try Task.checkCancellation()
+        let after = try await workspace.sessions.detail(id: id)
+        guard after.review?.revision == shell.revision, before.version == after.version,
+            catalog.allowsShell(after), phase == .active, lease?.id == shell.id
+        else { throw NetworkError.invalidResponse }
+        return file.content
+    }
+
+    private func debug(_ action: CodeDebugger.Action) async {
+        guard ready, debugging, let current = lease, action.allowed(in: current) else { return }
+        busy = true
+        generation = UUID()
+        defer { busy = false }
+        do {
+            lease = try await workspace.debug(action, in: current, sessionID: id)
+        } catch {
+            problem = "Debugger action unconfirmed. Reconnect to check its state before continuing."
         }
     }
 
     private func send(interrupt: Bool) async {
-        guard ready, let current = lease, interrupt || CodeShell.accepts(input) else { return }
+        let line = input
+        guard ready, showsInput, let current = lease, current.debug?.state.active != true,
+            interrupt || CodeShell.accepts(line)
+        else { return }
         busy = true
         generation = UUID()
-        let line = input
         if !interrupt { input = "" }
-        defer { busy = false; focused = true }
+        defer {
+            busy = false
+            focused = !debugging
+        }
         do {
-            if interrupt { lease = try await workspace.interrupt(current, sessionID: id) }
-            else { lease = try await workspace.sendLine(line, to: current, sessionID: id) }
+            if interrupt {
+                lease = try await workspace.interrupt(current, sessionID: id)
+            } else {
+                lease = try await workspace.sendLine(line, to: current, sessionID: id)
+            }
         } catch {
             problem = "Input wasn’t confirmed. It may have run. Reconnect and check the output before sending more."
         }

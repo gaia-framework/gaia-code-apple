@@ -43,6 +43,44 @@ an implicit summary. New local handoffs require worktree verification.
 Only checks may run as a pair. An unavailable or outdated task does
 not erase the other task’s evidence.
 
+## Managed workspace
+
+GaiaSDK checks the current repository grant, session and capabilities.
+GaiaCodeReview keeps range comparisons separate from staging and line
+comments. It also displays prerequisite results supplied by the server.
+
+- [MergeResolutionView](GaiaCode/Views/Editor/MergeResolutionView.swift)
+  keeps the source tip and original blob from a single preview. The
+  resolution is in memory until the user confirms the file replacement.
+- [GuestExtensionsView](GaiaCode/Views/Workspace/GuestExtensionsView.swift)
+  submits an unchanged catalog recipe. ImageIO bounds JPEG thumbnails.
+  Report URLs are never loaded.
+- [DebuggerDraft](GaiaCode/Models/DebuggerDraft.swift) validates the
+  breakpoint list. [DebuggerControls](GaiaCode/Views/Terminal/DebuggerControls.swift)
+  issues typed actions through [TerminalSheet](GaiaCode/Views/Terminal/TerminalSheet.swift).
+  GaiaSDK binds each command to the advertised debugger lease and sequence.
+  [DebuggerSnapshot](GaiaCode/Views/Terminal/DebuggerSnapshot.swift) shows
+  structured frames, variables and output. Terminal prompts are never parsed.
+- The shell catalog determines the launch menu. A launch profile is keyed
+  by API endpoint, draft authority and task in the device-only Keychain.
+  [DebuggerPreferences](GaiaCode/Services/DebuggerPreferences.swift) stores
+  only the runtime, mode, path and entry lines. Conditions, watches,
+  session secrets and images are outside the profile.
+- [BreakpointDraft](GaiaCode/Models/BreakpointDraft.swift) preserves the
+  line-to-condition association when users sort lines. The file viewer
+  checks review revision and task version around each source read.
+  [BrowserInspector](GaiaCode/Views/Terminal/BrowserInspector.swift)
+  renders bounded ImageIO thumbnails, scales taps to guest coordinates,
+  and requires a separate click action. It never loads guest URLs.
+- [RebaseViewModel](GaiaCode/ViewModels/Sessions/RebaseViewModel.swift)
+  tracks pending and reviewed decisions. The SDK keeps the task version,
+  revision, head, base, target and validated choices together in the plan.
+  Only the explicit approval action can apply a ready plan.
+
+The Debug-only workspace fixture verifies merge editing, command review,
+guest report presentation, rebase approval and debugger controls with no server writes.
+Use an isolated paired test repository for live API checks.
+
 ## Verification
 
 Add state and storage tests to [GaiaCodeTests](GaiaCodeTests) and native interactions to [GaiaCodeUITests](GaiaCodeUITests). Check background return, process termination, expired access, concurrent windows and a stale remote file separately. Record OS suspension only when the device actually reports it. See [setup and simulator commands](README.md).

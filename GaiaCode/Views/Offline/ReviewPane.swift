@@ -1,3 +1,4 @@
+import GaiaCodeReview
 import GaiaSDK
 import SwiftUI
 
@@ -13,10 +14,13 @@ struct ReviewPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Label("Code preview · Offline review", systemImage: "doc.text").font(.caption).foregroundStyle(.secondary)
+                Label("Code preview · Offline review", systemImage: "doc.text").font(.caption).foregroundStyle(
+                    .secondary)
                 Text(snapshot.item.title).font(.title2.bold()).lineLimit(3)
-                Label("\(snapshot.item.repository) / \(snapshot.item.branch) · \(snapshot.review.revision.prefix(9))",
-                      systemImage: "arrow.triangle.branch").font(.subheadline).foregroundStyle(.secondary)
+                Label(
+                    "\(snapshot.item.repository) / \(snapshot.item.branch) · \(snapshot.review.revision.prefix(9))",
+                    systemImage: "arrow.triangle.branch"
+                ).font(.subheadline).foregroundStyle(.secondary)
                 if let message = snapshot.item.message {
                     Text(message).font(.callout).lineLimit(4).textSelection(.enabled)
                 }
@@ -36,21 +40,9 @@ struct ReviewPane: View {
 
     private var checksView: some View {
         List {
-            ForEach(snapshot.review.checks.indices, id: \.self) { index in
-                let check = snapshot.review.checks[index]
-                Section {
-                    Label("\(check.name) · \(check.status.capitalized)", systemImage:
-                        check.status == "passed" ? "checkmark.circle" : check.status == "failed" ? "xmark.circle" : "questionmark.circle")
-                    if let output = check.output {
-                        Text(verbatim: output).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                    }
-                }
-            }
-        }
-        .overlay {
-            if snapshot.review.checks.isEmpty {
-                ContentUnavailableView("No checks recorded", systemImage: "checkmark.circle")
-            }
+            ReviewCheckResults(snapshot.review, context: .imported)
+            Text("Open the connected task to check the latest revision or run checks.")
+                .font(.callout).foregroundStyle(.secondary)
         }
     }
 
@@ -107,13 +99,17 @@ struct ReviewPane: View {
     private func sourceLine(_ row: CodePatch.Line, gutters: CodePatch.Gutters) -> some View {
         let index = row.id
         let content = snapshot.lines[index]
-        return Button { line = index } label: {
+        return Button {
+            line = index
+        } label: {
             HStack(alignment: .top, spacing: 6) {
                 if gutters != .new {
-                    Text(row.before.map(String.init) ?? "").foregroundStyle(.secondary).frame(minWidth: 28, alignment: .trailing)
+                    Text(row.before.map(String.init) ?? "").foregroundStyle(.secondary).frame(
+                        minWidth: 28, alignment: .trailing)
                 }
                 if gutters != .old {
-                    Text(row.after.map(String.init) ?? "").foregroundStyle(.secondary).frame(minWidth: 28, alignment: .trailing)
+                    Text(row.after.map(String.init) ?? "").foregroundStyle(.secondary).frame(
+                        minWidth: 28, alignment: .trailing)
                 }
                 Text(verbatim: content).frame(maxWidth: .infinity, alignment: .leading)
                 if notes[index]?.isEmpty == false { Image(systemName: "text.bubble") }
@@ -144,9 +140,12 @@ struct ReviewPane: View {
                         Text(verbatim: snapshot.lines[line]).lineLimit(5).font(.system(.caption, design: .monospaced))
                     }
                     Section("Local note") {
-                        TextField("What needs to change?", text: Binding(
-                            get: { notes[line] ?? "" }, set: { notes[line] = $0 }
-                        ), axis: .vertical).lineLimit(3...10)
+                        TextField(
+                            "What needs to change?",
+                            text: Binding(
+                                get: { notes[line] ?? "" }, set: { notes[line] = $0 }
+                            ), axis: .vertical
+                        ).lineLimit(3...10)
                         Text("Notes stay in this window until you close it.").font(.caption).foregroundStyle(.secondary)
                         ShareLink(item: body) { Label("Share note", systemImage: "square.and.arrow.up") }
                             .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -157,7 +156,7 @@ struct ReviewPane: View {
                 .toolbar { Button("Done") { noteOpen = false } }
             }
             #if os(macOS)
-            .frame(width: 500, height: 400)
+                .frame(width: 500, height: 400)
             #endif
         }
     }

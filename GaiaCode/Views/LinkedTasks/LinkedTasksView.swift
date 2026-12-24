@@ -8,8 +8,10 @@ struct LinkedTasksView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private let open: (CodeSession) -> Void
 
-    init(api: any LinkedTaskClient, catalog: CodeCapabilities, rows: [CodeSession],
-         current: String?, open: @escaping (CodeSession) -> Void) {
+    init(
+        api: any LinkedTaskClient, catalog: CodeCapabilities, rows: [CodeSession],
+        current: String?, open: @escaping (CodeSession) -> Void
+    ) {
         _model = State(initialValue: LinkedTasksViewModel(api: api, catalog: catalog, rows: rows, current: current))
         self.open = open
     }
@@ -33,8 +35,9 @@ struct LinkedTasksView: View {
                         Text("Compare two worktrees. Each task runs independently. You choose what to share.")
                             .foregroundStyle(.secondary)
                         if model.failed {
-                            ContentUnavailableView("Projects unavailable", systemImage: "folder.badge.questionmark",
-                                                   description: Text("Refresh to check your access."))
+                            ContentUnavailableView(
+                                "Projects unavailable", systemImage: "folder.badge.questionmark",
+                                description: Text("Refresh to check your access."))
                         } else {
                             if let warning = model.warning {
                                 Label(warning, systemImage: "exclamationmark.triangle").font(.callout)
@@ -42,8 +45,10 @@ struct LinkedTasksView: View {
                             if model.saved.count == 2 { recovery }
                             filters
                             let horizontal = area.size.width >= 700 && !typeSize.isAccessibilitySize
-                            let layout = horizontal ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
-                                                    : AnyLayout(VStackLayout(spacing: 16))
+                            let layout =
+                                horizontal
+                                ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                                : AnyLayout(VStackLayout(spacing: 16))
                             layout {
                                 column(0)
                                 column(1)
@@ -53,7 +58,9 @@ struct LinkedTasksView: View {
                                     Task { await model.rerun(model.selection) }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(model.busy || model.loading || model.warning != nil || !model.selection.allSatisfy { model.checks(for: $0) != nil })
+                                .disabled(
+                                    model.busy || model.loading || model.warning != nil
+                                        || !model.selection.allSatisfy { model.checks(for: $0) != nil })
                             }
                         }
                         if model.loading || model.busy {
@@ -74,7 +81,7 @@ struct LinkedTasksView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 750, idealWidth: 880, minHeight: 520, idealHeight: 660)
+            .frame(minWidth: 750, idealWidth: 880, minHeight: 520, idealHeight: 660)
         #endif
     }
 
@@ -136,7 +143,7 @@ struct LinkedTasksView: View {
                 }
                 if let task = model.details[id] {
                     Divider()
-                    LinkedTaskEvidence(task: task)
+                    LinkedTaskEvidence(task: task, canRunChecks: model.checks(for: id) != nil)
                     Divider()
                     controls(task)
                 }
@@ -150,9 +157,14 @@ struct LinkedTasksView: View {
             if model.results[id]?.retry != nil {
                 Button("Retry request", systemImage: "arrow.clockwise") { Task { await model.retry(id) } }
             } else {
-                Button("Open task", systemImage: "arrow.up.forward.square") { open(task); dismiss() }
-                Button("Rerun checks", systemImage: "play") { Task { await model.rerun([id]) } }
-                    .disabled(model.checks(for: id) == nil)
+                Button("Open task", systemImage: "arrow.up.forward.square") {
+                    open(task)
+                    dismiss()
+                }
+                Button(task.review?.checkStatus == .noResults ? "Run checks" : "Rerun checks", systemImage: "play") {
+                    Task { await model.rerun([id]) }
+                }
+                .disabled(model.checks(for: id) == nil)
                 if model.canHandoff(to: id) {
                     Button("Prepare handoff here", systemImage: "arrow.down.left") { destination = task }
                         .accessibilityIdentifier("linked.handoff.\(id)")

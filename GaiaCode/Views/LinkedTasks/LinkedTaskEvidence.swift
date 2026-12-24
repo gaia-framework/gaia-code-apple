@@ -1,8 +1,10 @@
+import GaiaCodeReview
 import GaiaSDK
 import SwiftUI
 
 struct LinkedTaskEvidence: View {
     let task: CodeSession
+    let canRunChecks: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -16,11 +18,6 @@ struct LinkedTaskEvidence: View {
                 DisclosureGroup("Last agent summary") { Text(verbatim: summary).font(.callout) }
             }
             if let review = task.review {
-                Label("Saved review · \(review.revision.prefix(10))", systemImage: "doc.text")
-                    .font(.caption.monospaced())
-                if review.truncated {
-                    Label("Incomplete diff", systemImage: "exclamationmark.triangle").font(.caption)
-                }
                 if let files = review.files, !files.isEmpty {
                     DisclosureGroup("Changed files (\(files.count))") {
                         ForEach(files.indices, id: \.self) { index in
@@ -29,19 +26,7 @@ struct LinkedTaskEvidence: View {
                         }
                     }
                 }
-                if review.checks.isEmpty { Text("No saved checks").foregroundStyle(.secondary) }
-                ForEach(review.checks.indices, id: \.self) { index in
-                    let check = review.checks[index]
-                    DisclosureGroup {
-                        let output = check.output ?? ""
-                        let tail = String(output.suffix(8_000))
-                        Text(verbatim: output.isEmpty ? "No output recorded." : (tail == output ? tail : "…" + tail))
-                            .font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading)
-                    } label: {
-                        Label("\(check.name) · \(check.status.capitalized)", systemImage:
-                            check.status == "passed" ? "checkmark.circle" : check.status == "failed" ? "xmark.circle" : "clock")
-                    }
-                }
+                ReviewCheckResults(review, context: task.state == "review" ? .current(canRerun: canRunChecks) : .saved)
             }
         }
         .textSelection(.enabled)

@@ -1,0 +1,202 @@
+import GaiaSDK
+import SwiftUI
+
+struct DebuggerControls: View {
+    let lease: CodeShell
+    let ready: Bool
+    var scope: DebuggerPreferences.Scope?
+    var read: ((String) async throws -> String)?
+    let send: (CodeDebugger.Action) -> Void
+
+    @State private var draft = DebuggerDraft()
+    @State private var restored = false
+    @State private var saved = false
+    @State private var preferenceError = false
+    @State private var confirm = false
+    @State private var restarting = false
+
+    private var active: Bool { lease.debug?.state.active == true }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if !active {
+                    launch
+                }
+                if let snapshot = lease.debug {
+                    DebuggerHeading(lease: lease, snapshot: snapshot)
+                    if active {
+                        controls(snapshot.state)
+                        DebuggerBreakpoints(lease: lease, snapshot: snapshot, read: read, send: send)
+                            .id(snapshot.path)
+                    }
+                    DebuggerSnapshot(lease: lease, snapshot: snapshot, send: send)
+                }
+                if preferenceError {
+                    Label("Launch settings unavailable on this device.", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textFieldStyle(.roundedBorder)
+            .autocorrectionDisabled()
+            #if os(iOS)
+                .textInputAutocapitalization(.never)
+            #endif
+            .disabled(!ready || !restored)
+            .padding(.vertical, 4)
+        }
+        .task { await restore() }
+        .onChange(of: lease.debugAdapters) { draft.reconcile(with: lease.debugAdapters) }
+    }
+
+    @ViewBuilder
+    private var launch: some View {
+        let adapters = lease.debugAdapters
+        if restored {
+            Picker("Debugger", selection: $draft.runtime) {
+                ForEach(adapters) { adapter in
+                    Text(verbatim: adapter.label).tag(adapter.runtime)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("debug.language")
+            .onChange(of: draft.runtime) { draft.reconcile(with: adapters) }
+
+            if let adapter = lease.debugAdapter(for: draft.runtime) {
+                if adapter.modes.contains("test") && adapter.modes.contains("run") {
+                    Picker("Launch mode", selection: $draft.mode) {
+                        Text("Program").tag("run")
+                        Text("Tests").tag("test")
+                    }.pickerStyle(.segmented)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Entry file").font(.subheadline.weight(.medium))
+                    TextField("Repository-relative path", text: $draft.path)
+                        .font(.body.monospaced())
+                        .accessibilityLabel("Entry file").accessibilityIdentifier("debug.path")
+                    Text(verbatim: adapter.extensions.joined(separator: "  "))
+                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    if !draft.path.isEmpty && !adapter.supports(draft.path) {
+                        Text("Check the path and extension for this debugger.").font(.callout)
+                    }
+                }
+            }
+
+            DebuggerLines(text: $draft.breakpoints, valid: draft.lines != nil)
+            HStack {
+                Button("Start debugger", systemImage: "play.fill") { confirm = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(draft.launch(in: lease) == nil)
+                    .confirmationDialog(
+                        draft.mode == "test" ? "Run these tests in isolation?" : "Run this program in isolation?",
+                        isPresented: $confirm, titleVisibility: .visible
+                    ) {
+                        Button("Start") {
+                            guard ready, let action = draft.launch(in: lease) else { return }
+                            let profile = draft
+                            send(action)
+                            Task { await save(profile) }
+                        }
+                    } message: {
+                        Text(verbatim: draft.path)
+                    }
+                if saved {
+                    Button("Forget settings") {
+                        Task { await save(nil) }
+                    }
+                }
+            }
+            if scope != nil {
+                Text("The last launch settings for this task stay on this device.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            ProgressView()
+        }
+    }
+
+    private func restore() async {
+        guard !restored else { return }
+        defer { restored = true }
+        if let scope {
+            do {
+                if let profile = try await DebuggerPreferences.shared.load(scope) {
+                    draft = profile
+                    saved = true
+                }
+            } catch {
+                preferenceError = true
+            }
+        }
+        if let snapshot = lease.debug, snapshot.state.active || !saved {
+            draft.load(snapshot)
+        }
+        draft.reconcile(with: lease.debugAdapters)
+    }
+
+    private func save(_ profile: DebuggerDraft?) async {
+        guard let scope else { return }
+        do {
+            try await DebuggerPreferences.shared.save(profile, in: scope)
+            saved = profile != nil
+            preferenceError = false
+            if profile == nil {
+                draft = DebuggerDraft()
+                draft.reconcile(with: lease.debugAdapters)
+            }
+        } catch {
+            preferenceError = true
+        }
+    }
+
+    private func controls(_ state: CodeDebugger.State) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 124))], spacing: 8) {
+            if state == .paused {
+                control("Continue", "play.fill", .resume)
+                control("Step over", "arrow.turn.up.right", .next)
+                control("Step in", "arrow.down.to.line", .stepIn)
+                control("Step out", "arrow.up.to.line", .stepOut)
+            } else if state == .running {
+                control("Pause", "pause.fill", .pause)
+            }
+            if CodeDebugger.Action.restart.allowed(in: lease) {
+                Button {
+                    restarting = true
+                } label: {
+                    Label("Restart", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                }
+                .confirmationDialog("Stop and run this program again?", isPresented: $restarting) {
+                    Button("Restart") { send(.restart) }
+                }
+            }
+            control("Stop", "stop.fill", .stop)
+        }.buttonStyle(.bordered)
+    }
+
+    private func control(_ name: String, _ image: String, _ action: CodeDebugger.Action) -> some View {
+        Button {
+            send(action)
+        } label: {
+            Label(name, systemImage: image).frame(maxWidth: .infinity)
+        }.disabled(!action.allowed(in: lease))
+    }
+}
+
+struct DebuggerLines: View {
+    @Binding var text: String
+    let valid: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Breakpoint lines").font(.subheadline.weight(.medium))
+            TextField("3, 12, 25", text: $text)
+                .accessibilityLabel("Breakpoint lines").accessibilityIdentifier("debug.lines")
+            if valid {
+                Text("Optional · Separate line numbers with commas.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Use up to 64 different lines from 1 to 1,000,000.").font(.callout).foregroundStyle(.orange)
+            }
+        }
+    }
+}

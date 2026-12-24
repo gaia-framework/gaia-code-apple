@@ -76,9 +76,22 @@ routines skip inference. The resulting session opens for review without
 automatic commits or publication. Manage schedules in Assistant. Running
 a routine once leaves existing schedules unchanged.
 
+If a routine lists **Required checks**, the latest run of that checks
+routine must pass before you can start. Use **Refresh checks** after
+running the prerequisite. You can still inspect earlier runs while waiting.
+
 Use **Recent runs** to reopen up to five previous tasks for that routine.
 The saved checks describe the task at its last update. Open it to review
 the evidence without starting another run.
+
+**Workspace checks** applies to the revision shown in the section. **No check
+results** means this revision has no recorded test outcome. Choose **Run
+checks** when available. **Checks incomplete** means at least one check
+has no final outcome and none reported a failure. **Checks failed** means
+at least one check explicitly failed. Choose **View output** on that
+check, fix the issue and rerun. **Checks passed** requires a recorded
+pass for every check. A partial diff still blocks publication. A changed
+local worktree needs fresh checks even if a previous revision passed.
 
 After pushing to a linked GitHub repository, **GitHub checks · Last push**
 shows hosted checks for that specific commit. Pending checks refresh every
@@ -90,6 +103,7 @@ Choose the correct host and branch before starting. A target labeled
 device. Selecting it cannot grant access to a new local folder. Device
 targets allow review, approved checks and authorized file edits. They
 cannot run arbitrary commands, start a terminal or restore a checkpoint.
+A separately granted **Debugger** can work on an isolated snapshot.
 Check the displayed starting commit before sending. Local edits stay in the
 original folder. A changed worktree requires a new review. The app checks
 on focus and periodically when the server supports worktree verification.
@@ -149,7 +163,7 @@ your current access, session version, review revision and file digest.
 If the connection fails during that check, your draft stays open and you
 can try saving again. If another device changed the session or your pairing
 expired, copy your edits before closing and reopen the latest version.
-For a target without a shell,
+For a managed target granting single commands without a shell,
 **Run command** executes a single confirmed command on the remote host
 and shows output and exit status.
 Do not reissue commands after a lost receipt until the outcome is verified.
@@ -166,6 +180,79 @@ the terminal changes the reviewed checkout. Use **Files** for lasting edits.
 The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
+
+## Managed workspace tools
+
+These tools require a paired session and a managed target that grants
+interactive access. Their availability depends on server capabilities.
+
+- In **Changes**, choose **Revision range** to compare any two distinct
+  saved revisions of this task. Select the base, a checkpoint, a commit
+  or the current review in either direction. Switch back to **Branch**
+  for line comments or **Staged** and **Unstaged** for staging.
+- In **Workspace tools → Extensions**, select an approved extension.
+  Review the pinned image and command before choosing **Run extension**.
+  The guest runs in an isolated copy without network access. Browser
+  reports show viewport and content widths, missing image descriptions
+  and a capture when available. Treat guest content as untrusted.
+- In **Workspace tools → Merge file**, select a text file to compare with
+  the configured source branch. Inspect the base, current file, incoming
+  file and auto merge. Wide windows show a reference alongside the editor.
+  Choose a starting version, edit the resolution, remove conflict markers
+  and select **Review save**. Confirm **Save resolution** only after
+  reviewing the entire file. The server checks both the original file
+  and the source tip. A save updates this task only. Rerun its checks.
+  Merge edits stay in this window and are separate from protected file
+  drafts. If a save is unconfirmed, copy edits before closing and reload.
+- In **Workspace tools → Rebase branch**, review the task head, original
+  base and target tip for a clean, unpublished task branch. For a text,
+  binary or rename conflict, choose **Task** to use the replayed commit
+  or **Target** to use the upstream version including earlier replayed
+  commits. All listed paths in a rename group move together. Choose
+  **Preview choices** until the plan is ready. Review all previous
+  choices before selecting **Review rebase** and **Apply rebase**.
+  Applying rewrites the task branch. It leaves the remote untouched.
+  Refresh the review and rerun checks before publishing.
+
+## Debug with a paired workspace
+
+For one agent-assisted turn, choose an eligible target and enable **Allow
+agent debugging this turn** in a new session or follow-up. This permits
+the model to inspect variables, output and screenshots in isolation.
+Changing the model or destination resets consent. Queued requests do
+not carry consent. The review shows browser captures with their labels
+and snapshot revisions. The app does not save these images to Photos.
+
+For manual debugging, open **Terminal → Debugger** on a managed target
+or **Debugger** on a Local Agent with a debug snapshot grant. The server advertises the available adapters
+and extensions on this lease. The app installs no language tooling. The
+guest runs an isolated copy. A local snapshot grant does not allow commands
+on the originating computer.
+
+1. Select the adapter and choose **Program** or **Tests** when offered.
+   Enter the repository-relative entry path and optional line numbers.
+   Choose **Start debugger** and confirm. The last launch fields are
+   stored in this device’s Keychain when the server provides an account
+   scope. **Forget settings** removes them. A saved launch never runs
+   automatically.
+2. Inspect the reported pause reason and use **Continue**, **Step over**,
+   **Step in**, **Step out** or **Pause**. Confirm **Restart** to rerun.
+   **Stop** ends the program and leaves the isolated shell open.
+3. In **Breakpoints and source**, open a file from the stack, choose one
+   with existing breakpoints or enter a different path. Select lines in
+   **Reviewed source** or type comma-separated numbers. Conditions accept
+   simple comparisons such as `count >= 3`. Apply changes before switching
+   files. Reviewed files can differ from edits made in the temporary shell.
+4. Select a thread or stack frame when paused. Inspect variables with
+   children and add or remove watches for paths such as `cart.total`.
+   Use **Exception handling** to pause on supported exceptions.
+5. For a browser launch, **Capture** takes a picture inside the guest.
+   **Pin for comparison** keeps one reference image in the open inspector.
+   Choose a point or enter coordinates and press **Click** while running.
+   The reference disappears when you close the inspector.
+6. Detach to leave the lease running. After a lost reply, reconnect to
+   inspect the state before issuing another action. The displayed options
+   depend on the selected adapter and host permissions.
 
 ## Linked tasks
 

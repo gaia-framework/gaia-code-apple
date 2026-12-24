@@ -30,55 +30,83 @@ struct SessionDetail: View {
                 }
                 .pickerStyle(.segmented).labelsHidden()
                 if width != .compact {
-                    Button(visibility == .detailOnly ? "Show sidebar" : "Expand pane",
-                           systemImage: visibility == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                    Button(
+                        visibility == .detailOnly ? "Show sidebar" : "Expand pane",
+                        systemImage: visibility == .detailOnly
+                            ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+                    ) {
                         withAnimation { visibility = visibility == .detailOnly ? .all : .detailOnly }
                     }.labelStyle(.iconOnly).keyboardShortcut("0")
                 }
             }
             .padding(.horizontal).padding(.vertical, 9)
             #if os(macOS)
-            .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity)
             #endif
             Divider()
             ZStack {
-                CodeReviewView(api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID, sessionChanged: { item in
-                    session = item
-                    if let item { changed(item) }
-                })
+                CodeReviewView(
+                    api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID,
+                    sessionChanged: { item in
+                        session = item
+                        if let item { changed(item) }
+                    }
+                )
                 .opacity(tab == .changes || session == nil ? 1 : 0)
-                .allowsHitTesting(tab == .changes || session == nil).accessibilityHidden(tab != .changes && session != nil)
+                .allowsHitTesting(tab == .changes || session == nil).accessibilityHidden(
+                    tab != .changes && session != nil)
                 if tab == .history, let session { SessionHistory(item: session) }
                 if tab == .side, catalog.sideChat == true, session != nil {
                     SideDiscussion(api: workspace.sessions, id: id, model: discussion)
                 }
             }
         }
-            #if os(macOS)
+        #if os(macOS)
             .background(Color(nsColor: .windowBackgroundColor))
-            #endif
-            .toolbar {
-                if let session, catalog.allowsEditing(session) {
-                    Button("Files", systemImage: "folder") { tool = .files }
-                        .keyboardShortcut("o")
-                    if catalog.allowsCommand(session) {
-                        let shell = catalog.allowsShell(session)
-                        Button(shell ? "Terminal" : "Run command", systemImage: "terminal") {
-                            tool = shell ? .shell : .command
-                        }.keyboardShortcut("`")
+        #endif
+        .toolbar {
+            if let session, catalog.allowsEditing(session) {
+                Button("Files", systemImage: "folder") { tool = .files }
+                    .keyboardShortcut("o")
+                let merge = catalog.mergePreview == true && catalog.allowsManagedReview(session)
+                let guest = !catalog.extensions(for: session).isEmpty
+                let rebase = catalog.allowsRebase(session)
+                if merge || guest || rebase {
+                    Menu("Workspace tools", systemImage: "wrench.and.screwdriver") {
+                        if rebase {
+                            Button("Rebase branch", systemImage: "arrow.triangle.branch") { tool = .rebase }
+                        }
+                        if merge {
+                            Button("Merge file", systemImage: "arrow.triangle.merge") { tool = .merge }
+                        }
+                        if guest {
+                            Button("Extensions", systemImage: "puzzlepiece.extension") { tool = .extensions }
+                        }
                     }
                 }
-            }
-            .onChange(of: tool?.id) { toolPresented = tool != nil }
-            .sheet(item: $tool, onDismiss: {
-                toolPresented = false
-                Task { await refresh() }
-            }) { choice in
-                if choice == .shell {
-                    TerminalSheet(workspace: workspace, id: id, catalog: catalog)
-                } else {
-                    RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice)
+                if catalog.allowsShell(session) || catalog.allowsCommand(session) {
+                    let shell = catalog.allowsShell(session)
+                    let debugOnly = shell && !catalog.allowsCommand(session)
+                    let title = debugOnly ? "Debugger" : (shell ? "Terminal" : "Run command")
+                    Button(title, systemImage: debugOnly ? "ladybug" : "terminal") {
+                        tool = shell ? .shell : .command
+                    }.keyboardShortcut("`")
                 }
             }
+        }
+        .onChange(of: tool?.id) { toolPresented = tool != nil }
+        .sheet(
+            item: $tool,
+            onDismiss: {
+                toolPresented = false
+                Task { await refresh() }
+            }
+        ) { choice in
+            if choice == .shell {
+                TerminalSheet(workspace: workspace, id: id, catalog: catalog)
+            } else {
+                RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice)
+            }
+        }
     }
 }

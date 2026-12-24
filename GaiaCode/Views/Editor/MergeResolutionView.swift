@@ -1,0 +1,182 @@
+import GaiaSDK
+import SwiftUI
+
+/// Merge drafts stay separate from the ordinary editor's protected draft.
+struct MergeResolutionView: View {
+    let preview: CodeMergePreview
+    let expired: Bool
+    let back: () -> Void
+    let close: () -> Void
+    let save: (String, UUID) async throws -> Void
+    @State private var resolution = ""
+    @State private var original: Source?
+    @State private var replace: Source?
+    @State private var confirming = false
+    @State private var discard = false
+    @State private var busy = false
+    @State private var unconfirmed = false
+    @State private var inspect: Source?
+    @State private var reference = Source.theirs
+
+    private enum Source: String, Identifiable, CaseIterable {
+        case base = "Base"
+        case ours = "Current"
+        case theirs = "Incoming"
+        case merged = "Auto merge"
+        var id: String { rawValue }
+        func text(_ preview: CodeMergePreview) -> String {
+            switch self {
+            case .base: preview.base
+            case .ours: preview.ours
+            case .theirs: preview.theirs
+            case .merged: preview.merged
+            }
+        }
+    }
+
+    private var edited: Bool {
+        guard let original else { return false }
+        return !original.text(preview).utf8.elementsEqual(resolution.utf8)
+    }
+
+    private var canSave: Bool {
+        !busy && !unconfirmed && !expired && original != nil && preview.canSave(resolution)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: preview.path).font(.headline.monospaced()).lineLimit(2).truncationMode(.middle)
+            let count = preview.conflicts == 1 ? "1 conflict" : "\(preview.conflicts) conflicts"
+            Label(
+                "Source \(preview.mergeRevision.prefix(12)) · \(count)",
+                systemImage: preview.conflicts > 0 ? "exclamationmark.triangle" : "checkmark.circle"
+            )
+            .foregroundStyle(.secondary).font(.callout)
+            HStack {
+                Text("Start with").font(.subheadline)
+                Menu(original?.rawValue ?? "Choose version") {
+                    ForEach(Source.allCases.filter { $0 != .base }) { source in
+                        Button(source.rawValue) {
+                            if edited { replace = source } else { select(source) }
+                        }
+                    }
+                }.accessibilityIdentifier("merge.choose")
+                Spacer()
+                Menu("Inspect", systemImage: "doc.text.magnifyingglass") {
+                    ForEach(Source.allCases) { source in Button(source.rawValue) { inspect = source } }
+                }
+            }.disabled(busy)
+            if unconfirmed || expired {
+                Label(
+                    expired
+                        ? "Access expired. Close and pair again."
+                        : "Save unconfirmed. Copy any edits to keep, then close and check the file.",
+                    systemImage: "exclamationmark.triangle"
+                ).font(.callout)
+            } else if original != nil && !canSave && !busy {
+                Text(
+                    resolution.utf8.elementsEqual(preview.ours.utf8)
+                        ? "No change to the current file."
+                        : resolution.utf8.count > 256 * 1024
+                            ? "Resolutions must fit within 256 KB." : "Resolve every conflict marker before saving."
+                ).foregroundStyle(.secondary).font(.callout)
+            }
+            if original != nil {
+                GeometryReader { area in
+                    let wide = area.size.width >= 680
+                    HStack(alignment: .top, spacing: 12) {
+                        if wide {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Picker("Reference", selection: $reference) {
+                                    ForEach([Source.base, .ours, .theirs]) { Text("\($0.rawValue) file").tag($0) }
+                                }.pickerStyle(.segmented)
+                                ScrollView([.vertical, .horizontal]) {
+                                    Text(verbatim: reference.text(preview)).font(.body.monospaced()).textSelection(
+                                        .enabled)
+                                }
+                                .defaultScrollAnchor(.topLeading)
+                                .padding(10)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                            }.frame(width: area.size.width * 0.42)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            if wide { Label("Resolution", systemImage: "pencil").font(.headline).frame(minHeight: 30) }
+                            SourceEditor(text: $resolution)
+                                .accessibilityLabel("Merge resolution")
+                                .disabled(busy || expired)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary).allowsHitTesting(false))
+                        }
+                    }
+                }
+            } else {
+                ContentUnavailableView(
+                    "Choose a starting version", systemImage: "arrow.triangle.merge",
+                    description: Text(
+                        "Inspect the inputs, choose a version, then edit the result. Only this file can change."))
+            }
+            if busy { ProgressView("Saving resolution…") }
+        }
+        .padding()
+        .navigationTitle("Resolve file")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(expired || unconfirmed ? "Close" : "Files") {
+                    if edited { discard = true } else { leave() }
+                }.disabled(busy)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Review save") { confirming = true }.disabled(!canSave)
+                    .accessibilityIdentifier("merge.review")
+            }
+        }
+        .interactiveDismissDisabled(edited || busy)
+        .confirmationDialog(
+            "Replace your edits?", isPresented: Binding(get: { replace != nil }, set: { if !$0 { replace = nil } }),
+            titleVisibility: .visible, presenting: replace
+        ) { source in
+            Button("Use \(source.rawValue)", role: .destructive) { select(source) }
+        }
+        .confirmationDialog("Discard this resolution?", isPresented: $discard, titleVisibility: .visible) {
+            Button("Discard edits", role: .destructive) { leave() }
+        }
+        .confirmationDialog("Save this resolution?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Save resolution") { Task { await submit() } }
+        } message: {
+            Text(
+                "Replace \(preview.path) in this task using source \(preview.mergeRevision.prefix(12))? Run checks again after saving."
+            )
+        }
+        .sheet(item: $inspect) { source in
+            VStack(alignment: .leading) {
+                HStack {
+                    Text(source.rawValue).font(.headline)
+                    Spacer()
+                    Button("Done") { inspect = nil }
+                }
+                ScrollView([.horizontal, .vertical]) {
+                    Text(verbatim: source.text(preview)).font(.callout.monospaced()).textSelection(.enabled)
+                }.defaultScrollAnchor(.topLeading).frame(
+                    maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }.padding()
+                #if os(macOS)
+                    .frame(minWidth: 480, minHeight: 360)
+                #endif
+        }
+    }
+
+    private func leave() { if unconfirmed || expired { close() } else { back() } }
+    private func select(_ source: Source) {
+        original = source
+        resolution = source.text(preview)
+    }
+    private func submit() async {
+        guard canSave else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await save(resolution, UUID())
+            close()
+        } catch { unconfirmed = true }
+    }
+}

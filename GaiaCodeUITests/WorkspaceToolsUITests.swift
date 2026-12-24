@@ -1,0 +1,105 @@
+#if os(iOS)
+    import XCTest
+
+    final class WorkspaceToolsUITests: XCTestCase {
+        @MainActor
+        func testMergeRequiresResolutionAndConfirmation() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace"]
+            app.launch()
+            let choose = app.buttons["merge.choose"]
+            XCTAssertTrue(choose.waitForExistence(timeout: 15))
+            choose.tap()
+            app.buttons["Auto merge"].tap()
+            let editor = app.textViews["source.editor"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            let save = app.buttons["merge.review"]
+            XCTAssertFalse(save.isEnabled)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Merge preview"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            choose.tap()
+            app.buttons["Incoming"].tap()
+            XCTAssertEqual(editor.value as? String, "incoming")
+            editor.tap()
+            editor.typeText(" resolved")
+            XCTAssertTrue(save.isEnabled)
+            save.tap()
+            app.buttons["Save resolution"].tap()
+            let receipt = app.staticTexts["merge.receipt"]
+            XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+            XCTAssertTrue(receipt.label.contains("resolved"))
+        }
+
+        @MainActor
+        func testGuestShowsCommandAndInertBrowserEvidence() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace", "--guest"]
+            app.launch()
+            let choose = app.buttons["guest.choose"]
+            XCTAssertTrue(choose.waitForExistence(timeout: 15))
+            choose.tap()
+            app.buttons["Mobile layout"].tap()
+            XCTAssertTrue(app.staticTexts["scan /work/home.html"].waitForExistence(timeout: 5))
+            app.buttons["Run extension"].tap()
+            XCTAssertTrue(app.staticTexts["Clock preview"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Content exceeds viewport"].exists)
+            XCTAssertFalse(app.buttons["Run extension"].exists)
+        }
+
+        @MainActor
+        func testDebuggerShowsPauseAndBuildsBreakpoint() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace", "--debugger"]
+            app.launch()
+            let field = app.textFields["debug.lines"]
+            XCTAssertTrue(field.waitForExistence(timeout: 15))
+            let paused = app.staticTexts["debug.state"]
+            XCTAssertEqual(paused.label, "Paused at line 12")
+            app.buttons["Step over"].tap()
+            XCTAssertEqual(paused.label, "Paused at line 13")
+            let send = app.buttons["Set breakpoints"]
+            XCTAssertFalse(send.isEnabled)
+            field.tap()
+            field.typeText(",23")
+            send.tap()
+            XCTAssertEqual(app.staticTexts["debug.receipt"].label, "Lines [3, 23]")
+        }
+
+        @MainActor
+        func testBrowserDebuggerSendsTypedCaptureOnlyAfterInteraction() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace", "--browser-debugger"]
+            app.launch()
+            let capture = app.buttons["debug.capture"]
+            XCTAssertTrue(capture.waitForExistence(timeout: 15))
+            XCTAssertFalse(app.staticTexts["Requested browser capture"].exists)
+            if !capture.isHittable { app.swipeUp() }
+            capture.tap()
+            XCTAssertEqual(app.staticTexts["browser.receipt"].label, "Requested browser capture")
+        }
+
+        @MainActor
+        func testRebaseRequiresChoiceAndApproval() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace", "--rebase"]
+            app.launch()
+            let preview = app.buttons["Preview choices"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 15))
+            XCTAssertFalse(preview.isEnabled)
+            app.buttons["Task"].tap()
+            preview.tap()
+            let review = app.buttons["Review rebase"]
+            XCTAssertTrue(review.waitForExistence(timeout: 5))
+            review.tap()
+            app.buttons["Apply rebase"].tap()
+            XCTAssertTrue(app.staticTexts["Rebased"].waitForExistence(timeout: 5))
+        }
+    }
+#endif

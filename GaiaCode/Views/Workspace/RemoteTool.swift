@@ -11,6 +11,7 @@ struct RemoteTool: View {
     @State private var snapshot: CodeSession?
     @StateObject private var browser = CodeFileBrowser()
     @State private var file: CodeFile?
+    @State private var merge: CodeMergePreview?
     @State private var command = ""
     @State private var result: CodeCommandResult?
     @State private var busy = false
@@ -21,19 +22,35 @@ struct RemoteTool: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let snapshot, let file {
-                    FileEditorView(snapshot: snapshot, file: file, workspace: workspace,
-                                   scope: EditorDraftScope(server: workspace.apiRoot, access: catalog,
-                                                           session: snapshot, file: file),
-                                   expiration: workspace.expiration, back: { self.file = nil }, close: { dismiss() })
+                if let snapshot, tool == .rebase, !needsRefresh {
+                    RebaseView(
+                        model: RebaseViewModel(workspace: workspace, task: snapshot, catalog: catalog),
+                        branch: catalog.targets.first { $0.id == snapshot.targetId }?.branch ?? "target",
+                        close: { dismiss() })
+                } else if let snapshot, let merge {
+                    MergeResolutionView(
+                        preview: merge, expired: needsRefresh, back: { self.merge = nil },
+                        close: { dismiss() }
+                    ) { content, requestID in
+                        _ = try await workspace.saveMerge(
+                            merge, content: content, in: snapshot,
+                            capabilities: catalog, requestId: requestID)
+                    }
+                } else if let snapshot, let file {
+                    FileEditorView(
+                        snapshot: snapshot, file: file, workspace: workspace,
+                        scope: EditorDraftScope(
+                            server: workspace.apiRoot, access: catalog,
+                            session: snapshot, file: file),
+                        expiration: workspace.expiration, back: { self.file = nil }, close: { dismiss() })
                 } else {
                     browserPane
                 }
             }
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #else
-            .frame(minWidth: 680, minHeight: 500)
+                .frame(minWidth: tool == .merge ? 740 : 680, idealWidth: 920, minHeight: 500, idealHeight: 640)
             #endif
         }
         .task { await load() }
@@ -52,14 +69,31 @@ struct RemoteTool: View {
     private var browserPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let snapshot {
-                Label("\(snapshot.repository) / \(snapshot.branch) · \(snapshot.host)",
-                      systemImage: "arrow.triangle.branch").foregroundStyle(.secondary).font(.callout)
+                Label(
+                    "\(snapshot.repository) / \(snapshot.branch) · \(snapshot.host)",
+                    systemImage: "arrow.triangle.branch"
+                ).foregroundStyle(.secondary).font(.callout)
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             }
             if let snapshot, catalog.allowsEditing(snapshot) {
-                if tool == .files && !needsRefresh {
+                if tool == .extensions && !needsRefresh {
+                    GuestExtensionsView(
+                        options: catalog.extensions(for: snapshot),
+                        revision: snapshot.review?.revision ?? ""
+                    ) { item in
+                        guard !busy && !needsRefresh else { throw NetworkError.invalidResponse }
+                        busy = true
+                        defer { busy = false }
+                        return try await workspace.runExtension(
+                            item, in: snapshot, capabilities: catalog, requestId: UUID())
+                    }
+                } else if (tool == .files || tool == .merge) && !needsRefresh {
+                    if tool == .merge {
+                        Text("Choose one file to compare with the configured source branch.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     CodeFileList(browser: browser, workspace: workspace, session: id) { path in
                         Task { await open(path) }
                     }.disabled(busy)
@@ -84,15 +118,19 @@ struct RemoteTool: View {
             .font(.system(.body, design: .monospaced)).lineLimit(2...6)
             .autocorrectionDisabled()
             #if os(iOS)
-            .textInputAutocapitalization(.never)
+                .textInputAutocapitalization(.never)
             #endif
             .disabled(busy || needsRefresh)
         Button("Run command", systemImage: "play.fill") { confirmRun = true }
             .buttonStyle(.borderedProminent)
             .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy || needsRefresh)
-            .confirmationDialog("Run this command on \(snapshot.host)?", isPresented: $confirmRun, titleVisibility: .visible) {
+            .confirmationDialog(
+                "Run this command on \(snapshot.host)?", isPresented: $confirmRun, titleVisibility: .visible
+            ) {
                 Button("Run once") { Task { await run(in: snapshot) } }
-            } message: { Text(verbatim: command) }
+            } message: {
+                Text(verbatim: command)
+            }
         if let result {
             Text("Exit code \(result.exitCode)").font(.headline)
             ScrollView {
@@ -115,6 +153,13 @@ struct RemoteTool: View {
                 problem = "Open this tool once the session is ready for review."
                 return
             }
+            if (tool == .rebase && !catalog.allowsRebase(session))
+                || (tool == .extensions && catalog.extensions(for: session).isEmpty)
+                || (tool == .merge && (catalog.mergePreview != true || !catalog.allowsManagedReview(session)))
+            {
+                problem = "This tool is unavailable. Close and refresh the task."
+                return
+            }
             snapshot = session
         } catch { problem = "Couldn’t open this workspace. Check your access and try again." }
     }
@@ -124,8 +169,11 @@ struct RemoteTool: View {
         busy = true
         defer { busy = false }
         do {
-            let value = try await workspace.file(id: id, path: path)
-            file = value
+            if tool == .merge, let snapshot {
+                merge = try await workspace.mergePreview(path: path, in: snapshot, capabilities: catalog)
+            } else {
+                file = try await workspace.file(id: id, path: path)
+            }
             problem = nil
         } catch { problem = "Couldn’t open this file." }
     }

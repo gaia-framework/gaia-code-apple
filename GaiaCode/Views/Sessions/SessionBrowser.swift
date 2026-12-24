@@ -143,7 +143,7 @@ struct SessionBrowser: View {
         .sheet(isPresented: $model.creating) {
             if let catalog = model.catalog {
                 CodePrompt(api: workspace.sessions, targets: catalog.targets, item: nil, model: catalog.model,
-                           models: catalog.selectableModels) { result in
+                           models: catalog.selectableModels, catalog: catalog) { result in
                     model.creating = false
                     if let result { model.show(result, first: true) }
                     Task { await load() }
