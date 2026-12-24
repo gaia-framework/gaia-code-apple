@@ -20,8 +20,7 @@ final class EditorUITests: XCTestCase {
         XCTAssertTrue(save.isEnabled)
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
-        let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 12)
-        print("Observed OS suspension: \(suspended)")
+        // A background transition does not prove that the OS suspended the process.
         app.activate()
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
         XCTAssertEqual(editor.value as? String, "let answer = 42")
@@ -29,6 +28,37 @@ final class EditorUITests: XCTestCase {
         let receipt = app.staticTexts["editor.receipt"]
         XCTAssertTrue(receipt.waitForExistence(timeout: 5))
         XCTAssertEqual(receipt.label, "let answer = 42")
+    }
+
+    @MainActor
+    func testProtectedDraftSurvivesObservedSuspension() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("Suspension qualification requires a physical device.")
+        #else
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-editor"]
+        app.launch()
+        let editor = app.textViews["source.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 20))
+        let text = "suspension draft"
+        editor.tap()
+        editor.typeText(text)
+        XCTAssertTrue(app.staticTexts["editor.protected"].waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 90)
+        // Foreground and clean up even if iOS kept the app runnable. Termination
+        // has a separate recovery test and cannot count as suspension.
+        let terminated = app.state == .notRunning
+        app.activate()
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        XCTAssertEqual(editor.value as? String, text)
+        app.buttons["editor.save"].tap()
+        let receipt = app.staticTexts["editor.receipt"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        XCTAssertEqual(receipt.label, text)
+        try XCTSkipUnless(suspended && !terminated, "No confirmed suspension and resume. Retry without a debugger.")
+        #endif
     }
 
     @MainActor

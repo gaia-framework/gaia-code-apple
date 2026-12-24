@@ -217,3 +217,14 @@ The app cannot provide a package or installer URL. For externally managed
 installations, follow your administrator’s update process. Code grants and
 reconnect settings remain under the menu app’s control. Signed distribution
 and full cross-device handoff qualification remain outstanding.
+
+## Physical suspension qualification
+
+Run `GaiaCodeUITests/EditorUITests/testProtectedDraftSurvivesObservedSuspension` on each
+unlocked iPhone and iPad with no debugger attached. Leave the device on its Home
+Screen while XCTest waits up to 90 seconds. Require an actual pass in the test
+report. A skip means there was no evidence of suspension, including on a simulator.
+The test uses a local editor fixture and verifies the draft and save receipt.
+Keep the background and process termination tests separate. For a release, also
+exercise a disposable paired repository and verify the session, revision and
+single server write after returning to the editor.
