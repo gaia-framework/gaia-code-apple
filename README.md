@@ -218,7 +218,7 @@ interactive access. Their availability depends on server capabilities.
 
 For one agent-assisted turn, choose an eligible target and enable **Allow
 agent debugging this turn** in a new session or follow-up. This permits
-the model to inspect variables, output and screenshots in isolation.
+the model to inspect variables, output and page text in isolation.
 Changing the model or destination resets consent. Queued requests do
 not carry consent. The review shows browser captures with their labels
 and snapshot revisions. The app does not save these images to Photos.
