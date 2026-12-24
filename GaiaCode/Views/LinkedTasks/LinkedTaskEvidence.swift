@@ -9,13 +9,14 @@ struct LinkedTaskEvidence: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(task.repository).font(.headline)
-            Label(task.branch, systemImage: "arrow.triangle.branch").font(.subheadline)
+            Label(task.branch, systemImage: "arrow.triangle.branch").font(.callout.monospaced())
             Text(task.title).font(.body.weight(.medium))
-            Text("\(task.host) · \(task.model) · \(task.state.capitalized)")
+            CodeState(item: task)
+            Text("\(task.host) · \(task.model)")
                 .font(.caption).foregroundStyle(.secondary)
-            if let message = task.message, !message.isEmpty { Text(message).font(.callout) }
+            if let message = task.message, !message.isEmpty { CodeMessage(message).font(.callout) }
             if let summary = task.history?.last?.summary, !summary.isEmpty, summary != task.message {
-                DisclosureGroup("Last agent summary") { Text(verbatim: summary).font(.callout) }
+                DisclosureGroup("Last agent summary") { CodeMessage(summary).font(.callout) }
             }
             if let review = task.review {
                 if let files = review.files, !files.isEmpty {

@@ -1,6 +1,6 @@
 # GAIA Code for Apple platforms
 
-[Architecture and contributor guide](ARCHITECTURE.md)
+[Architecture and contributor guide](ARCHITECTURE.md) · [Mac and device review guide](docs/MAC-REVIEW.md)
 
 Local preview for iPhone, iPad and Mac. This independent SwiftUI app uses
 one multiplatform target, its own bundle identifier and the Swift package
@@ -50,7 +50,7 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
 
 ## Connected sessions
 
-In Assistant, choose **More → Code preview → Pair GAIA Code** and request
+In Assistant, choose **Code preview → Pair GAIA Code** (or open `/code` on the web) and request
 a one-time code. In the dedicated app, choose **Pair with GAIA**, enter
 the issuing server’s HTTPS API address ending in `/api/v1`, and enter
 the code. Local development also accepts HTTP on loopback. Use only
@@ -63,12 +63,17 @@ session after pairing and review its latest state before continuing.
 Select a session or choose **New session**. Review changes, add a comment
 on the revision or a file and line, rerun checks, and inspect the exact
 commit or push before approving it separately. Actions depend on the
-server’s permissions and the latest session state.
+server’s permissions and the latest session state. Confirm GitHub pushes and
+draft pull requests in Assistant. Pairing never delegates GitHub publication.
 If the server offers multiple coding models, select one when creating the
 session. If the server also permits changing models on a follow-up,
 **Request changes** lets you choose another model. The current model is
 preselected when it remains available. Activity shows the model recorded
-with each turn.
+with each turn. Review code blocks using **Wrap lines** or horizontal scrolling,
+then use **Copy code** to copy the source without the Markdown fence.
+Scroll up in a discussion or terminal to read previous output. **Latest**
+returns to the newest response. Command-Return submits a question or task.
+Command-Shift-R requests changes from a review. Command-S saves a file.
 
 When the server offers **Routines**, open one and check its target,
 host, branch, prompt and model before choosing **Run once**. Checks-only
@@ -231,6 +236,10 @@ on the originating computer.
 
 1. Select the adapter and choose **Program** or **Tests** when offered.
    Enter the repository-relative entry path and optional line numbers.
+   For an HTML entry or a .NET project, set **Breakpoint source**
+   to a repository-relative source file such as `src/App.tsx` or
+   `Program.cs`. Breakpoint lines apply to that file. At a stop, the
+   debugger shows the selected frame and keeps the entry file visible.
    Choose **Start debugger** and confirm. The last launch fields are
    stored in this device’s Keychain when the server provides an account
    scope. **Forget settings** removes them. A saved launch never runs

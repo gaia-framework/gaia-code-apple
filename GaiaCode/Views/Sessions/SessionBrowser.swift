@@ -15,7 +15,7 @@ struct SessionBrowser: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var visibility: NavigationSplitViewVisibility = .all
     #if os(macOS)
-    @Environment(\.self) private var styles
+        @Environment(\.self) private var styles
     #endif
 
     @State private var model = SessionBrowserViewModel()
@@ -26,10 +26,15 @@ struct SessionBrowser: View {
                 Label("Pairing expired or revoked. Pair again to open your sessions.", systemImage: "lock")
                 Button("Pair again", systemImage: "link", action: renew)
             } else if model.failed {
-                Text(model.catalog == nil ? "Sessions unavailable. Check the server or pair again." : "Couldn’t refresh. Showing the previous list.")
+                Text(
+                    model.catalog == nil
+                        ? "Sessions unavailable. Check the server or pair again."
+                        : "Couldn’t refresh. Showing the previous list.")
                 Button("Retry") { Task { await load() } }
-            } else if model.catalog == nil { ProgressView("Loading…") }
-            else if model.items.isEmpty { Text("No sessions yet").foregroundStyle(.secondary) }
+            } else if model.catalog == nil {
+                ProgressView("Loading…")
+            }
+
             if let catalog = model.catalog, catalog.canCreate && !catalog.targets.isEmpty {
                 Button("New session", systemImage: "square.and.pencil") { model.creating = true }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -44,12 +49,25 @@ struct SessionBrowser: View {
                 OpenSharedSession(api: workspace.sessions) { item in
                     model.show(item)
                 }
-                SessionOrganizer(api: workspace.sessions, items: model.visible, projects: catalog.projects == true, archive: catalog.archive == true,
-                                 refreshID: model.refreshID, selectedID: model.selected) { item in
+                if model.items.isEmpty && model.filter.isEmpty {
+                    ContentUnavailableView(
+                        "No sessions yet", systemImage: "tray",
+                        description:
+                            Text(
+                                catalog.canCreate && !catalog.targets.isEmpty
+                                    ? "Start a session to review your agent’s work."
+                                    : "Open a shared session or check repository access."))
+                }
+                SessionOrganizer(
+                    api: workspace.sessions, items: model.visible, projects: catalog.projects == true,
+                    archive: catalog.archive == true,
+                    refreshID: model.refreshID, selectedID: model.selected
+                ) { item in
                     model.selected = item.id
                 }
                 if model.visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
-                OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(model.generation)
+                OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
+                    model.generation)
             }
         }
         .privacySensitive()
@@ -62,11 +80,15 @@ struct SessionBrowser: View {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
                     .keyboardShortcut("r")
                 Divider()
-                Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLogout = true }
-                    .disabled(model.renewalRequired)
+                Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    confirmLogout = true
+                }
+                .disabled(model.renewalRequired)
             }
-            .confirmationDialog("Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
-                                titleVisibility: .visible) {
+            .confirmationDialog(
+                "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
+                titleVisibility: .visible
+            ) {
                 Button("Disconnect", role: .destructive) { Task { await disconnect() } }
             }
         }
@@ -75,13 +97,24 @@ struct SessionBrowser: View {
     private var detail: some View {
         Group {
             if let selected = model.selected, let catalog = model.catalog {
-                SessionDetail(workspace: workspace, id: selected, catalog: catalog, visibility: $visibility,
-                              toolPresented: $toolPresented, refreshID: model.refreshID, refresh: load) { version in
+                SessionDetail(
+                    workspace: workspace, id: selected, catalog: catalog, visibility: $visibility,
+                    toolPresented: $toolPresented, refreshID: model.refreshID, refresh: load
+                ) { version in
                     model.update(version)
                 }.id(selected).privacySensitive()
             } else {
-                ContentUnavailableView("Select a session", systemImage: "chevron.left.forwardslash.chevron.right",
-                    description: Text("Open a task to inspect changes and run checks."))
+                if model.catalog == nil && !model.failed && !model.renewalRequired {
+                    ProgressView("Loading sessions…")
+                } else if model.renewalRequired {
+                    ContentUnavailableView(
+                        "Access expired", systemImage: "lock",
+                        description: Text("Pair again from the sidebar."))
+                } else {
+                    ContentUnavailableView(
+                        "Select a session", systemImage: "chevron.left.forwardslash.chevron.right",
+                        description: Text("Open a task to inspect changes and run checks."))
+                }
             }
         }
     }
@@ -98,19 +131,19 @@ struct SessionBrowser: View {
                     // mirror adjacent diff text beneath a translucent list.
                     sidebar
                         #if os(iOS)
-                        .listStyle(.sidebar)
-                        .scrollContentBackground(.hidden)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground).ignoresSafeArea())
+                            .listStyle(.sidebar)
+                            .scrollContentBackground(.hidden)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground).ignoresSafeArea())
                         #else
-                        // Resolve colors from the window before entering the
-                        // sidebar's separate vibrancy environment.
-                        .listStyle(.inset)
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(Color(Color.primary.resolve(in: styles)))
-                        .tint(Color(Color.accentColor.resolve(in: styles)))
-                        .environment(\.colorScheme, styles.colorScheme)
-                        .scrollContentBackground(.hidden)
-                        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+                            // Resolve colors from the window before entering the
+                            // sidebar's separate vibrancy environment.
+                            .listStyle(.inset)
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Color(Color.primary.resolve(in: styles)))
+                            .tint(Color(Color.accentColor.resolve(in: styles)))
+                            .environment(\.colorScheme, styles.colorScheme)
+                            .scrollContentBackground(.hidden)
+                            .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
                         #endif
                 } detail: {
                     if #available(iOS 26, macOS 26, *) {
@@ -123,6 +156,12 @@ struct SessionBrowser: View {
             }
         }
         .disabled(signingOut)
+        .overlay {
+            if signingOut {
+                ProgressView("Disconnecting…").padding().background(
+                    .regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             if !toolPresented { await load() }
@@ -135,15 +174,18 @@ struct SessionBrowser: View {
         .onChange(of: model.catalog == nil) { if model.catalog == nil { linked = false } }
         .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
             if let catalog = model.catalog {
-                LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) { item in
+                LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) {
+                    item in
                     model.show(item)
                 }
             }
         }
         .sheet(isPresented: $model.creating) {
             if let catalog = model.catalog {
-                CodePrompt(api: workspace.sessions, targets: catalog.targets, item: nil, model: catalog.model,
-                           models: catalog.selectableModels, catalog: catalog) { result in
+                CodePrompt(
+                    api: workspace.sessions, targets: catalog.targets, item: nil, model: catalog.model,
+                    models: catalog.selectableModels, catalog: catalog
+                ) { result in
                     model.creating = false
                     if let result { model.show(result, first: true) }
                     Task { await load() }
@@ -153,7 +195,6 @@ struct SessionBrowser: View {
     }
 
     private func load() async { await model.load(workspace) }
-
 
     private func disconnect() async {
         guard !signingOut else { return }

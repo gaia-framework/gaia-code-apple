@@ -76,6 +76,10 @@ struct RemoteTool: View {
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                if snapshot == nil && !needsRefresh {
+                    Button("Retry", systemImage: "arrow.clockwise") { Task { await load() } }
+                        .buttonStyle(.bordered).disabled(busy)
+                }
             }
             if let snapshot, catalog.allowsEditing(snapshot) {
                 if tool == .extensions && !needsRefresh {
@@ -133,18 +137,21 @@ struct RemoteTool: View {
             }
         if let result {
             Text("Exit code \(result.exitCode)").font(.headline)
-            ScrollView {
-                Text(verbatim: result.output).font(.system(.footnote, design: .monospaced))
+            ScrollView([.horizontal, .vertical]) {
+                Text(verbatim: result.output).fixedSize().font(.system(.footnote, design: .monospaced))
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
     private func load() async {
+        guard !busy, !needsRefresh else { return }
         busy = true
+        problem = nil
         defer { busy = false }
         do {
             let session = try await workspace.sessions.detail(id: id)
+            guard !Task.isCancelled, !needsRefresh, session.id == id else { return }
             if tool == .command && !catalog.allowsCommand(session) {
                 problem = "This host only supports approved checks."
                 return
@@ -165,17 +172,23 @@ struct RemoteTool: View {
     }
 
     private func open(_ path: String) async {
-        guard !busy else { return }
+        guard !busy, !needsRefresh else { return }
         busy = true
         defer { busy = false }
         do {
             if tool == .merge, let snapshot {
-                merge = try await workspace.mergePreview(path: path, in: snapshot, capabilities: catalog)
+                let result = try await workspace.mergePreview(path: path, in: snapshot, capabilities: catalog)
+                guard !Task.isCancelled, !needsRefresh else { return }
+                merge = result
             } else {
-                file = try await workspace.file(id: id, path: path)
+                let result = try await workspace.file(id: id, path: path)
+                guard !Task.isCancelled, !needsRefresh else { return }
+                file = result
             }
             problem = nil
-        } catch { problem = "Couldn’t open this file." }
+        } catch {
+            if !Task.isCancelled && !needsRefresh { problem = "Couldn’t open this file. Choose the file to retry." }
+        }
     }
 
     private func run(in snapshot: CodeSession) async {

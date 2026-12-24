@@ -61,15 +61,30 @@
             XCTAssertFalse(model.canContinue)
         }
 
-        private func render<Content: View>(_ name: String, content: Content) async throws {
+        #if DEBUG
+        func testConversationAndPairingAdaptToWindow() async throws {
+            try await render("Discussion narrow", content: ConversationPreview(), width: 480, height: 600)
+            try await render("Discussion wide", content: ConversationPreview().environment(\.colorScheme, .dark),
+                             width: 1060, height: 720, dark: true)
+            try await render("Pairing", content: PairingForm { _ in XCTFail("No pairing in this test") },
+                             width: 510, height: 380)
+            try await render("Welcome", content: Workbench { XCTFail("No pairing in this test") },
+                             width: 760, height: 480)
+        }
+        #endif
+
+        private func render<Content: View>(
+            _ name: String, content: Content, width: CGFloat = 760, height: CGFloat = 540, dark: Bool = false
+        ) async throws {
             let view = NSHostingView(
-                rootView: content.frame(width: 760, height: 540).background(Color(nsColor: .windowBackgroundColor)))
-            let bounds = NSRect(x: 0, y: 0, width: 760, height: 540)
+                rootView: content.frame(width: width, height: height).background(Color(nsColor: .windowBackgroundColor)))
+            let bounds = NSRect(x: 0, y: 0, width: width, height: height)
             let window = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             defer { window.close() }
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.contentView = view
-            await Task.yield()
+            try await Task.sleep(for: .milliseconds(180))
             view.layoutSubtreeIfNeeded()
             XCTAssertEqual(view.bounds.size, bounds.size)
             let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))

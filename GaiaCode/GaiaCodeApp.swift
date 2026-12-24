@@ -13,7 +13,9 @@ struct GaiaCodeApp: App {
                 CodeHome()
                     .frame(minWidth: 760, minHeight: 480)
             #elseif DEBUG
-                if CommandLine.arguments.contains("--ui-test-workspace") {
+                if CommandLine.arguments.contains("--ui-test-conversation") {
+                    ConversationPreview()
+                } else if CommandLine.arguments.contains("--ui-test-workspace") {
                     WorkspacePreview()
                 } else if CommandLine.arguments.contains("--ui-test-editor") {
                     EditorPreview()

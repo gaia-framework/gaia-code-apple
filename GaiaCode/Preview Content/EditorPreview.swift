@@ -39,13 +39,20 @@ struct EditorPreview: View {
     @State private var store = try? PreviewWorkspace()
     @State private var result: String?
 
+    private var previewServer: String {
+        guard let value = ProcessInfo.processInfo.environment["GAIA_EDITOR_TEST_SCOPE"],
+            let scope = UUID(uuidString: value)
+        else { return "preview" }
+        return "preview-\(scope.uuidString)"
+    }
+
     var body: some View {
         NavigationStack {
             if let result {
                 Text(result).accessibilityIdentifier("editor.receipt")
             } else if let store {
                 FileEditorView(snapshot: store.session, file: store.document, workspace: store,
-                               scope: EditorDraftScope(server: "preview", access: store.access,
+                               scope: EditorDraftScope(server: previewServer, access: store.access,
                                                        session: store.session, file: store.document),
                                expiration: nil, back: { result = "Discarded" },
                                close: { result = store.saved })

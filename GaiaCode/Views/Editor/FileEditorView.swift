@@ -30,6 +30,8 @@ struct FileEditorView: View {
                 Image(systemName: "doc.text").foregroundStyle(.secondary)
                 Text(verbatim: model.file.path).font(.system(.callout, design: .monospaced))
                     .lineLimit(2).truncationMode(.middle)
+                    .help(model.file.path)
+                    .textSelection(.enabled)
                 if model.dirty { Text("Edited").font(.caption.weight(.medium)).foregroundStyle(.secondary) }
             }
             if let warning = draft.warning {
@@ -41,7 +43,7 @@ struct FileEditorView: View {
                 }
                 Button("Discard older draft", role: .destructive) { discard = true }
             } else if draft.saved {
-                Text("Draft saved on this device").font(.caption).foregroundStyle(.secondary)
+                Label("Draft saved on this device", systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier("editor.protected")
             }
             SourceEditor(text: $model.text)

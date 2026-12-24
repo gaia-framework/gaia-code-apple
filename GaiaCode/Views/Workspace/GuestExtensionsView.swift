@@ -58,35 +58,56 @@ struct GuestExtensionsView: View {
 
 struct GuestEvidence: View {
     let output: String
-    @State private var capture: CGImage?
+
+    @State private var result: (source: String, report: CodeBrowserReport?, image: CGImage?)?
 
     var body: some View {
-        if let report = CodeBrowserReport.parse(output) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: report.title).font(.headline)
-                Text("\(report.viewport.capitalized) · \(report.width) px viewport · \(report.content) px content")
-                Label(
-                    report.content > report.width ? "Content exceeds viewport" : "Content fits viewport",
-                    systemImage: report.content > report.width ? "exclamationmark.triangle" : "checkmark.circle")
-                Text("Images without alt text · \(report.missingAlt)")
-                if let capture {
-                    Image(decorative: capture, scale: 1).resizable().scaledToFit()
-                        .accessibilityElement().accessibilityLabel("Isolated guest capture")
+        Group {
+            if let result, result.source == output {
+                if let report = result.report {
+                    page(report, capture: result.image)
+                } else {
+                    Text(verbatim: output).font(.callout.monospaced()).textSelection(.enabled)
                 }
-            }.task(id: output) {
-                capture = nil
-                guard let data = report.capture, let source = CGImageSourceCreateWithData(data as CFData, nil),
-                    CGImageSourceGetType(source) as String? == "public.jpeg"
-                else { return }
-                let options =
-                    [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 1600,
-                    ] as CFDictionary
-                capture = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+            } else {
+                ProgressView("Loading results…")
             }
-        } else {
-            Text(verbatim: output).font(.callout.monospaced()).textSelection(.enabled)
         }
+        .task(id: output) {
+            let (report, capture) = await Task.detached(priority: .userInitiated) { [output] in
+                let report = CodeBrowserReport.parse(output)
+                return (report, report?.capture.flatMap(Self.thumbnail))
+            }.value
+            guard !Task.isCancelled else { return }
+            result = (output, report, capture)
+        }
+    }
+
+    private func page(_ report: CodeBrowserReport, capture: CGImage?) -> some View {
+        let overflow = report.content - report.width
+        return VStack(alignment: .leading, spacing: 8) {
+            Label("Web page layout", systemImage: "safari").font(.subheadline.weight(.medium))
+            Text(verbatim: report.title).font(.headline)
+            Text("\(report.viewport.capitalized) · \(report.width) px viewport · \(report.content) px content")
+                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            Label(
+                overflow > 0 ? "Web page exceeds the test viewport by \(overflow) px" : "Web page fits the test viewport",
+                systemImage: overflow > 0 ? "exclamationmark.triangle" : "checkmark.circle")
+            Text("Images without alt text · \(report.missingAlt)")
+            if let capture {
+                Image(decorative: capture, scale: 1).resizable().scaledToFit()
+                    .accessibilityElement().accessibilityLabel("Isolated web page capture")
+            }
+        }
+    }
+
+    private nonisolated static func thumbnail(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.jpeg" else { return nil }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1600
+        ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
     }
 }

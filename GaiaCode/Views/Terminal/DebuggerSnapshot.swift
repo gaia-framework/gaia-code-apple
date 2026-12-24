@@ -6,17 +6,21 @@ struct DebuggerHeading: View {
     let snapshot: CodeDebugger
 
     private var title: String {
-        if snapshot.state == .paused, let line = snapshot.line { return "Paused at line \(line)" }
+        if let location = snapshot.pausedLocation { return "Paused at line \(location.line)" }
         return snapshot.state.rawValue.capitalized
     }
 
     var body: some View {
         let name = lease.debugAdapter(for: snapshot.runtime)?.label ?? snapshot.runtime.rawValue
+        let path = snapshot.pausedLocation?.path ?? snapshot.path
         VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: snapshot.state == .paused ? "pause.circle.fill" : "ladybug")
                 .font(.headline).accessibilityIdentifier("debug.state")
-            Text(verbatim: "\(name) · \(snapshot.path)")
+            Text(verbatim: "\(name) · \(path)")
                 .font(.callout.monospaced()).textSelection(.enabled)
+            if path != snapshot.path {
+                Text(verbatim: "Entry · \(snapshot.path)").font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
             if let reason = snapshot.reason, !reason.isEmpty {
                 Text(verbatim: reason).font(.callout).foregroundStyle(.secondary)
             }
@@ -25,9 +29,11 @@ struct DebuggerHeading: View {
                     .font(.callout).textSelection(.enabled).foregroundStyle(.orange)
             }
             if snapshot.state.active {
-                let lines = snapshot.breakpoints.map(String.init).joined(separator: ", ")
+                let points = snapshot.points?.filter { $0.path == path }.map(\.line) ?? []
+                let selected = points.isEmpty && path == snapshot.path ? snapshot.breakpoints : points
+                let lines = selected.map(String.init).joined(separator: ", ")
                 Label(
-                    lines.isEmpty ? "No verified entry breakpoints" : "Verified entry lines · \(lines)",
+                    lines.isEmpty ? "No verified breakpoints in this file" : "Verified lines · \(lines)",
                     systemImage: "scope"
                 )
                 .font(.caption).foregroundStyle(.secondary)
@@ -49,7 +55,8 @@ struct DebuggerSnapshot: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if snapshot.state.active && features.contains("exceptions") {
-                Menu("Exception handling", systemImage: "exclamationmark.bubble") {
+                let label = snapshot.breakOnExceptions == true ? "Pausing on exceptions" : "Exception handling"
+                Menu(label, systemImage: "exclamationmark.bubble") {
                     Button("Pause on exceptions") { send(.exceptions(true)) }
                     Button("Resume normal handling") { send(.exceptions(false)) }
                 }

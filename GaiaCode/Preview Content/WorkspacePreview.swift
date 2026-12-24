@@ -18,6 +18,17 @@
                     """.utf8))
         }
 
+        private var projectLease: CodeShell? {
+            try? JSONDecoder().decode(
+                CodeShell.self,
+                from: Data(
+                    """
+                    {"id":"project","revision":"fixture","sequence":1,"output":"","dap":true,
+                     "adapters":[{"id":"browser","label":"Chromium","extensions":[".tsx",".html"],
+                        "features":["browser","conditional"],"modes":["run"]}]}
+                    """.utf8))
+        }
+
         private var browserLease: CodeShell? {
             try? JSONDecoder().decode(
                 CodeShell.self,
@@ -26,8 +37,8 @@
                     {"id":"browser","revision":"fixture","sequence":5,"output":"","dap":true,
                      "adapters":[{"id":"browser","label":"Chromium","extensions":[".tsx",".html"],
                         "features":["browser","threads","variables","watches","conditional"],"modes":["run"]}],
-                     "debug":{"state":"paused","runtime":"browser","path":"Clock.tsx","line":3,
-                        "breakpoints":[3],"points":[{"path":"Clock.tsx","line":3,"condition":"ticks > 0"}],
+                     "debug":{"state":"paused","runtime":"browser","path":"index.html",
+                        "breakpoints":[],"points":[{"path":"Clock.tsx","line":3,"condition":"ticks > 0"}],
                         "output":"Clock started","threads":[{"id":6,"name":"Main"}],"threadId":6,
                         "frameId":2,"frames":[{"id":2,"name":"Clock","path":"Clock.tsx","line":3}],
                         "variables":[{"name":"clock","value":"Object","reference":10}],
@@ -64,15 +75,25 @@
                 if CommandLine.arguments.contains("--guest"), let guest {
                     GuestExtensionsView(options: [guest], revision: "123456789abc") { item in
                         guard item == guest else { throw NetworkError.invalidResponse }
+                        let pageWidth = CommandLine.arguments.contains("--fits") ? 390 : 419
                         return try JSONDecoder().decode(
                             CodeCommandResult.self,
                             from: Data(
                                 """
-                                {"exitCode":0,"output":"{\\"title\\":\\"Clock preview\\",\\"viewport\\":\\"phone\\",\\"width\\":390,\\"content\\":419,\\"missingAlt\\":2,\\"url\\":\\"file:///work/home.html\\"}",
+                                {"exitCode":0,"output":"{\\"title\\":\\"Clock demo · Test web page\\",\\"viewport\\":\\"phone\\",\\"width\\":390,\\"content\\":\(pageWidth),\\"missingAlt\\":2,\\"url\\":\\"file:///work/home.html\\"}",
                                  "session":{"id":"preview","title":"Demo","repository":"Clock","branch":"main","host":"Preview",
                                  "model":"test","state":"review","version":2,"updatedAt":"2026-01-01T00:00:00Z"}}
                                 """.utf8))
                     }.padding().navigationTitle("Extensions")
+                } else if CommandLine.arguments.contains("--project-launch"), let projectLease {
+                    VStack {
+                        Text(verbatim: result).accessibilityIdentifier("project.receipt")
+                        DebuggerControls(lease: projectLease, ready: true, send: { action in
+                            if case .start(_, let path, let lines, _, let source) = action {
+                                result = "\(path) · \(source ?? path) \(lines)"
+                            }
+                        })
+                    }.padding()
                 } else if CommandLine.arguments.contains("--browser-debugger"), let browserLease {
                     VStack {
                         Text(verbatim: result).accessibilityIdentifier("browser.receipt")

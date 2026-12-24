@@ -27,13 +27,15 @@ struct TerminalSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Temporary snapshot · 5 minutes · No network", systemImage: "clock")
                     .font(.callout.weight(.medium))
-                Text(
-                    debugOnly
-                        ? "Debug an isolated copy. Shell access to the Local Agent is unavailable."
-                        : "Changes are discarded. Output shows the most recent 32 KB. Detach to return before expiration."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                if let lease {
+                if !focused {
+                    Text(
+                        debugOnly
+                            ? "Debug an isolated copy. Shell access to the Local Agent is unavailable."
+                            : "Changes are discarded. Output shows the most recent 32 KB. Detach to return before expiration."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+                if !focused, let lease {
                     Text("Revision \(lease.revision.prefix(12))").font(.caption.monospaced())
                 }
                 if debugging, let lease, supportsDebugging(lease) {
@@ -72,8 +74,13 @@ struct TerminalSheet: View {
                             Task { await send(interrupt: false) }
                         }
                         .labelStyle(.iconOnly)
+                        .buttonStyle(.borderedProminent)
+                        .help("Send line")
                         .disabled(!ready || !CodeShell.accepts(input))
                     }
+                    #if os(iOS)
+                        .controlSize(.large)
+                    #endif
                     if !CodeShell.accepts(input) { Text("Send one line without control characters.").font(.caption) }
                 }
                 HStack {
@@ -94,7 +101,8 @@ struct TerminalSheet: View {
                         }
                 }
             }
-            .padding()
+            .padding(.horizontal)
+            .padding(.vertical, 10)
             .navigationTitle(debugOnly ? "Debugger" : "Terminal")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Detach") { dismiss() }.disabled(busy) }
@@ -124,18 +132,19 @@ struct TerminalSheet: View {
     }
 
     private var transcript: some View {
-        ScrollViewReader { reader in
-            ScrollView {
+        ReadingTimeline(revision: lease?.sequence) {
+            ScrollView(.horizontal) {
                 Text(verbatim: lease?.output ?? "")
                     .textSelection(.enabled)
                     .font(.system(.callout, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Color.clear.frame(height: 1).id("end")
+                    .fixedSize()
+                    .padding(.bottom, 6)
             }
-            .onChange(of: lease?.output) { reader.scrollTo("end", anchor: .bottom) }
-            .padding(10)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityLabel("Terminal output")
     }
 
     private func connect() async {
@@ -148,7 +157,8 @@ struct TerminalSheet: View {
             try Task.checkCancellation()
             let opened = try await workspace.openShell(in: session, capabilities: catalog)
             if opened.id != lease?.id { input = "" }
-            debugging = supportsDebugging(opened)
+            debugging =
+                supportsDebugging(opened)
                 && (opened.debugOnly == true || debugging || opened.debug?.state.active == true)
             lease = opened
             problem = nil
@@ -223,7 +233,6 @@ struct TerminalSheet: View {
         else { return }
         busy = true
         generation = UUID()
-        if !interrupt { input = "" }
         defer {
             busy = false
             focused = !debugging
@@ -233,6 +242,7 @@ struct TerminalSheet: View {
                 lease = try await workspace.interrupt(current, sessionID: id)
             } else {
                 lease = try await workspace.sendLine(line, to: current, sessionID: id)
+                if input == line { input = "" }
             }
         } catch {
             problem = "Input wasn’t confirmed. It may have run. Reconnect and check the output before sending more."

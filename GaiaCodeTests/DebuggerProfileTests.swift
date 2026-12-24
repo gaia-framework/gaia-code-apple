@@ -37,6 +37,25 @@ final class DebuggerProfileTests: XCTestCase {
         XCTAssertNil(draft.launch(in: try shell(paused: true)))
     }
 
+    func testBreakpointSourcePersistsButNeverChangesAnUnrelatedLaunch() throws {
+        let lease = try shell(paused: false)
+        let original = #"{"runtime":"browser","path":"index.html","mode":"run","breakpoints":"3"}"#
+        var draft = try JSONDecoder().decode(DebuggerDraft.self, from: Data(original.utf8))
+        XCTAssertNil(draft.breakpointPath)
+        draft.breakpointPath = "src/App.tsx"
+        let restored = try JSONDecoder().decode(DebuggerDraft.self, from: JSONEncoder().encode(draft))
+        XCTAssertEqual(
+            restored.launch(in: lease),
+            .start(draft.runtime, path: "index.html", lines: [3], mode: "run", breakpointPath: "src/App.tsx"))
+        draft.path = "src/Other.tsx"
+        XCTAssertEqual(draft.launch(in: lease), .start(draft.runtime, path: draft.path, lines: [3], mode: "run"))
+        draft.path = "index.html"
+        draft.breakpointPath = "../invalid.tsx"
+        XCTAssertNil(draft.launch(in: lease))
+        draft.breakpoints = ""
+        XCTAssertEqual(draft.launch(in: lease), .start(draft.runtime, path: draft.path, lines: [], mode: "run"))
+    }
+
     func testSwappingFilesDoesNotMoveConditions() throws {
         let lease = try shell(paused: true)
         let snapshot = try XCTUnwrap(lease.debug)

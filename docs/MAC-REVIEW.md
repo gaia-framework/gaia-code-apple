@@ -1,0 +1,73 @@
+# GAIA Code Apple review
+
+Review the native SwiftUI experience on iPhone, iPad and macOS. Reproduce issues before editing. Keep the shared Assistant review controls consistent and do not change existing account, approval or draft semantics. Use disposable fixtures for destructive operations. Return screenshots with device, window size, appearance, content size, test outcome and remaining uncertainties. Avoid account data and credentials in evidence.
+
+## Build the matching pair
+
+The local Swift package must be in a sibling directory named **ios**. Use a new parent directory if you already have a checkout with local work. GitHub access to the private app repository is required. Replace the branch heads with the exact revisions supplied in the accompanying handoff if they have moved.
+
+~~~sh
+mkdir -p "$HOME/Developer"
+cd "$(mktemp -d "$HOME/Developer/gaia-review.XXXXXXXX")"
+git clone --single-branch --branch feature/gaia-code-pilot https://github.com/gaia-framework/gaia-ios.git ios
+git clone --single-branch --branch feature/gaia-code-pilot https://github.com/gaia-framework/gaia-code-apple.git gaia-code-apple
+cd gaia-code-apple
+git rev-parse HEAD
+git -C ../ios rev-parse HEAD
+xcodebuild -version
+(cd ../ios && swift test)
+xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode -configuration Debug \
+  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+xcrun simctl list devices available
+open GaiaCode.xcodeproj
+~~~
+
+Use Xcode with the macOS and iOS 26 SDKs or later. Select **GaiaCode** in Debug and run on My Mac, a compact iPhone and an iPad. Minimum OS versions are macOS 14 and iOS or iPadOS 18.6. The unsigned build checks compilation. Use normal local development signing for running with Keychain or on hardware. Keep any local signing choices out of Git. Use a dedicated simulator and QA bundle for tests that terminate the app or modify drafts.
+
+~~~sh
+# Run once per disposable simulator. Set SIMULATOR_ID to the selected UDID.
+xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
+  -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO test
+~~~
+
+## Connect to the running preview
+
+1. Use the HTTPS origin supplied separately. In Safari open **/code** on that origin. Continue through the tunnel landing page if present. Use **Continue with Microsoft** and the owner's approved development account in Assistant. Leave the Assistant session signed in. Do not share credentials, codes, browser cookies or tokens.
+2. The QA deployment has its own database. Wait a few seconds for the repository grants on first login, then choose **Check again** or reload. Reopen **/code** if the sign-in flow returned to Chat. If the target names differ from the ones below, stop and confirm the deployment before running anything.
+3. Select **Pair GAIA Code**. Launch the native app without test arguments. Choose **Pair with GAIA** and enter the displayed HTTPS address ending in **/api/v1** plus the private one-time code. Choose **Connect**. Use a fresh code for each device within its displayed lifetime. Save offline work before pairing. The app uses a separate Code session and has no direct Microsoft sign-in.
+4. If pairing fails, check the full API suffix, tunnel availability and expiry. An anonymous GET to **/api/v1/code/capabilities** should return 401. A 200 HTML page there is the wrong route. On expiry copy unsaved work, choose **Pair again** and reopen the session. Use **Disconnect** at the end. Revoke any leftover test sessions from Assistant.
+5. The test owner runs the normal web frontend on port 3000 and the Code-enabled backend on 3001 behind the tunnel. A phone's localhost points to itself. No Mac backend, local agent, GitHub installation, or provider keys are needed for these managed repositories. Do not enable publication, change sign-in settings or add external network access for this review.
+
+## Live test sequence
+
+- **New session → GAIA Example App**. Ask “Inspect src/acceptance/acceptanceUrls.ts and docs/testing.md. Summarize URL handling, run the configured tests and make no edits.” Expect two acceptance tests. Switch among **Changes**, **Activity** and **Discuss**. Send a side question. Scroll up while output arrives, then use **Latest**. Test copying a code block and toggling wrapping. Check long paths and mixed old and new line numbers.
+- **Files**. In a separate disposable session edit one line of docs/testing.md. Background the app, return, save and verify the review updates. Open the session on another paired device. Refresh the review, compare last turn and branch, and rerun checks. Do not overwrite a newer revision. With an unsaved draft in a QA build, terminate and reopen to test restoration. Record true OS suspension only if the runner observed it.
+- **Routines → Check layout demo entry** or create a **Layout demo** session and request checks. This only tests file presence. In the completed task choose **Workspace tools → Extensions**, select a layout check, read the image and command, then choose **Run extension**. Reopen the extension sheet for each width. Expect matching viewport and content at 390, 820 and 1440 CSS pixels, zero missing alt labels and a screenshot. The report refers to the tested HTML page. Verify the capture fits the SwiftUI sheet independently.
+- **Metrics library**. Request checks without edits. The failing sum test is intentional. In **Linked tasks** compare it with the passing example. Check failure details, narrow layouts, task switching, handoff confirmation and cancellation. Do not send an actual handoff into a non-test task.
+- **GAIA Code web**. Start a disposable session and inspect the existing app without editing. The configured check verifies only its entry file. Open **Terminal → Debugger** on the managed target. Select Chromium with entry `apps/code-frontend/index.html` and breakpoint source `apps/code-frontend/src/pages/Access.tsx`, line 36 in the demo snapshot. Check the entry and source remain distinct. Start and confirm, inspect the paused frame, continue, request a capture and stop. Test stale output clearing after a new launch. The isolated app has no live sign-in or unrestricted Internet access.
+- The preview has no hosted Git remote. Use synthetic tests for rebase and merge. Review and cancel destructive actions. Paired clients must never offer GitHub push or draft PR creation. Check these actions in the matching Assistant project with controlled responses.
+
+## Reproducible iOS fixtures
+
+After installing a Debug build on a disposable simulator, run the example below. Replace the launch arguments with the desired set. Remove all fixture flags before any live test.
+
+~~~sh
+xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" \
+  org.gaiaframework.CodePilot --ui-test-workspace --guest
+~~~
+
+| Launch arguments | Exercise |
+| --- | --- |
+| `--ui-test-workspace --guest` | Choose Mobile layout and Run extension. The 419 px page intentionally exceeds its 390 px test viewport by 29 px. |
+| `--ui-test-workspace --guest --fits` | Same steps, successful fit |
+| `--ui-test-conversation` | Long history, Latest, rotation, copy and wrap |
+| `--ui-test-editor` | Editing and protected draft recovery |
+| `--ui-test-linked --saved-checks` | Linked reviews and saved checks |
+| `--ui-test-workspace` or add `--rebase` | Merge resolution or rebase decisions |
+| `--ui-test-workspace` with one of `--debugger`, `--project-launch`, `--browser-debugger` | Adapter controls, separate source, browser evidence |
+
+## Focus the second pass
+
+- In **GaiaCode/Views**, start with **Pairing/PairingForm**, **Offline/Workbench**, **Sessions/SessionBrowser**, **SessionDetail**, **SessionHistory**, **SideDiscussion**, **LinkedTasks**, **Editor/FileEditorView**, **Workspace/GuestExtensionsView** and **Terminal**. Inspect **Components/ReadingTimeline**, **Models/DebuggerDraft** and **ViewModels/Sessions/SideDiscussionViewModel** for state changes. Check shared **../ios/Sources/GaiaCodeReview** controls and **../ios/Sources/GaiaSDK** when behavior differs across clients.
+- Check compact width, iPhone landscape with keyboard, iPad split view and resizing, narrow Mac windows, native toolbar and sidebar behavior, light and dark mode, increased contrast, Reduce Motion, accessibility text sizes, VoiceOver order, keyboard focus, return and cancel actions. Check ⌘0, ⌘S, ⌘Return and ⇧⌘R where applicable. Verify user reading position survives incoming output.
+- Use Instruments for long history, repeated debugger captures, large diffs and switching sessions. Confirm sensitive content does not appear in sidebar previews, the wrong session or attachments. Record live and fixture results separately. The final UI polish still needs a physical repeat, VoiceOver and profiling. An iOS background transition alone cannot establish OS suspension.

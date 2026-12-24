@@ -16,6 +16,9 @@ struct SessionDetail: View {
     @State private var session: CodeSession?
     @StateObject private var discussion = SideDiscussionViewModel()
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private enum Pane { case changes, history, side }
 
     var body: some View {
@@ -28,15 +31,19 @@ struct SessionDetail: View {
                         Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
                     }
                 }
-                .pickerStyle(.segmented).labelsHidden()
+                .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize))
+                .labelsHidden()
+                .disabled(session == nil)
                 if width != .compact {
                     Button(
                         visibility == .detailOnly ? "Show sidebar" : "Expand pane",
                         systemImage: visibility == .detailOnly
                             ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
                     ) {
-                        withAnimation { visibility = visibility == .detailOnly ? .all : .detailOnly }
-                    }.labelStyle(.iconOnly).keyboardShortcut("0")
+                        withAnimation(reduceMotion ? nil : .default) { visibility = visibility == .detailOnly ? .all : .detailOnly }
+                    }.labelStyle(.iconOnly)
+                    .keyboardShortcut("0")
+                    .help(visibility == .detailOnly ? "Show sidebar" : "Expand pane")
                 }
             }
             .padding(.horizontal).padding(.vertical, 9)
@@ -94,8 +101,11 @@ struct SessionDetail: View {
                 }
             }
         }
+        .onChange(of: catalog.sideChat) {
+            if tab == .side && catalog.sideChat != true { tab = .changes }
+        }
         .onChange(of: tool?.id) { toolPresented = tool != nil }
-        .sheet(
+        .workspacePresentation(
             item: $tool,
             onDismiss: {
                 toolPresented = false
@@ -108,5 +118,27 @@ struct SessionDetail: View {
                 RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice)
             }
         }
+    }
+}
+
+
+private struct SessionPickerStyle: ViewModifier {
+    let compact: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if compact { content.pickerStyle(.menu) } else { content.pickerStyle(.segmented) }
+    }
+}
+
+private extension View {
+    @ViewBuilder func workspacePresentation<Presented: View>(
+        item: Binding<Tool?>, onDismiss: @escaping () -> Void,
+        @ViewBuilder content: @escaping (Tool) -> Presented
+    ) -> some View {
+        #if os(iOS)
+        fullScreenCover(item: item, onDismiss: onDismiss, content: content)
+        #else
+        sheet(item: item, onDismiss: onDismiss, content: content)
+        #endif
     }
 }

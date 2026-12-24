@@ -6,11 +6,20 @@ final class EditorUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Keep recovery state across launches in this test only. An interrupted
+    /// test may leave a protected draft in the same application container.
     @MainActor
-    func testDraftSurvivesBackgroundAndSavesOnce() throws {
+    private func launchEditor() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-editor"]
+        app.launchEnvironment["GAIA_EDITOR_TEST_SCOPE"] = UUID().uuidString
         app.launch()
+        return app
+    }
+
+    @MainActor
+    func testDraftSurvivesBackgroundAndSavesOnce() throws {
+        let app = launchEditor()
         let editor = app.textViews["source.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 15))
         let save = app.buttons["editor.save"]
@@ -35,9 +44,7 @@ final class EditorUITests: XCTestCase {
         #if targetEnvironment(simulator)
         throw XCTSkip("Suspension qualification requires a physical device.")
         #else
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-test-editor"]
-        app.launch()
+        let app = launchEditor()
         let editor = app.textViews["source.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 20))
         let text = "suspension draft"
@@ -63,9 +70,7 @@ final class EditorUITests: XCTestCase {
 
     @MainActor
     func testProtectedDraftSurvivesTerminationAndIsClearedAfterSave() {
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-test-editor"]
-        app.launch()
+        let app = launchEditor()
         let editor = app.textViews["source.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)

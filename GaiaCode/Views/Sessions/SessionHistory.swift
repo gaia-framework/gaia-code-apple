@@ -1,31 +1,47 @@
+import GaiaCodeReview
 import GaiaSDK
 import SwiftUI
 
 struct SessionHistory: View {
     let item: CodeSession
+
     var body: some View {
-        List {
-            Section {
-                Text(item.title).font(.headline)
-                Text(item.repository + " · " + item.branch).font(.callout).foregroundStyle(.secondary)
-            }
-            if let turns = item.history, !turns.isEmpty {
-                Section("Turns") {
-                    ForEach(turns.indices, id: \.self) { index in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Turn \(index + 1)")
-                                if let model = turns[index].model { Text(model) }
-                            }
-                            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            if let prompt = turns[index].prompt { Text(prompt).font(.headline) }
-                            if let summary = turns[index].summary { Text(summary) }
-                        }.padding(.vertical, 4).textSelection(.enabled)
+        let turns = item.history ?? []
+        ReadingTimeline(revision: turns.count) {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                ForEach(turns.indices, id: \.self) { index in
+                    let turn = turns[index]
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Turn \(index + 1)", systemImage: "bubble.left.and.bubble.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityAddTraits(.isHeader)
+                        if let prompt = turn.prompt {
+                            Text(verbatim: prompt)
+                                .padding(12)
+                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .accessibilityLabel(Text("You: \(prompt)"))
+                        }
+                        if let summary = turn.summary {
+                            Label(turn.model.map { "GAIA · \($0)" } ?? "GAIA", systemImage: "sparkles")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            CodeMessage(summary)
+                        }
+                        Divider()
                     }
                 }
-            } else {
-                Text(item.message ?? "No completed turns yet.")
+                CodeState(item: item)
+                if let message = item.message, message != turns.last?.summary {
+                    CodeMessage(message)
+                } else if turns.isEmpty {
+                    Text("No completed turns yet.").foregroundStyle(.secondary)
+                }
             }
+            .frame(maxWidth: 780, alignment: .leading)
+            .textSelection(.enabled)
+            .padding()
         }
     }
 }

@@ -8,21 +8,28 @@ struct ReviewPane: View {
     @State private var checks = false
     @State private var line: Int?
     @State private var search = ""
+    @State private var expandedDetails = false
+    @State private var wrap = true
     @State private var noteOpen = false
     @State private var collapsed = Set<Int>()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Label("Code preview · Offline review", systemImage: "doc.text").font(.caption).foregroundStyle(
-                    .secondary)
-                Text(snapshot.item.title).font(.title2.bold()).lineLimit(3)
-                Label(
-                    "\(snapshot.item.repository) / \(snapshot.item.branch) · \(snapshot.review.revision.prefix(9))",
-                    systemImage: "arrow.triangle.branch"
-                ).font(.subheadline).foregroundStyle(.secondary)
-                if let message = snapshot.item.message {
-                    Text(message).font(.callout).lineLimit(4).textSelection(.enabled)
+                DisclosureGroup(isExpanded: $expandedDetails) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: "\(snapshot.item.branch) · \(snapshot.review.revision.prefix(12))")
+                            .font(.caption.monospaced()).textSelection(.enabled)
+                        if let message = snapshot.item.message {
+                            ScrollView { CodeMessage(message).font(.callout) }.frame(maxHeight: 130)
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(snapshot.item.title).font(.headline).lineLimit(2)
+                        Label("\(snapshot.item.repository) · Offline review", systemImage: "doc.text")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             .padding(.horizontal)
@@ -51,7 +58,18 @@ struct ReviewPane: View {
             if snapshot.review.truncated {
                 Label("Partial diff", systemImage: "exclamationmark.triangle").padding(.horizontal)
             }
-            TextField("Find a change", text: $search).textFieldStyle(.roundedBorder).padding(.horizontal)
+            HStack {
+                TextField("Find a change", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                Button(wrap ? "Show full lines" : "Wrap lines", systemImage: wrap ? "arrow.left.and.right" : "return") {
+                    wrap.toggle()
+                }
+                .buttonStyle(.bordered)
+                .labelStyle(.iconOnly)
+                .help(wrap ? "Show full lines" : "Wrap lines")
+            }
+            .padding(.horizontal)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(snapshot.patch.files) { file in
@@ -84,6 +102,7 @@ struct ReviewPane: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: search) { collapsed.removeAll() }
             Divider()
             HStack {
@@ -111,7 +130,13 @@ struct ReviewPane: View {
                     Text(row.after.map(String.init) ?? "").foregroundStyle(.secondary).frame(
                         minWidth: 28, alignment: .trailing)
                 }
-                Text(verbatim: content).frame(maxWidth: .infinity, alignment: .leading)
+                if wrap {
+                    Text(verbatim: content).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ScrollView(.horizontal) {
+                        Text(verbatim: content).fixedSize()
+                    }
+                }
                 if notes[index]?.isEmpty == false { Image(systemName: "text.bubble") }
                 if line == index { Image(systemName: "checkmark") }
             }

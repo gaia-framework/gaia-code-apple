@@ -35,9 +35,19 @@
 
         @MainActor
         func testGuestShowsCommandAndInertBrowserEvidence() {
+            checkWebPage(fits: false, expected: "Web page exceeds the test viewport by 29 px")
+        }
+
+        @MainActor
+        func testGuestShowsPageFittingViewport() {
+            checkWebPage(fits: true, expected: "Web page fits the test viewport")
+        }
+
+        @MainActor
+        private func checkWebPage(fits: Bool, expected: String) {
             continueAfterFailure = false
             let app = XCUIApplication()
-            app.launchArguments = ["--ui-test-workspace", "--guest"]
+            app.launchArguments = ["--ui-test-workspace", "--guest"] + (fits ? ["--fits"] : [])
             app.launch()
             let choose = app.buttons["guest.choose"]
             XCTAssertTrue(choose.waitForExistence(timeout: 15))
@@ -45,8 +55,8 @@
             app.buttons["Mobile layout"].tap()
             XCTAssertTrue(app.staticTexts["scan /work/home.html"].waitForExistence(timeout: 5))
             app.buttons["Run extension"].tap()
-            XCTAssertTrue(app.staticTexts["Clock preview"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.staticTexts["Content exceeds viewport"].exists)
+            XCTAssertTrue(app.staticTexts["Clock demo · Test web page"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts[expected].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Run extension"].exists)
         }
 
@@ -71,6 +81,33 @@
         }
 
         @MainActor
+        func testProjectLaunchConfirmsSeparateBreakpointSource() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace", "--project-launch"]
+            app.launch()
+
+            for (field, text) in [
+                ("debug.path", "index.html"), ("debug.source", "src/App.tsx"), ("debug.lines", "5"),
+            ] {
+                let input = app.textFields[field]
+                XCTAssertTrue(input.waitForExistence(timeout: 12))
+                if !input.isHittable { app.swipeUp() }
+                input.tap()
+                input.typeText(text)
+            }
+            let start = app.buttons["Start debugger"]
+            if !start.isHittable { app.swipeUp() }
+            XCTAssertTrue(start.isEnabled)
+            start.tap()
+            XCTAssertFalse(app.staticTexts["index.html · src/App.tsx [5]"].exists)
+            app.buttons["Start"].tap()
+            let result = app.staticTexts["project.receipt"]
+            XCTAssertTrue(result.waitForExistence(timeout: 5))
+            XCTAssertEqual(result.label, "index.html · src/App.tsx [5]")
+        }
+
+        @MainActor
         func testBrowserDebuggerSendsTypedCaptureOnlyAfterInteraction() {
             continueAfterFailure = false
             let app = XCUIApplication()
@@ -78,6 +115,8 @@
             app.launch()
             let capture = app.buttons["debug.capture"]
             XCTAssertTrue(capture.waitForExistence(timeout: 15))
+            XCTAssertEqual(app.staticTexts["debug.state"].label, "Paused at line 3")
+            XCTAssertTrue(app.staticTexts["Chromium · Clock.tsx"].exists)
             XCTAssertFalse(app.staticTexts["Requested browser capture"].exists)
             if !capture.isHittable { app.swipeUp() }
             capture.tap()

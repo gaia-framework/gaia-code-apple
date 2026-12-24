@@ -91,19 +91,23 @@ struct BrowserInspector: View {
             y = ""
             invalid = false
             guard snapshot.screenshot != nil else { return }
-            guard let bytes = snapshot.capture, let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-                CGImageSourceGetType(source) as String? == "public.jpeg"
-            else {
-                invalid = true
-                return
-            }
-            let options = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: BrowserPoint.width,
-            ] as CFDictionary
-            image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
-            invalid = image == nil
+            let decoded = await Task.detached(priority: .userInitiated) { [snapshot] in
+                Self.thumbnail(snapshot.capture)
+            }.value
+            guard !Task.isCancelled else { return }
+            image = decoded
+            invalid = decoded == nil
         }
+    }
+
+    private nonisolated static func thumbnail(_ data: Data?) -> CGImage? {
+        guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.jpeg" else { return nil }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: BrowserPoint.width
+        ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
     }
 
     private func preview(_ capture: CGImage, title: String) -> some View {

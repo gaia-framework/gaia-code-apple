@@ -8,6 +8,7 @@ struct DebuggerControls: View {
     var read: ((String) async throws -> String)?
     let send: (CodeDebugger.Action) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var draft = DebuggerDraft()
     @State private var restored = false
     @State private var saved = false
@@ -46,6 +47,7 @@ struct DebuggerControls: View {
             .disabled(!ready || !restored)
             .padding(.vertical, 4)
         }
+        .scrollDismissesKeyboard(.interactively)
         .task { await restore() }
         .onChange(of: lease.debugAdapters) { draft.reconcile(with: lease.debugAdapters) }
     }
@@ -83,6 +85,11 @@ struct DebuggerControls: View {
                 }
             }
 
+            if let adapter = lease.debugAdapter(for: draft.runtime),
+                !adapter.breakpointExtensions(entry: draft.path).isEmpty
+            {
+                sourcePicker(adapter)
+            }
             DebuggerLines(text: $draft.breakpoints, valid: draft.lines != nil)
             HStack {
                 Button("Start debugger", systemImage: "play.fill") { confirm = true }
@@ -113,6 +120,31 @@ struct DebuggerControls: View {
             }
         } else {
             ProgressView()
+        }
+    }
+
+    private func sourcePicker(_ adapter: CodeDebugger.Adapter) -> some View {
+        let browser = adapter.features.contains("browser")
+        let source = draft.breakpointPath ?? ""
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Breakpoint source").font(.subheadline.weight(.medium))
+            TextField(
+                browser ? "src/App.tsx" : "Program.cs",
+                text: Binding(
+                    get: { draft.breakpointPath ?? "" },
+                    set: { draft.breakpointPath = $0.isEmpty ? nil : $0 })
+            )
+            .font(.body.monospaced())
+            .accessibilityLabel("Breakpoint source")
+            .accessibilityIdentifier("debug.source")
+            if !trimmed.isEmpty && !adapter.acceptsBreakpointSource(trimmed, entry: draft.path) {
+                Text(browser ? "Enter a JavaScript or TypeScript source file." : "Enter a C# source file.")
+                    .font(.callout)
+            } else {
+                Text("Optional. Breakpoint lines refer to this file when provided.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -151,7 +183,8 @@ struct DebuggerControls: View {
     }
 
     private func controls(_ state: CodeDebugger.State) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 124))], spacing: 8) {
+        let columns = typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 132))]
+        return LazyVGrid(columns: columns, spacing: 8) {
             if state == .paused {
                 control("Continue", "play.fill", .resume)
                 control("Step over", "arrow.turn.up.right", .next)
@@ -171,15 +204,20 @@ struct DebuggerControls: View {
                 }
             }
             control("Stop", "stop.fill", .stop)
-        }.buttonStyle(.bordered)
+        }
+        .buttonStyle(.bordered)
+        #if os(iOS)
+        .controlSize(.large)
+        #endif
     }
 
     private func control(_ name: String, _ image: String, _ action: CodeDebugger.Action) -> some View {
-        Button {
+        Button(role: action == .stop ? .destructive : nil) {
             send(action)
         } label: {
             Label(name, systemImage: image).frame(maxWidth: .infinity)
         }.disabled(!action.allowed(in: lease))
+            .help(name)
     }
 }
 

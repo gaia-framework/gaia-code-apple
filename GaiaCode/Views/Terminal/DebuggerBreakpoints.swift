@@ -18,10 +18,12 @@ struct DebuggerBreakpoints: View {
     }
 
     private var line: Int? {
-        if let id = snapshot.frameId, let frame = snapshot.frames.first(where: { $0.id == id }) {
-            return frame.path == draft.path ? frame.line : nil
-        }
-        return snapshot.path == draft.path ? snapshot.line : nil
+        guard let location = snapshot.pausedLocation, location.path == draft.path else { return nil }
+        return location.line
+    }
+
+    private var preferredPath: String {
+        snapshot.pausedLocation?.path ?? snapshot.points?.first?.path ?? snapshot.path
     }
 
     var body: some View {
@@ -45,7 +47,13 @@ struct DebuggerBreakpoints: View {
                 }
             }
         }
-        .onAppear { select(snapshot.path) }
+        .onAppear { select(lease.adapters == nil ? snapshot.path : preferredPath) }
+        .onChange(of: snapshot.pausedLocation?.path) {
+            guard let current = snapshot.pausedLocation, lease.adapters != nil,
+                path == draft.path, draft == BreakpointDraft(path: draft.path, snapshot: snapshot)
+            else { return }
+            select(current.path)
+        }
         .onChange(of: snapshot.points) { select(draft.path) }
         .onChange(of: snapshot.breakpoints) {
             if snapshot.points == nil { select(snapshot.path) }

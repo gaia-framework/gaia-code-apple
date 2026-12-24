@@ -17,18 +17,7 @@ struct LinkedTasksView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Close") { dismiss() }.disabled(model.busy)
-                Spacer()
-                Text("Linked tasks").font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
-                    .labelStyle(.iconOnly)
-                    .disabled(model.busy || model.loading)
-            }
-            .padding()
-            Divider()
+        NavigationStack {
             GeometryReader { area in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -72,6 +61,20 @@ struct LinkedTasksView: View {
                 }
             }
             .privacySensitive()
+            .navigationTitle("Linked tasks")
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }.disabled(model.busy)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                        .help("Refresh linked tasks")
+                        .disabled(model.busy || model.loading)
+                }
+            }
         }
         .interactiveDismissDisabled(model.busy)
         .task(id: model.selection) { await model.refresh() }
@@ -123,7 +126,8 @@ struct LinkedTasksView: View {
         let other = model.selection[1 - index]
         return GroupBox {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Task \(index + 1)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text("Task \(index + 1)").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
                 Picker("Task \(index + 1)", selection: Binding(get: { id }, set: { model.choose($0, at: index) })) {
                     Text("Choose a task").tag("")
                     if !id.isEmpty && !model.choices.contains(where: { $0.id == id }) {
@@ -135,6 +139,8 @@ struct LinkedTasksView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
+                .lineLimit(2)
+                .truncationMode(.middle)
                 .accessibilityIdentifier("linked.selector.\(index)")
                 .disabled(model.busy || model.loading)
                 if let result = model.results[id] {
