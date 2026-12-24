@@ -1,0 +1,116 @@
+import GaiaSDK
+import XCTest
+@testable import GaiaCode
+
+private actor EditingFixture: FileEditing {
+    enum Fault { case changedTask, changedFile, revoked, offline, conflict, lostReceipt }
+    var fault: Fault?
+    private(set) var writes: [String] = []
+
+    func simulate(_ fault: Fault?) { self.fault = fault }
+
+    func capabilities() async throws -> CodeCapabilities {
+        switch fault {
+        case .revoked: throw NetworkError.httpError(statusCode: 401, message: nil)
+        case .offline: throw URLError(.notConnectedToInternet)
+        default: break
+        }
+        return try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
+            {"enabled":true,"version":1,"canCreate":true,"canReview":true,"interactive":true,"targets":[]}
+            """.utf8))
+    }
+
+    func detail(id: String) async throws -> CodeSession {
+        try JSONDecoder().decode(CodeSession.self, from: Data("""
+            {"id":"qa","title":"Edit","repository":"Example","branch":"main","host":"QA",
+             "model":"fixture","state":"review","version":\(fault == .changedTask ? 2 : 1),
+             "updatedAt":"2026-01-01T00:00:00Z","review":{"revision":"one","diff":"+Test","truncated":false,"checks":[]}}
+            """.utf8))
+    }
+
+    func file(id: String, path: String) async throws -> CodeFile {
+        let revision = fault == .changedFile ? "new" : "original"
+        return try JSONDecoder().decode(CodeFile.self, from: Data("""
+            {"path":"test.txt","revision":"\(revision)","content":"initial"}
+            """.utf8))
+    }
+
+    func save(_ file: CodeFile, content: String, in session: CodeSession,
+              capabilities: CodeCapabilities, requestId: UUID) async throws -> CodeSession {
+        writes.append(content)
+        if fault == .lostReceipt { throw URLError(.networkConnectionLost) }
+        if fault == .conflict { throw NetworkError.httpError(statusCode: 409, message: nil) }
+        return session
+    }
+}
+
+final class FileEditorTests: XCTestCase {
+    @MainActor
+    private func editor(_ fixture: EditingFixture) async throws -> FileEditorViewModel {
+        let state = try await fixture.detail(id: "qa")
+        let file = try await fixture.file(id: state.id, path: "test.txt")
+        let model = FileEditorViewModel(snapshot: state, file: file)
+        XCTAssertFalse(model.dirty)
+        model.text = "unsaved"
+        XCTAssertTrue(model.dirty)
+        return model
+    }
+
+    @MainActor
+    func testChangeOrRevocationBlocksWriteAndKeepsDraft() async throws {
+        for fault in [EditingFixture.Fault.changedTask, .changedFile, .revoked] {
+            let fixture = EditingFixture()
+            let model = try await editor(fixture)
+            await fixture.simulate(fault)
+            let saved = await model.save(using: fixture)
+            let writes = await fixture.writes
+            XCTAssertFalse(saved)
+            XCTAssertTrue(model.needsRefresh)
+            XCTAssertEqual(model.text, "unsaved")
+            XCTAssertTrue(writes.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testOfflineVerificationCanRetryBeforeAnyWrite() async throws {
+        let fixture = EditingFixture()
+        let model = try await editor(fixture)
+        await fixture.simulate(.offline)
+        let offline = await model.save(using: fixture)
+        XCTAssertFalse(offline)
+        XCTAssertFalse(model.needsRefresh)
+        await fixture.simulate(nil)
+        let saved = await model.save(using: fixture)
+        let writes = await fixture.writes
+        XCTAssertTrue(saved)
+        XCTAssertEqual(writes, ["unsaved"])
+    }
+
+    @MainActor
+    func testConflictOrLostReceiptPreventsSecondWrite() async throws {
+        for fault in [EditingFixture.Fault.conflict, .lostReceipt] {
+            let fixture = EditingFixture()
+            let model = try await editor(fixture)
+            await fixture.simulate(fault)
+            let first = await model.save(using: fixture)
+            let second = await model.save(using: fixture)
+            let writes = await fixture.writes
+            XCTAssertFalse(first || second)
+            XCTAssertEqual(writes, ["unsaved"])
+            XCTAssertEqual(model.text, "unsaved")
+            XCTAssertTrue(model.needsRefresh)
+        }
+    }
+
+    @MainActor
+    func testExpiredDraftNeverWrites() async throws {
+        let fixture = EditingFixture()
+        let model = try await editor(fixture)
+        model.expire()
+        let saved = await model.save(using: fixture)
+        let writes = await fixture.writes
+        XCTAssertFalse(saved)
+        XCTAssertTrue(writes.isEmpty)
+        XCTAssertEqual(model.text, "unsaved")
+    }
+}

@@ -1,5 +1,7 @@
 # GAIA Code for Apple platforms
 
+[Architecture and contributor guide](ARCHITECTURE.md)
+
 Local preview for iPhone, iPad and Mac. This independent SwiftUI app uses
 one multiplatform target, its own bundle identifier and the Swift package
 products GaiaSDK and GaiaCodeReview. It never loads an Assistant keychain.
@@ -7,9 +9,44 @@ products GaiaSDK and GaiaCodeReview. It never loads an Assistant keychain.
 ## Run
 
 Place the unreleased Apple SDK worktree at `../ios` relative to this directory.
+Use Xcode with the iOS 26 and macOS 26 SDKs or newer to build the availability-gated views.
 Open `GaiaCode.xcodeproj`, select **GaiaCode**, and run on macOS 14 or newer
 or an iOS or iPadOS 18.6+ simulator. The local Swift package dependency is
 temporary. Pin a compatible published SDK release before distribution.
+
+## Project layout
+
+The shared GaiaCode scheme builds the multiplatform app. Its synchronized
+folders mirror the Apple Assistant project. Add files to the folder for
+the appropriate target.
+
+- **GaiaCode/GaiaCodeApp.swift** starts the scene and defines Mac menu commands.
+- **Views** groups screens by feature, including pairing, sessions, offline
+  review, workspace tools, terminal and file editing.
+- **ViewModels** owns observable session, discussion, offline review and
+  editor state, including the draft recovery lifecycle.
+- **Models** holds review snapshots, tool selection and draft identity.
+- **Services** handles file access, the live editing interface and protected
+  draft storage. GaiaSDK owns authenticated HTTP and request validation.
+- **Components/Editor** shares gutter layout between AppKit and UIKit.
+- **GaiaCodeTests** checks review import, session ordering and expiry,
+  conflict handling, encrypted storage and account isolation.
+- **GaiaCodeUITests** exercises the iOS and iPadOS pairing sheet and actual
+  source editor. The Debug-only preview host uses an in-memory remote file.
+  Its local draft uses the normal device protection path with a separate
+  preview identity. The UI tests never require a GAIA account.
+
+Run the shared scheme’s tests on a disposable iPhone or iPad simulator
+with Product → Test. To run from a terminal, replace the simulator ID below
+with the identifier of an available simulator.
+
+~~~sh
+xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
+  -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO test
+xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
+  -destination 'platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build
+(cd ../ios && swift test)
+~~~
 
 ## Connected sessions
 
@@ -129,6 +166,29 @@ the terminal changes the reviewed checkout. Use **Files** for lasting edits.
 The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
+
+## Recover an interrupted edit
+
+Wait for **Draft saved on this device** before leaving the app. After an
+interruption, pair again with the same account and server, reopen the same
+task and select the same file. Code restores the draft automatically when
+the authorized target, review revision and file revision still match.
+An older draft appears separately for copying or discarding. Reopening a
+draft never submits a change. Save checks the current server state again.
+
+The app encrypts draft contents with AES-GCM in Application Support and
+excludes that directory from backup. The encryption key stays in the
+device-only Keychain and is accessible only while unlocked. The encrypted
+record is bound to the endpoint, server-provided account and grant scope,
+target, task and file. Disconnecting clears the in-memory credential.
+A saved draft can remain on this device until a confirmed save or explicit
+discard. A changed account, grant or deployment may make it inaccessible.
+
+Servers without a draft scope and unavailable device protection leave the
+editor usable with a warning. Copy edits before closing in that case.
+Changes made immediately before termination may not have reached storage.
+Command input, offline review notes and pairing credentials are not part
+of file recovery.
 
 ## Offline review
 

@@ -1,0 +1,84 @@
+import GaiaCodeReview
+import GaiaSDK
+import SwiftUI
+
+struct SessionDetail: View {
+    let workspace: CodeWorkspaceClient
+    let id: String
+    let catalog: CodeCapabilities
+    @Binding var visibility: NavigationSplitViewVisibility
+    @Binding var toolPresented: Bool
+    let refreshID: UUID
+    let refresh: () async -> Void
+    let changed: (CodeSession) -> Void
+    @State private var tool: Tool?
+    @State private var tab = Pane.changes
+    @State private var session: CodeSession?
+    @StateObject private var discussion = SideDiscussionViewModel()
+    @Environment(\.horizontalSizeClass) private var width
+    private enum Pane { case changes, history, side }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Picker("Session pane", selection: $tab) {
+                    Label("Changes", systemImage: "doc.on.doc").tag(Pane.changes)
+                    Label("Activity", systemImage: "clock").tag(Pane.history)
+                    if catalog.sideChat == true {
+                        Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                if width != .compact {
+                    Button(visibility == .detailOnly ? "Show sidebar" : "Expand pane",
+                           systemImage: visibility == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                        withAnimation { visibility = visibility == .detailOnly ? .all : .detailOnly }
+                    }.labelStyle(.iconOnly).keyboardShortcut("0")
+                }
+            }
+            .padding(.horizontal).padding(.vertical, 9)
+            #if os(macOS)
+            .frame(maxWidth: .infinity)
+            #endif
+            Divider()
+            ZStack {
+                CodeReviewView(api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID, sessionChanged: { item in
+                    session = item
+                    if let item { changed(item) }
+                })
+                .opacity(tab == .changes || session == nil ? 1 : 0)
+                .allowsHitTesting(tab == .changes || session == nil).accessibilityHidden(tab != .changes && session != nil)
+                if tab == .history, let session { SessionHistory(item: session) }
+                if tab == .side, catalog.sideChat == true, session != nil {
+                    SideDiscussion(api: workspace.sessions, id: id, model: discussion)
+                }
+            }
+        }
+            #if os(macOS)
+            .background(Color(nsColor: .windowBackgroundColor))
+            #endif
+            .toolbar {
+                if let session, catalog.allowsEditing(session) {
+                    Button("Files", systemImage: "folder") { tool = .files }
+                        .keyboardShortcut("o")
+                    if catalog.allowsCommand(session) {
+                        let shell = catalog.allowsShell(session)
+                        Button(shell ? "Terminal" : "Run command", systemImage: "terminal") {
+                            tool = shell ? .shell : .command
+                        }.keyboardShortcut("`")
+                    }
+                }
+            }
+            .onChange(of: tool?.id) { toolPresented = tool != nil }
+            .sheet(item: $tool, onDismiss: {
+                toolPresented = false
+                Task { await refresh() }
+            }) { choice in
+                if choice == .shell {
+                    TerminalSheet(workspace: workspace, id: id, catalog: catalog)
+                } else {
+                    RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice)
+                }
+            }
+    }
+}

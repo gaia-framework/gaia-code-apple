@@ -1,0 +1,148 @@
+import GaiaCodeReview
+import GaiaSDK
+import SwiftUI
+
+struct RemoteTool: View {
+    let workspace: CodeWorkspaceClient
+    let id: String
+    let catalog: CodeCapabilities
+    let tool: Tool
+    @Environment(\.dismiss) private var dismiss
+    @State private var snapshot: CodeSession?
+    @StateObject private var browser = CodeFileBrowser()
+    @State private var file: CodeFile?
+    @State private var command = ""
+    @State private var result: CodeCommandResult?
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var confirmRun = false
+    @State private var needsRefresh = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let snapshot, let file {
+                    FileEditorView(snapshot: snapshot, file: file, workspace: workspace,
+                                   scope: EditorDraftScope(server: workspace.apiRoot, access: catalog,
+                                                           session: snapshot, file: file),
+                                   expiration: workspace.expiration, back: { self.file = nil }, close: { dismiss() })
+                } else {
+                    browserPane
+                }
+            }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #else
+            .frame(minWidth: 680, minHeight: 500)
+            #endif
+        }
+        .task { await load() }
+        .task(id: workspace.expiresAt) {
+            guard let expiry = workspace.expiration else { return }
+            while expiry > Date(), !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(min(3600, max(0, expiry.timeIntervalSinceNow))))
+            }
+            if !Task.isCancelled {
+                problem = "Pairing expired. Close this window and pair again."
+                needsRefresh = true
+            }
+        }
+    }
+
+    private var browserPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let snapshot {
+                Label("\(snapshot.repository) / \(snapshot.branch) · \(snapshot.host)",
+                      systemImage: "arrow.triangle.branch").foregroundStyle(.secondary).font(.callout)
+            }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+            if let snapshot, catalog.allowsEditing(snapshot) {
+                if tool == .files && !needsRefresh {
+                    CodeFileList(browser: browser, workspace: workspace, session: id) { path in
+                        Task { await open(path) }
+                    }.disabled(busy)
+                } else if tool == .command && catalog.allowsCommand(snapshot) {
+                    console(snapshot)
+                }
+            }
+            if busy { ProgressView("Waiting for GAIA…") }
+            Spacer(minLength: 0)
+        }
+        .padding()
+        .navigationTitle(tool.rawValue)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) }
+        }
+        .interactiveDismissDisabled(busy)
+    }
+
+    @ViewBuilder private func console(_ snapshot: CodeSession) -> some View {
+        Text("One isolated command · 30 seconds · No network").font(.caption).foregroundStyle(.secondary)
+        TextField("Command", text: $command, axis: .vertical)
+            .font(.system(.body, design: .monospaced)).lineLimit(2...6)
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .disabled(busy || needsRefresh)
+        Button("Run command", systemImage: "play.fill") { confirmRun = true }
+            .buttonStyle(.borderedProminent)
+            .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy || needsRefresh)
+            .confirmationDialog("Run this command on \(snapshot.host)?", isPresented: $confirmRun, titleVisibility: .visible) {
+                Button("Run once") { Task { await run(in: snapshot) } }
+            } message: { Text(verbatim: command) }
+        if let result {
+            Text("Exit code \(result.exitCode)").font(.headline)
+            ScrollView {
+                Text(verbatim: result.output).font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func load() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let session = try await workspace.sessions.detail(id: id)
+            if tool == .command && !catalog.allowsCommand(session) {
+                problem = "This host only supports approved checks."
+                return
+            }
+            guard catalog.allowsEditing(session) else {
+                problem = "Open this tool once the session is ready for review."
+                return
+            }
+            snapshot = session
+        } catch { problem = "Couldn’t open this workspace. Check your access and try again." }
+    }
+
+    private func open(_ path: String) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let value = try await workspace.file(id: id, path: path)
+            file = value
+            problem = nil
+        } catch { problem = "Couldn’t open this file." }
+    }
+
+    private func run(in snapshot: CodeSession) async {
+        guard !busy && !needsRefresh else { return }
+        busy = true
+        result = nil
+        defer { busy = false }
+        do {
+            let receipt = try await workspace.run(command, in: snapshot, capabilities: catalog, requestId: UUID())
+            result = receipt
+            self.snapshot = receipt.session
+            command = ""
+        } catch {
+            problem = "No receipt. The command may have run. Close and review the latest session before deciding again."
+            needsRefresh = true
+        }
+    }
+}

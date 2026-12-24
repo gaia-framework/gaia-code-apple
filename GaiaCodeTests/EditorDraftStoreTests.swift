@@ -1,0 +1,52 @@
+import CryptoKit
+import GaiaSDK
+import XCTest
+@testable import GaiaCode
+
+final class EditorDraftStoreTests: XCTestCase {
+    private func scope(server: String = "https://example.test", authority: String = "account-a",
+                       id: String = "session", target: String = "example", path: String = "README") throws -> EditorDraftScope {
+        let decoder = JSONDecoder()
+        let catalog = try decoder.decode(CodeCapabilities.self, from: Data("""
+            {"enabled":true,"version":1,"canCreate":true,"canReview":true,"interactive":true,
+             "draftScope":"\(authority)","targets":[{"id":"\(target)","name":"Demo","branch":"main","host":"QA"}]}
+            """.utf8))
+        let file = try decoder.decode(CodeFile.self, from: Data("""
+            {"path":"\(path)","content":"hello","revision":"first"}
+            """.utf8))
+        let task = try decoder.decode(CodeSession.self, from: Data("""
+            {"id":"\(id)","targetId":"\(target)","title":"Demo","repository":"Demo","branch":"main","host":"QA",
+             "model":"fixture","state":"review","version":1,"updatedAt":"2026-01-01T00:00:00Z",
+             "review":{"revision":"one","diff":"+Test","truncated":false,"checks":[]}}
+            """.utf8))
+        return try XCTUnwrap(EditorDraftScope(server: server, access: catalog, session: task, file: file))
+    }
+
+    func testEncryptedStorageIsolationAndRemoval() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = SymmetricKey(size: .bits256)
+        let store = EditorDraftStore(directory: dir, key: { _ in key })
+        let context = try scope()
+        let draft = EditorDraft(id: UUID(), review: "one", revision: "first", text: "only in the draft")
+        try await store.replace(context, previous: nil, with: draft)
+        let bytes = try Data(contentsOf: XCTUnwrap(FileManager.default.contentsOfDirectory(at: dir,
+            includingPropertiesForKeys: nil).first))
+        XCTAssertNil(bytes.range(of: Data(draft.text.utf8)))
+        let reopened = EditorDraftStore(directory: dir, key: { _ in key })
+        let recovered = try await reopened.read(context)
+        XCTAssertEqual(recovered?.text, draft.text)
+        for other in try [scope(server: "https://another.test"), scope(authority: "account-b"),
+                          scope(id: "other"), scope(target: "other"), scope(path: "other")] {
+            let hidden = try await reopened.read(other)
+            XCTAssertNil(hidden)
+        }
+        do {
+            try await reopened.replace(context, previous: nil, with: nil)
+            XCTFail("A second window must not discard the original draft")
+        } catch EditorDraftStore.Failure.conflict {}
+        try await reopened.replace(context, previous: draft.id, with: nil)
+        let removed = try await reopened.read(context)
+        XCTAssertNil(removed)
+    }
+}

@@ -2,17 +2,14 @@
 {
     archiveVersion = 1;
     classes = {};
-    objectVersion = 60;
+    objectVersion = 70;
     objects = {
-        000000001111111100000041 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPanes.swift; sourceTree = "<group>"; };
-        000000001111111100000047 = {isa = PBXBuildFile; fileRef = 000000001111111100000041; };
-        000000001111111100000031 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceEditor.swift; sourceTree = "<group>"; };
-        000000001111111100000037 = {isa = PBXBuildFile; fileRef = 000000001111111100000031; };
+        000000001111111100000008 = {isa = PBXFileSystemSynchronizedRootGroup; path = GaiaCode; sourceTree = "<group>"; };
         000000001111111100000001 = {
             isa = PBXProject;
             attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1620; };
             buildConfigurationList = 000000001111111100000002;
-            compatibilityVersion = "Xcode 15.0";
+            compatibilityVersion = "Xcode 16.0";
             developmentRegion = en;
             knownRegions = (en, Base);
             mainGroup = 000000001111111100000003;
@@ -20,7 +17,7 @@
             productRefGroup = 000000001111111100000004;
             projectDirPath = "";
             projectRoot = "";
-            targets = (000000001111111100000005);
+            targets = (000000001111111100000005, 000000001111111100000102, 000000001111111100000202);
         };
         000000001111111100000002 = {
             isa = XCConfigurationList;
@@ -28,24 +25,23 @@
             defaultConfigurationIsVisible = 0;
             defaultConfigurationName = Release;
         };
-        000000001111111100000003 = {isa = PBXGroup; children = (000000001111111100000008, 000000001111111100000021, 000000001111111100000031, 000000001111111100000041, 000000001111111100000004); sourceTree = "<group>"; };
-        000000001111111100000004 = {isa = PBXGroup; children = (000000001111111100000009); name = Products; sourceTree = "<group>"; };
+        000000001111111100000003 = {isa = PBXGroup; children = (000000001111111100000008, 000000001111111100000101, 000000001111111100000201, 000000001111111100000004); sourceTree = "<group>"; };
+        000000001111111100000004 = {isa = PBXGroup; children = (000000001111111100000009, 000000001111111100000103, 000000001111111100000203); name = Products; sourceTree = "<group>"; };
         000000001111111100000005 = {
             isa = PBXNativeTarget;
             buildConfigurationList = 000000001111111100000011;
             buildPhases = (000000001111111100000012, 000000001111111100000013);
             buildRules = ();
             dependencies = ();
+            fileSystemSynchronizedGroups = (000000001111111100000008);
             name = GaiaCode;
             productName = GaiaCode;
             packageProductDependencies = (000000001111111100000014, 000000001111111100000024);
             productReference = 000000001111111100000009;
             productType = "com.apple.product-type.application";
         };
-        000000001111111100000006 = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; DEBUG_INFORMATION_FORMAT = dwarf; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+        000000001111111100000006 = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
         000000001111111100000007 = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; SWIFT_COMPILATION_MODE = wholemodule; }; name = Release; };
-        000000001111111100000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GaiaCode.swift; sourceTree = "<group>"; };
-        000000001111111100000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkspace.swift; sourceTree = "<group>"; };
         000000001111111100000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = GaiaCode.app; sourceTree = BUILT_PRODUCTS_DIR; };
         000000001111111100000010 = {isa = XCLocalSwiftPackageReference; relativePath = "../ios"; };
         000000001111111100000011 = {
@@ -54,7 +50,7 @@
             defaultConfigurationIsVisible = 0;
             defaultConfigurationName = Release;
         };
-        000000001111111100000012 = {isa = PBXSourcesBuildPhase; files = (000000001111111100000017, 000000001111111100000027, 000000001111111100000037, 000000001111111100000047); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+        000000001111111100000012 = {isa = PBXSourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
         000000001111111100000013 = {isa = PBXFrameworksBuildPhase; files = (000000001111111100000018, 000000001111111100000028); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
         000000001111111100000014 = {isa = XCSwiftPackageProductDependency; package = 000000001111111100000010; productName = GaiaSDK; };
         000000001111111100000024 = {isa = XCSwiftPackageProductDependency; package = 000000001111111100000010; productName = GaiaCodeReview; };
@@ -71,6 +67,8 @@
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
                 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+                INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+                INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
                 IPHONEOS_DEPLOYMENT_TARGET = 18.6;
                 MACOSX_DEPLOYMENT_TARGET = 14.0;
                 MARKETING_VERSION = 0.1.0;
@@ -97,6 +95,8 @@
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
                 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+                INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+                INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
                 IPHONEOS_DEPLOYMENT_TARGET = 18.6;
                 MACOSX_DEPLOYMENT_TARGET = 14.0;
                 MARKETING_VERSION = 0.1.0;
@@ -110,10 +110,128 @@
             };
             name = Release;
         };
-        000000001111111100000017 = {isa = PBXBuildFile; fileRef = 000000001111111100000008; };
-        000000001111111100000027 = {isa = PBXBuildFile; fileRef = 000000001111111100000021; };
         000000001111111100000018 = {isa = PBXBuildFile; productRef = 000000001111111100000014; };
         000000001111111100000028 = {isa = PBXBuildFile; productRef = 000000001111111100000024; };
+        000000001111111100000101 = {isa = PBXFileSystemSynchronizedRootGroup; path = GaiaCodeTests; sourceTree = "<group>"; };
+        000000001111111100000102 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 000000001111111100000104;
+            buildPhases = (000000001111111100000105, 000000001111111100000106);
+            buildRules = ();
+            dependencies = (000000001111111100000107);
+            fileSystemSynchronizedGroups = (000000001111111100000101);
+            name = GaiaCodeTests;
+            productName = GaiaCodeTests;
+            productReference = 000000001111111100000103;
+            productType = "com.apple.product-type.bundle.unit-test";
+        };
+        000000001111111100000103 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = GaiaCodeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        000000001111111100000104 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (000000001111111100000109, 000000001111111100000110);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        000000001111111100000105 = {isa = PBXSourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+        000000001111111100000106 = {isa = PBXFrameworksBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+        000000001111111100000107 = {isa = PBXTargetDependency; target = 000000001111111100000005; targetProxy = 000000001111111100000108; };
+        000000001111111100000108 = {isa = PBXContainerItemProxy; containerPortal = 000000001111111100000001; proxyType = 1; remoteGlobalIDString = 000000001111111100000005; remoteInfo = GaiaCode; };
+        000000001111111100000109 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                BUNDLE_LOADER = "$(TEST_HOST)";
+                TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GaiaCode.app/GaiaCode";
+                "TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/GaiaCode.app/Contents/MacOS/GaiaCode";
+                GENERATE_INFOPLIST_FILE = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                PRODUCT_BUNDLE_IDENTIFIER = org.gaiaframework.CodePilot.GaiaCodeTests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = auto;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+                SUPPORTS_MACCATALYST = NO;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug;
+        };
+        000000001111111100000110 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                BUNDLE_LOADER = "$(TEST_HOST)";
+                TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GaiaCode.app/GaiaCode";
+                "TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/GaiaCode.app/Contents/MacOS/GaiaCode";
+                GENERATE_INFOPLIST_FILE = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                PRODUCT_BUNDLE_IDENTIFIER = org.gaiaframework.CodePilot.GaiaCodeTests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = auto;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+                SUPPORTS_MACCATALYST = NO;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release;
+        };
+        000000001111111100000201 = {isa = PBXFileSystemSynchronizedRootGroup; path = GaiaCodeUITests; sourceTree = "<group>"; };
+        000000001111111100000202 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 000000001111111100000204;
+            buildPhases = (000000001111111100000205, 000000001111111100000206);
+            buildRules = ();
+            dependencies = (000000001111111100000207);
+            fileSystemSynchronizedGroups = (000000001111111100000201);
+            name = GaiaCodeUITests;
+            productName = GaiaCodeUITests;
+            productReference = 000000001111111100000203;
+            productType = "com.apple.product-type.bundle.ui-testing";
+        };
+        000000001111111100000203 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = GaiaCodeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        000000001111111100000204 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (000000001111111100000209, 000000001111111100000210);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        000000001111111100000205 = {isa = PBXSourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+        000000001111111100000206 = {isa = PBXFrameworksBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+        000000001111111100000207 = {isa = PBXTargetDependency; target = 000000001111111100000005; targetProxy = 000000001111111100000208; };
+        000000001111111100000208 = {isa = PBXContainerItemProxy; containerPortal = 000000001111111100000001; proxyType = 1; remoteGlobalIDString = 000000001111111100000005; remoteInfo = GaiaCode; };
+        000000001111111100000209 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                TEST_TARGET_NAME = GaiaCode;
+                GENERATE_INFOPLIST_FILE = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                PRODUCT_BUNDLE_IDENTIFIER = org.gaiaframework.CodePilot.GaiaCodeUITests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = auto;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+                SUPPORTS_MACCATALYST = NO;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug;
+        };
+        000000001111111100000210 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                TEST_TARGET_NAME = GaiaCode;
+                GENERATE_INFOPLIST_FILE = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                PRODUCT_BUNDLE_IDENTIFIER = org.gaiaframework.CodePilot.GaiaCodeUITests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = auto;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+                SUPPORTS_MACCATALYST = NO;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release;
+        };
     };
     rootObject = 000000001111111100000001;
 }
