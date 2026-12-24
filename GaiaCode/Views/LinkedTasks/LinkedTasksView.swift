@@ -1,0 +1,165 @@
+import GaiaSDK
+import SwiftUI
+
+struct LinkedTasksView: View {
+    @State private var model: LinkedTasksViewModel
+    @State private var destination: CodeSession?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private let open: (CodeSession) -> Void
+
+    init(api: any LinkedTaskClient, catalog: CodeCapabilities, rows: [CodeSession],
+         current: String?, open: @escaping (CodeSession) -> Void) {
+        _model = State(initialValue: LinkedTasksViewModel(api: api, catalog: catalog, rows: rows, current: current))
+        self.open = open
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Close") { dismiss() }.disabled(model.busy)
+                Spacer()
+                Text("Linked tasks").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                    .labelStyle(.iconOnly)
+                    .disabled(model.busy || model.loading)
+            }
+            .padding()
+            Divider()
+            GeometryReader { area in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Compare two worktrees. Each task runs independently. You choose what to share.")
+                            .foregroundStyle(.secondary)
+                        if model.failed {
+                            ContentUnavailableView("Projects unavailable", systemImage: "folder.badge.questionmark",
+                                                   description: Text("Refresh to check your access."))
+                        } else {
+                            if let warning = model.warning {
+                                Label(warning, systemImage: "exclamationmark.triangle").font(.callout)
+                            }
+                            if model.saved.count == 2 { recovery }
+                            filters
+                            let horizontal = area.size.width >= 700 && !typeSize.isAccessibilitySize
+                            let layout = horizontal ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                                                    : AnyLayout(VStackLayout(spacing: 16))
+                            layout {
+                                column(0)
+                                column(1)
+                            }
+                            if model.paired {
+                                Button("Rerun both checks", systemImage: "play.circle") {
+                                    Task { await model.rerun(model.selection) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(model.busy || model.loading || model.warning != nil || !model.selection.allSatisfy { model.checks(for: $0) != nil })
+                            }
+                        }
+                        if model.loading || model.busy {
+                            ProgressView(model.busy ? "Waiting for confirmation…" : "Loading tasks…")
+                        }
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .privacySensitive()
+        }
+        .interactiveDismissDisabled(model.busy)
+        .task(id: model.selection) { await model.refresh() }
+        .sheet(item: $destination) { item in
+            if let peer = model.details.values.first(where: { $0.id != item.id }) {
+                TaskHandoffView(model: model, destination: item, peer: peer)
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 750, idealWidth: 880, minHeight: 520, idealHeight: 660)
+        #endif
+    }
+
+    private var recovery: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Open last check pair") { Task { await model.openSavedPair() } }
+                Spacer()
+                Button("Forget pair") { Task { await model.forgetPair() } }
+            }
+            if !model.pending.isEmpty {
+                Button("Resume pending checks (\(model.pending.count))", systemImage: "play.circle") {
+                    Task { await model.resumePending() }
+                }.buttonStyle(.bordered)
+            }
+        }
+        .disabled(model.busy || model.loading)
+    }
+
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Code project").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Picker("Code project", selection: Binding(get: { model.project }, set: model.filter)) {
+                Text("All active tasks").tag("")
+                ForEach(model.projects) { project in Text(project.name).tag(project.id) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .disabled(model.busy || model.loading)
+            if !model.loading && model.choices.count < 2 {
+                Text("Choose a project with two active tasks, or load older sessions in the sidebar.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func column(_ index: Int) -> some View {
+        let id = model.selection[index]
+        let other = model.selection[1 - index]
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Task \(index + 1)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Picker("Task \(index + 1)", selection: Binding(get: { id }, set: { model.choose($0, at: index) })) {
+                    Text("Choose a task").tag("")
+                    if !id.isEmpty && !model.choices.contains(where: { $0.id == id }) {
+                        Text(model.details[id]?.title ?? "Saved task").tag(id)
+                    }
+                    ForEach(model.choices.filter { $0.id != other }) { row in
+                        Text("\(row.repository) · \(row.title) · \(row.branch)").tag(row.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .accessibilityIdentifier("linked.selector.\(index)")
+                .disabled(model.busy || model.loading)
+                if let result = model.results[id] {
+                    Label(result.message, systemImage: result.retry == nil ? "info.circle" : "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if let task = model.details[id] {
+                    Divider()
+                    LinkedTaskEvidence(task: task)
+                    Divider()
+                    controls(task)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func controls(_ task: CodeSession) -> some View {
+        let id = task.id
+        return VStack(alignment: .leading, spacing: 8) {
+            if model.results[id]?.retry != nil {
+                Button("Retry request", systemImage: "arrow.clockwise") { Task { await model.retry(id) } }
+            } else {
+                Button("Open task", systemImage: "arrow.up.forward.square") { open(task); dismiss() }
+                Button("Rerun checks", systemImage: "play") { Task { await model.rerun([id]) } }
+                    .disabled(model.checks(for: id) == nil)
+                if model.canHandoff(to: id) {
+                    Button("Prepare handoff here", systemImage: "arrow.down.left") { destination = task }
+                        .accessibilityIdentifier("linked.handoff.\(id)")
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .disabled(model.busy || model.loading)
+    }
+}

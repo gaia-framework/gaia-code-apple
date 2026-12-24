@@ -167,6 +167,37 @@ The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
 
+## Linked tasks
+
+On servers with projects and review access, choose **Linked tasks** from
+the sidebar. Pick two distinct active tasks, optionally narrowing the
+list to a Code project. The picker uses loaded sessions. Use **Load
+older sessions** in the sidebar if a task is missing. Archived tasks
+return to the active list when a newer version arrives.
+
+Compare saved revisions, changed files, agent summaries and check output.
+The panels stack on narrow screens. Open either task for the full diff.
+**Rerun checks** runs one task’s checks. **Rerun both checks** sends two
+independent requests. If only one succeeds, its result remains visible.
+Use **Retry request** for an unconfirmed operation to reuse its original
+request ID, or **Refresh** to read the latest state before deciding again.
+
+On paired servers with saved checks, **Rerun both checks** first saves
+the latest pair for your account. On another device, select **Open last
+check pair** to load both reviews, even if those tasks are outside the
+current sidebar page. **Resume pending checks** reuses the saved request
+IDs only for tasks that still match the saved version and revision.
+**Forget pair** removes the saved link across devices. It leaves task
+history and running checks alone.
+
+Choose **Prepare handoff here** on the receiving task. Write instructions
+or explicitly insert and edit the other task’s last summary. Check the
+destination, model and contents before selecting **Send handoff**. Only
+the approved text goes to the destination agent. This starts a new turn
+in that task. It never merges worktrees or publishes changes. Queued
+turns, interrupted sessions and scheduled routines cannot receive a
+handoff. Local destinations require a fresh worktree check.
+
 ## Recover an interrupted edit
 
 Wait for **Draft saved on this device** before leaving the app. After an

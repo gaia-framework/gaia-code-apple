@@ -8,6 +8,7 @@ struct SessionBrowser: View {
     let disconnected: (Bool) -> Void
 
     @Environment(\.scenePhase) private var phase
+    @State private var linked = false
     @State private var signingOut = false
     @State private var confirmLogout = false
     @State private var toolPresented = false
@@ -34,6 +35,9 @@ struct SessionBrowser: View {
                     .keyboardShortcut("n", modifiers: [.command, .shift])
             }
             if let catalog = model.catalog {
+                if catalog.projects == true && catalog.canReview {
+                    Button("Linked tasks", systemImage: "rectangle.split.2x1") { linked = true }
+                }
                 CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
                     model.show(result, first: true)
                 }
@@ -127,6 +131,14 @@ struct SessionBrowser: View {
                 try? await Task.sleep(for: .seconds(min(3600, max(0, expiration.timeIntervalSinceNow))))
             }
             if !Task.isCancelled && !toolPresented { model.expire() }
+        }
+        .onChange(of: model.catalog == nil) { if model.catalog == nil { linked = false } }
+        .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
+            if let catalog = model.catalog {
+                LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) { item in
+                    model.show(item)
+                }
+            }
         }
         .sheet(isPresented: $model.creating) {
             if let catalog = model.catalog {

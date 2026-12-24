@@ -14,6 +14,8 @@ struct GaiaCodeApp: App {
             #elseif DEBUG
             if CommandLine.arguments.contains("--ui-test-editor") {
                 EditorPreview()
+            } else if CommandLine.arguments.contains("--ui-test-linked") {
+                LinkedTasksPreview()
             } else {
                 CodeHome()
             }

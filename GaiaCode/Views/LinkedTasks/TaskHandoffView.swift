@@ -1,0 +1,104 @@
+import GaiaSDK
+import SwiftUI
+
+struct TaskHandoffView: View {
+    let model: LinkedTasksViewModel
+    let destination: CodeSession
+    let peer: CodeSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var instructions = ""
+    @State private var chosen: String?
+    @State private var discard = false
+    @State private var blocked = false
+    @State private var verified = false
+    @State private var checkID = UUID()
+
+    private var local: Bool {
+        model.catalog.targets.contains { $0.id == destination.targetId && $0.local == true }
+    }
+
+    private var models: [String] {
+        LinkedTaskRequest.models(for: destination, catalog: model.catalog)
+    }
+
+    private var selected: String { chosen ?? (models.contains(destination.model) ? destination.model : "") }
+
+    private var request: LinkedTaskRequest? {
+        LinkedTaskRequest(destination, catalog: model.catalog, action: .handoff(prompt: instructions, model: selected))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Send to") {
+                    Text(destination.repository).font(.headline)
+                    Label(destination.branch, systemImage: "arrow.triangle.branch")
+                    Text("\(destination.title) · \(destination.host)").foregroundStyle(.secondary)
+                    Picker("Agent model", selection: Binding(get: { selected }, set: { chosen = $0 })) {
+                        if selected.isEmpty { Text("Choose a model").tag("") }
+                        ForEach(models, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("linked.model")
+                }
+                Section("Instructions") {
+                    TextEditor(text: $instructions).frame(minHeight: 130)
+                        .accessibilityLabel("Instructions")
+                        .autocorrectionDisabled()
+                    if peer.state == "review", let summary = peer.history?.last?.summary, !summary.isEmpty {
+                        Button("Insert summary from \(peer.repository)", systemImage: "text.insert") {
+                            instructions = summary
+                        }.disabled(!instructions.isEmpty || summary.utf16.count > 4_000)
+                    }
+                    Text("\(instructions.utf16.count) / 4,000").font(.caption.monospacedDigit())
+                    Text("Check for private details. Sending starts a new turn on the destination task. Its agent can edit files and run checks.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if local && !verified && !blocked {
+                    ProgressView("Checking the destination worktree…")
+                }
+                if blocked {
+                    Label("Couldn’t verify this worktree. Check the agent or refresh the comparison before sending.",
+                          systemImage: "exclamationmark.triangle")
+                    Button("Check again") { checkID = UUID() }
+                }
+                if model.busy { ProgressView("Checking destination and sending…") }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Prepare handoff")
+            .disabled(model.busy)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { if instructions.isEmpty { dismiss() } else { discard = true } }
+                        .disabled(model.busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send handoff") {
+                        guard let request else { return }
+                        Task {
+                            if await model.handoff(request) { dismiss() }
+                            else { blocked = true }
+                        }
+                    }.disabled(request == nil || model.busy || (local && !verified) || blocked)
+                }
+            }
+            .confirmationDialog("Discard handoff instructions?", isPresented: $discard, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) { dismiss() }
+            }
+        }
+        .task(id: checkID) {
+            guard local else { return }
+            blocked = false
+            verified = false
+            guard model.catalog.verifiesWorktree(destination) else { blocked = true; return }
+            let status = try? await model.api.freshness(of: destination)
+            guard !Task.isCancelled else { return }
+            verified = status == .current
+            blocked = !verified
+        }
+        .interactiveDismissDisabled(model.busy || !instructions.isEmpty)
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 520)
+        #endif
+    }
+}
