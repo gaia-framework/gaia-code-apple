@@ -8,6 +8,7 @@ struct MergeResolutionView: View {
     let back: () -> Void
     let close: () -> Void
     let save: (String, UUID) async throws -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var resolution = ""
     @State private var original: Source?
     @State private var replace: Source?
@@ -52,7 +53,9 @@ struct MergeResolutionView: View {
                 systemImage: preview.conflicts > 0 ? "exclamationmark.triangle" : "checkmark.circle"
             )
             .foregroundStyle(.secondary).font(.callout)
-            HStack {
+            let actions = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            actions {
                 Text("Start with").font(.subheadline)
                 Menu(original?.rawValue ?? "Choose version") {
                     ForEach(Source.allCases.filter { $0 != .base }) { source in
@@ -61,11 +64,11 @@ struct MergeResolutionView: View {
                         }
                     }
                 }.accessibilityIdentifier("merge.choose")
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Menu("Inspect", systemImage: "doc.text.magnifyingglass") {
                     ForEach(Source.allCases) { source in Button(source.rawValue) { inspect = source } }
                 }
-            }.disabled(busy)
+            }.buttonStyle(.bordered).disabled(busy)
             if unconfirmed || expired {
                 Label(
                     expired
@@ -83,7 +86,7 @@ struct MergeResolutionView: View {
             }
             if original != nil {
                 GeometryReader { area in
-                    let wide = area.size.width >= 680
+                    let wide = area.size.width >= 680 && !typeSize.isAccessibilitySize
                     HStack(alignment: .top, spacing: 12) {
                         if wide {
                             VStack(alignment: .leading, spacing: 8) {
@@ -119,6 +122,9 @@ struct MergeResolutionView: View {
         }
         .padding()
         .navigationTitle("Resolve file")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(expired || unconfirmed ? "Close" : "Files") {

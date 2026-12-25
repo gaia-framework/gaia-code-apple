@@ -21,7 +21,8 @@ struct LinkedTasksView: View {
             GeometryReader { area in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Compare two worktrees. Each task runs independently. You choose what to share.")
+                        Text("Choose two tasks to compare checks or prepare a handoff. Each runs independently.")
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                         if model.failed {
                             ContentUnavailableView(
@@ -57,7 +58,8 @@ struct LinkedTasksView: View {
                         }
                     }
                     .padding()
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: 1100)
+                    .frame(maxWidth: .infinity)
                 }
             }
             .privacySensitive()
@@ -90,11 +92,12 @@ struct LinkedTasksView: View {
 
     private var recovery: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
                 Button("Open last check pair") { Task { await model.openSavedPair() } }
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Button("Forget pair") { Task { await model.forgetPair() } }
-            }
+            }.buttonStyle(.bordered)
             if !model.pending.isEmpty {
                 Button("Resume pending checks (\(model.pending.count))", systemImage: "play.circle") {
                     Task { await model.resumePending() }
@@ -107,12 +110,14 @@ struct LinkedTasksView: View {
     private var filters: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Code project").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            Picker("Code project", selection: Binding(get: { model.project }, set: model.filter)) {
+            SelectionMenu(
+                title: "Code project",
+                value: model.projects.first { $0.id == model.project }?.name ?? String(localized: "All active tasks"),
+                selection: Binding(get: { model.project }, set: model.filter)
+            ) {
                 Text("All active tasks").tag("")
                 ForEach(model.projects) { project in Text(project.name).tag(project.id) }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
             .disabled(model.busy || model.loading)
             if !model.loading && model.choices.count < 2 {
                 Text("Choose a project with two active tasks, or load older sessions in the sidebar.")
@@ -128,7 +133,13 @@ struct LinkedTasksView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Task \(index + 1)").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
-                Picker("Task \(index + 1)", selection: Binding(get: { id }, set: { model.choose($0, at: index) })) {
+                let row = model.choices.first { $0.id == id } ?? model.details[id]
+                SelectionMenu(
+                    title: "Task \(index + 1)",
+                    value: row.map { "\($0.repository) · \($0.title) · \($0.branch)" }
+                        ?? (id.isEmpty ? String(localized: "Choose a task") : String(localized: "Saved task")),
+                    selection: Binding(get: { id }, set: { model.choose($0, at: index) })
+                ) {
                     Text("Choose a task").tag("")
                     if !id.isEmpty && !model.choices.contains(where: { $0.id == id }) {
                         Text(model.details[id]?.title ?? "Saved task").tag(id)
@@ -137,10 +148,6 @@ struct LinkedTasksView: View {
                         Text("\(row.repository) · \(row.title) · \(row.branch)").tag(row.id)
                     }
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .lineLimit(2)
-                .truncationMode(.middle)
                 .accessibilityIdentifier("linked.selector.\(index)")
                 .disabled(model.busy || model.loading)
                 if let result = model.results[id] {

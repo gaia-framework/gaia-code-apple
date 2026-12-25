@@ -15,6 +15,13 @@ struct SideDiscussion: View {
                     .font(.subheadline.weight(.medium))
                 Spacer()
                 if model.busy { ProgressView().controlSize(.small) }
+                #if os(iOS)
+                if focused {
+                    Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.bordered)
+                }
+                #endif
                 Button("Refresh discussion", systemImage: "arrow.clockwise") {
                     Task { await model.reload(api, id: id) }
                 }
@@ -40,6 +47,7 @@ struct SideDiscussion: View {
                         }
                     }
                     .textSelection(.enabled)
+                    .padding(.vertical, 8)
                 }
             }
             if let failure = model.failure {
@@ -56,18 +64,13 @@ struct SideDiscussion: View {
                     Task { await model.ask(api, id: id) }
                 }
                 .labelStyle(.iconOnly)
+                .help("Ask about these changes")
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
                 .disabled(model.busy || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             #if os(iOS)
             .controlSize(.large)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { focused = false }
-                }
-            }
             #endif
         }
         .padding()
@@ -83,8 +86,8 @@ struct DiscussionExchange: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(verbatim: question)
-                .padding(12)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel(Text("You: \(question)"))
             Label("GAIA", systemImage: "sparkles")

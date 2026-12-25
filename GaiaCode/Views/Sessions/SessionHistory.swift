@@ -18,8 +18,8 @@ struct SessionHistory: View {
                             .accessibilityAddTraits(.isHeader)
                         if let prompt = turn.prompt {
                             Text(verbatim: prompt)
-                                .padding(12)
-                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .accessibilityLabel(Text("You: \(prompt)"))
                         }

@@ -58,6 +58,11 @@
             XCTAssertTrue(app.staticTexts["Clock demo · Test web page"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts[expected].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Run extension"].exists)
+            XCTAssertFalse(app.staticTexts["scan /work/home.html"].isHittable)
+            let details = app.buttons["Reviewed command"]
+            XCTAssertTrue(details.waitForExistence(timeout: 5))
+            details.tap()
+            XCTAssertTrue(app.staticTexts["scan /work/home.html"].waitForExistence(timeout: 5))
         }
 
         @MainActor
@@ -101,6 +106,9 @@
             XCTAssertTrue(start.isEnabled)
             start.tap()
             XCTAssertFalse(app.staticTexts["index.html · src/App.tsx [5]"].exists)
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS %@", "src/App.tsx:5"
+            )).firstMatch.waitForExistence(timeout: 5))
             app.buttons["Start"].tap()
             let result = app.staticTexts["project.receipt"]
             XCTAssertTrue(result.waitForExistence(timeout: 5))

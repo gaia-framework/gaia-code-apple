@@ -31,7 +31,7 @@ struct SessionDetail: View {
                         Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
                     }
                 }
-                .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize))
+                .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize || (width == .compact && typeSize >= .xxLarge)))
                 .labelsHidden()
                 .disabled(session == nil)
                 if width != .compact {

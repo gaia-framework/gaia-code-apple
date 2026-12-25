@@ -18,6 +18,53 @@ final class EditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testLineNumbersWhileEditingAndDismissingKeyboard() {
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        let app = launchEditor()
+        let editor = app.textViews["source.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        editor.tap()
+        let sample = "let start = 9\nlet end = 17\nlet hours = end - start"
+        editor.typeText(sample)
+        XCTAssertTrue(app.descendants(matching: .any)["editor.protected"].firstMatch.waitForExistence(timeout: 10))
+        let done = app.buttons["Done"].firstMatch
+        // A hardware keyboard may suppress the input accessory entirely.
+        let showsAccessory = done.waitForExistence(timeout: 5)
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        if showsAccessory {
+            capture("Editing with keyboard")
+            device.orientation = .landscapeLeft
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            #if targetEnvironment(simulator)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            #else
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            #endif
+            shot.name = "Editing landscape"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let availableHeight = editor.frame.height
+            device.orientation = .portrait
+            XCTAssertGreaterThan(availableHeight, 30, "The editor should have room for code above the keyboard")
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        } else {
+            XCTAssertFalse(app.keyboards.firstMatch.exists, "Expected Done with the software keyboard")
+        }
+        XCTAssertEqual(editor.value as? String, sample)
+        capture("Editing without software keyboard")
+        app.buttons["editor.save"].tap()
+        XCTAssertTrue(app.staticTexts["editor.receipt"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testDraftSurvivesBackgroundAndSavesOnce() throws {
         let app = launchEditor()
         let editor = app.textViews["source.editor"]
@@ -50,7 +97,7 @@ final class EditorUITests: XCTestCase {
         let text = "suspension draft"
         editor.tap()
         editor.typeText(text)
-        XCTAssertTrue(app.staticTexts["editor.protected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["editor.protected"].firstMatch.waitForExistence(timeout: 10))
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
         let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 90)
@@ -76,11 +123,11 @@ final class EditorUITests: XCTestCase {
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)
         editor.tap()
         editor.typeText("recovered draft")
-        XCTAssertTrue(app.staticTexts["editor.protected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["editor.protected"].firstMatch.waitForExistence(timeout: 10))
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
         app.launch()
-        XCTAssertTrue(app.staticTexts["editor.protected"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["editor.protected"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertEqual(editor.value as? String, "recovered draft")
         app.buttons["editor.save"].tap()
         let receipt = app.staticTexts["editor.receipt"]
@@ -90,7 +137,7 @@ final class EditorUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)
-        XCTAssertFalse(app.staticTexts["editor.protected"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["editor.protected"].firstMatch.exists)
     }
 
     @MainActor

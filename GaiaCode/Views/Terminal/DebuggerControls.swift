@@ -9,6 +9,7 @@ struct DebuggerControls: View {
     let send: (CodeDebugger.Action) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var controlWidth: CGFloat = 144
     @State private var draft = DebuggerDraft()
     @State private var restored = false
     @State private var saved = false
@@ -28,17 +29,19 @@ struct DebuggerControls: View {
                     DebuggerHeading(lease: lease, snapshot: snapshot)
                     if active {
                         controls(snapshot.state)
+                        Divider()
                         DebuggerBreakpoints(lease: lease, snapshot: snapshot, read: read, send: send)
                             .id(snapshot.path)
                     }
                     DebuggerSnapshot(lease: lease, snapshot: snapshot, send: send)
                 }
                 if preferenceError {
-                    Label("Launch settings unavailable on this device.", systemImage: "exclamationmark.triangle")
+                    Label("Can’t save launch settings on this device. You can still debug.", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 880, alignment: .leading)
+            .frame(maxWidth: .infinity)
             .textFieldStyle(.roundedBorder)
             .autocorrectionDisabled()
             #if os(iOS)
@@ -91,7 +94,9 @@ struct DebuggerControls: View {
                 sourcePicker(adapter)
             }
             DebuggerLines(text: $draft.breakpoints, valid: draft.lines != nil)
-            HStack {
+            let actions = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            actions {
                 Button("Start debugger", systemImage: "play.fill") { confirm = true }
                     .buttonStyle(.borderedProminent)
                     .disabled(draft.launch(in: lease) == nil)
@@ -106,7 +111,7 @@ struct DebuggerControls: View {
                             Task { await save(profile) }
                         }
                     } message: {
-                        Text(verbatim: draft.path)
+                        Text(verbatim: launchDescription)
                     }
                 if saved {
                     Button("Forget settings") {
@@ -114,13 +119,19 @@ struct DebuggerControls: View {
                     }
                 }
             }
-            if scope != nil {
+            if scope != nil && !preferenceError {
                 Text("The last launch settings for this task stay on this device.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         } else {
             ProgressView()
         }
+    }
+
+    private var launchDescription: String {
+        guard case let .start(_, path, lines, _, source)? = draft.launch(in: lease),
+              !lines.isEmpty else { return draft.path }
+        return "\(path)\nBreakpoints · \(source ?? path):\(lines.map(String.init).joined(separator: ", "))"
     }
 
     private func sourcePicker(_ adapter: CodeDebugger.Adapter) -> some View {
@@ -183,7 +194,7 @@ struct DebuggerControls: View {
     }
 
     private func controls(_ state: CodeDebugger.State) -> some View {
-        let columns = typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 132))]
+        let columns = typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: controlWidth))]
         return LazyVGrid(columns: columns, spacing: 8) {
             if state == .paused {
                 control("Continue", "play.fill", .resume)

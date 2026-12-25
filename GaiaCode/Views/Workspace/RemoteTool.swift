@@ -13,6 +13,7 @@ struct RemoteTool: View {
     @State private var file: CodeFile?
     @State private var merge: CodeMergePreview?
     @State private var command = ""
+    @FocusState private var editingCommand: Bool
     @State private var result: CodeCommandResult?
     @State private var busy = false
     @State private var problem: String?
@@ -102,7 +103,14 @@ struct RemoteTool: View {
                         Task { await open(path) }
                     }.disabled(busy)
                 } else if tool == .command && catalog.allowsCommand(snapshot) {
-                    console(snapshot)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            console(snapshot)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
             if busy { ProgressView("Waiting for GAIA…") }
@@ -117,30 +125,50 @@ struct RemoteTool: View {
     }
 
     @ViewBuilder private func console(_ snapshot: CodeSession) -> some View {
-        Text("One isolated command · 30 seconds · No network").font(.caption).foregroundStyle(.secondary)
+        Label("One isolated command · 30 seconds · No network", systemImage: "lock.shield")
+            .font(.callout).foregroundStyle(.secondary)
         TextField("Command", text: $command, axis: .vertical)
-            .font(.system(.body, design: .monospaced)).lineLimit(2...6)
+            .font(.system(.body, design: .monospaced)).lineLimit(3...6)
+            .textFieldStyle(.roundedBorder)
+            .focused($editingCommand)
             .autocorrectionDisabled()
             #if os(iOS)
                 .textInputAutocapitalization(.never)
             #endif
             .disabled(busy || needsRefresh)
-        Button("Run command", systemImage: "play.fill") { confirmRun = true }
+        HStack {
+            Button("Run command", systemImage: "play.fill") {
+                editingCommand = false
+                confirmRun = true
+            }
             .buttonStyle(.borderedProminent)
             .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy || needsRefresh)
-            .confirmationDialog(
-                "Run this command on \(snapshot.host)?", isPresented: $confirmRun, titleVisibility: .visible
-            ) {
-                Button("Run once") { Task { await run(in: snapshot) } }
-            } message: {
-                Text(verbatim: command)
+            #if os(iOS)
+            if editingCommand {
+                Spacer()
+                Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") {
+                    editingCommand = false
+                }
+                .buttonStyle(.bordered).labelStyle(.iconOnly)
             }
+            #endif
+        }
+        .confirmationDialog(
+            "Run this command on \(snapshot.host)?", isPresented: $confirmRun, titleVisibility: .visible
+        ) {
+            Button("Run once") { Task { await run(in: snapshot) } }
+        } message: {
+            Text(verbatim: command)
+        }
         if let result {
             Text("Exit code \(result.exitCode)").font(.headline)
-            ScrollView([.horizontal, .vertical]) {
+            ScrollView(.horizontal) {
                 Text(verbatim: result.output).fixedSize().font(.system(.footnote, design: .monospaced))
-                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
             }
+            .padding(12)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityLabel("Command output")
         }
     }
 

@@ -41,9 +41,9 @@ struct PairingForm: View {
                         .textInputAutocapitalization(.never)
                         #endif
                 } header: {
-                    Text("GAIA server")
+                    Text("API address and one-time code")
                 } footer: {
-                    Text("Open Code preview → Pair GAIA Code in Assistant or visit /code on the web. Use the one-time code only on the server that issued it.")
+                    Text("In Assistant, open Code and choose Pair GAIA Code. Enter the API address and code shown together. Pairing closes offline reviews and clears unsaved notes.")
                 }
                 if let failure {
                     Label(failure, systemImage: "exclamationmark.triangle")
@@ -52,6 +52,7 @@ struct PairingForm: View {
                 }
             }
             .disabled(busy)
+            .scrollDismissesKeyboard(.interactively)
             .formStyle(.grouped)
             .navigationTitle("Pair with GAIA")
             #if os(iOS)
@@ -79,7 +80,7 @@ struct PairingForm: View {
             .interactiveDismissDisabled(busy)
             .onAppear { focus = .server }
             #if os(macOS)
-            .frame(minWidth: 460, idealWidth: 500, minHeight: 300, idealHeight: 360)
+            .frame(minWidth: 460, idealWidth: 500, minHeight: 300, idealHeight: 400)
             #endif
         }
     }

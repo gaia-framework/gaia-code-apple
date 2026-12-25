@@ -15,6 +15,8 @@ struct TerminalSheet: View {
     @State private var confirming = false
     @State private var debugging = false
     @FocusState private var focused: Bool
+    @Environment(\.verticalSizeClass) private var height
+    private var compactInput: Bool { focused && height == .compact }
 
     private var ready: Bool { !busy && problem == nil && lease != nil && phase == .active }
 
@@ -24,9 +26,11 @@ struct TerminalSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Temporary snapshot · 5 minutes · No network", systemImage: "clock")
-                    .font(.callout.weight(.medium))
+            VStack(alignment: .leading, spacing: compactInput ? 4 : 10) {
+                if !compactInput {
+                    Label("Temporary snapshot · 5 minutes · No network", systemImage: "clock")
+                        .font(.callout.weight(.medium))
+                }
                 if !focused {
                     Text(
                         debugOnly
@@ -79,7 +83,7 @@ struct TerminalSheet: View {
                         .disabled(!ready || !CodeShell.accepts(input))
                     }
                     #if os(iOS)
-                        .controlSize(.large)
+                        .controlSize(compactInput ? .regular : .large)
                     #endif
                     if !CodeShell.accepts(input) { Text("Send one line without control characters.").font(.caption) }
                 }
@@ -88,7 +92,16 @@ struct TerminalSheet: View {
                         Button("Ctrl+C") { Task { await send(interrupt: true) } }
                             .disabled(!ready)
                             .keyboardShortcut(".", modifiers: .command)
+                            .accessibilityLabel("Interrupt command")
+                            .help("Interrupt command")
                     }
+                    #if os(iOS)
+                    if showsInput && focused {
+                        Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.bordered)
+                    }
+                    #endif
                     if busy { ProgressView().controlSize(.small) }
                     Spacer()
                     Button(endTitle, role: .destructive) { confirming = true }
@@ -102,7 +115,7 @@ struct TerminalSheet: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.vertical, 10)
+            .padding(.vertical, compactInput ? 4 : 10)
             .navigationTitle(debugOnly ? "Debugger" : "Terminal")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Detach") { dismiss() }.disabled(busy) }

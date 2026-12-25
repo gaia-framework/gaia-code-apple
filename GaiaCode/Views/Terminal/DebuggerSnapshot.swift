@@ -18,6 +18,8 @@ struct DebuggerHeading: View {
                 .font(.headline).accessibilityIdentifier("debug.state")
             Text(verbatim: "\(name) · \(path)")
                 .font(.callout.monospaced()).textSelection(.enabled)
+                .accessibilityLabel(Text(verbatim: "\(name) · \(path)"))
+                .id(path)
             if path != snapshot.path {
                 Text(verbatim: "Entry · \(snapshot.path)").font(.caption.monospaced()).foregroundStyle(.secondary)
             }

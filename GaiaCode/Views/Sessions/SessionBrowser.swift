@@ -20,58 +20,81 @@ struct SessionBrowser: View {
 
     @State private var model = SessionBrowserViewModel()
 
-    private var sidebar: some View {
-        List {
-            if model.renewalRequired {
-                Label("Pairing expired or revoked. Pair again to open your sessions.", systemImage: "lock")
-                Button("Pair again", systemImage: "link", action: renew)
-            } else if model.failed {
-                Text(
-                    model.catalog == nil
-                        ? "Sessions unavailable. Check the server or pair again."
-                        : "Couldn’t refresh. Showing the previous list.")
-                Button("Retry") { Task { await load() } }
-            } else if model.catalog == nil {
-                ProgressView("Loading…")
-            }
+    @ViewBuilder private var sidebarRows: some View {
+        if model.renewalRequired {
+            Label("Pairing expired or revoked. Pair again to open your sessions.", systemImage: "lock")
+            Button("Pair again", systemImage: "link", action: renew)
+        } else if model.failed {
+            Text(
+                model.catalog == nil
+                    ? "Sessions unavailable. Check the server or pair again."
+                    : "Couldn’t refresh. Showing the previous list.")
+            Button("Retry") { Task { await load() } }
+        } else if model.catalog == nil {
+            ProgressView("Loading…")
+        }
 
-            if let catalog = model.catalog, catalog.canCreate && !catalog.targets.isEmpty {
-                Button("New session", systemImage: "square.and.pencil") { model.creating = true }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
+        if let catalog = model.catalog, catalog.canCreate && !catalog.targets.isEmpty {
+            Button { model.creating = true } label: {
+                Label("New session", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            if let catalog = model.catalog {
-                if catalog.projects == true && catalog.canReview {
-                    Button("Linked tasks", systemImage: "rectangle.split.2x1") { linked = true }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+        if let catalog = model.catalog {
+            if catalog.projects == true && catalog.canReview {
+                Button { linked = true } label: {
+                    Label("Linked tasks", systemImage: "rectangle.split.2x1")
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
-                    model.show(result, first: true)
-                }
-                OpenSharedSession(api: workspace.sessions) { item in
-                    model.show(item)
-                }
-                if model.items.isEmpty && model.filter.isEmpty {
-                    ContentUnavailableView(
-                        "No sessions yet", systemImage: "tray",
-                        description:
-                            Text(
-                                catalog.canCreate && !catalog.targets.isEmpty
-                                    ? "Start a session to review your agent’s work."
-                                    : "Open a shared session or check repository access."))
-                }
-                SessionOrganizer(
-                    api: workspace.sessions, items: model.visible, projects: catalog.projects == true,
-                    archive: catalog.archive == true,
-                    refreshID: model.refreshID, selectedID: model.selected
-                ) { item in
-                    model.selected = item.id
-                }
-                if model.visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
-                OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
-                    model.generation)
             }
+            CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
+                model.show(result, first: true)
+            }
+            OpenSharedSession(api: workspace.sessions) { item in
+                model.show(item)
+            }
+            if model.items.isEmpty && model.filter.isEmpty {
+                ContentUnavailableView(
+                    "No sessions yet", systemImage: "tray",
+                    description:
+                        Text(
+                            catalog.canCreate && !catalog.targets.isEmpty
+                                ? "Start a session to review your agent’s work."
+                                : "Open a shared session or check repository access."))
+            }
+            SessionOrganizer(
+                api: workspace.sessions, items: model.visible, projects: catalog.projects == true,
+                archive: catalog.archive == true,
+                refreshID: model.refreshID, selectedID: model.selected
+            ) { item in
+                model.selected = item.id
+            }
+            if model.visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
+            OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
+                model.generation)
+        }
+    }
+
+    private var sidebar: some View {
+        Group {
+            #if os(macOS)
+            // AppKit's outline list can reenter row measurement when a search
+            // inserts sections of different heights. Keep the split view and
+            // let SwiftUI lay out the variable-height rows directly.
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 9) {
+                    sidebarRows
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            #else
+            List { sidebarRows }
+            #endif
         }
         .privacySensitive()
-        .searchable(text: $model.filter, prompt: "Search sessions")
+        .searchable(text: $model.filter, prompt: "Search loaded sessions")
         .navigationSplitViewColumnWidth(min: 256, ideal: 282, max: 360)
         .navigationTitle("GAIA Code")
         .refreshable { await load() }
@@ -104,7 +127,15 @@ struct SessionBrowser: View {
                     model.update(version)
                 }.id(selected).privacySensitive()
             } else {
-                if model.catalog == nil && !model.failed && !model.renewalRequired {
+                if model.failed && model.catalog == nil && !model.renewalRequired {
+                    ContentUnavailableView {
+                        Label("Sessions unavailable", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text("Check your connection and try again.")
+                    } actions: {
+                        Button("Retry") { Task { await load() } }.buttonStyle(.bordered)
+                    }
+                } else if model.catalog == nil && !model.renewalRequired {
                     ProgressView("Loading sessions…")
                 } else if model.renewalRequired {
                     ContentUnavailableView(
@@ -137,7 +168,6 @@ struct SessionBrowser: View {
                         #else
                             // Resolve colors from the window before entering the
                             // sidebar's separate vibrancy environment.
-                            .listStyle(.inset)
                             .buttonStyle(.borderless)
                             .foregroundStyle(Color(Color.primary.resolve(in: styles)))
                             .tint(Color(Color.accentColor.resolve(in: styles)))

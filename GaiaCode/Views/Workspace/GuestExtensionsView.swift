@@ -14,21 +14,31 @@ struct GuestExtensionsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Label("Isolated copy · No network", systemImage: "lock.shield")
-                Text("Treat all output as untrusted. Review the image and command before running.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Picker("Workspace extension", selection: $selected) {
-                    Text("Choose an extension").tag("")
-                    ForEach(options) { Text($0.name).tag($0.id) }
-                }.pickerStyle(.menu).accessibilityIdentifier("guest.choose").disabled(busy || failed || result != nil)
+                Label("Isolated copy · No network", systemImage: "lock.shield").font(.headline)
+                if result == nil {
+                    Text("Review the image and command before running. Treat output as untrusted.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    SelectionMenu(
+                        title: "Workspace extension",
+                        value: options.first { $0.id == selected }?.name ?? String(localized: "Choose an extension"),
+                        selection: $selected
+                    ) {
+                        Text("Choose an extension").tag("")
+                        ForEach(options) { Text($0.name).tag($0.id) }
+                    }.accessibilityIdentifier("guest.choose").disabled(busy || failed)
+                }
                 if let item = options.first(where: { $0.id == selected }) {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Image").font(.caption.weight(.medium))
-                            Text(verbatim: item.image).font(.caption.monospaced())
-                            Text("Command").font(.caption.weight(.medium))
-                            Text(verbatim: item.command).font(.callout.monospaced())
-                        }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    if let result {
+                        Label("\(item.name) · Exit \(result.exitCode)",
+                              systemImage: result.exitCode == 0 ? "checkmark.circle" : "exclamationmark.triangle")
+                            .font(.headline)
+                        Text("Revision \(revision.prefix(12))").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("Treat extension output as untrusted.").font(.caption).foregroundStyle(.secondary)
+                        GuestEvidence(output: result.output)
+                        Divider()
+                        DisclosureGroup("Reviewed command") { recipe(item) }
+                    } else {
+                        recipe(item)
                     }
                     if busy {
                         ProgressView("Running extension…")
@@ -36,20 +46,34 @@ struct GuestExtensionsView: View {
                         Label(
                             "No confirmation. Close and refresh the task before trying again.",
                             systemImage: "exclamationmark.triangle")
-                    } else if let result {
-                        Text("\(item.name) · \(revision.prefix(12)) · Exit \(result.exitCode)").font(.headline)
-                        GuestEvidence(output: result.output)
-                    } else {
+                    } else if result == nil {
                         Button("Run extension", systemImage: "play.fill") { Task { await execute(item) } }
                             .buttonStyle(.borderedProminent)
                     }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }.interactiveDismissDisabled(busy)
+            }.frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .id(result != nil)
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func recipe(_ item: CodeExtension) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Container image").font(.caption.weight(.medium))
+                Text(verbatim: item.image).font(.caption.monospaced())
+                Text("Command").font(.caption.weight(.medium))
+                Text(verbatim: item.command).font(.callout.monospaced())
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+        }
     }
 
     private func execute(_ item: CodeExtension) async {
-        guard !busy && !failed && result == nil else { return }
+        guard item.id == selected, !busy && !failed && result == nil else { return }
         busy = true
         defer { busy = false }
         do { result = try await run(item) } catch { failed = true }
@@ -96,6 +120,9 @@ struct GuestEvidence: View {
             Text("Images without alt text · \(report.missingAlt)")
             if let capture {
                 Image(decorative: capture, scale: 1).resizable().scaledToFit()
+                    .frame(maxWidth: CGFloat(capture.width))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .frame(maxWidth: .infinity)
                     .accessibilityElement().accessibilityLabel("Isolated web page capture")
             }
         }

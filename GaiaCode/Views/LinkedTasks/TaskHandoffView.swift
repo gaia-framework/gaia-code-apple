@@ -6,6 +6,7 @@ struct TaskHandoffView: View {
     let destination: CodeSession
     let peer: CodeSession
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var editing: Bool
     @State private var instructions = ""
     @State private var chosen: String?
     @State private var discard = false
@@ -44,13 +45,23 @@ struct TaskHandoffView: View {
                 Section("Instructions") {
                     TextEditor(text: $instructions).frame(minHeight: 130)
                         .accessibilityLabel("Instructions")
+                        .focused($editing)
                         .autocorrectionDisabled()
                     if peer.state == "review", let summary = peer.history?.last?.summary, !summary.isEmpty {
                         Button("Insert summary from \(peer.repository)", systemImage: "text.insert") {
                             instructions = summary
                         }.disabled(!instructions.isEmpty || summary.utf16.count > 4_000)
                     }
-                    Text("\(instructions.utf16.count) / 4,000").font(.caption.monospacedDigit())
+                    HStack {
+                        Text("\(instructions.utf16.count) / 4,000").font(.caption.monospacedDigit())
+                        #if os(iOS)
+                        if editing {
+                            Spacer()
+                            Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { editing = false }
+                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        }
+                        #endif
+                    }
                     Text("Check for private details. Sending starts a new turn on the destination task. Its agent can edit files and run checks.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
@@ -65,21 +76,28 @@ struct TaskHandoffView: View {
                 if model.busy { ProgressView("Checking destination and sending…") }
             }
             .formStyle(.grouped)
-            .navigationTitle("Prepare handoff")
+            .navigationTitle("Handoff")
             .disabled(model.busy)
+            .scrollDismissesKeyboard(.interactively)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { if instructions.isEmpty { dismiss() } else { discard = true } }
                         .disabled(model.busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send handoff") {
+                    Button("Send") {
                         guard let request else { return }
                         Task {
                             if await model.handoff(request) { dismiss() }
                             else { blocked = true }
                         }
-                    }.disabled(request == nil || model.busy || (local && !verified) || blocked)
+                    }
+                    .accessibilityLabel("Send handoff")
+                    .help("Send handoff")
+                    .disabled(request == nil || model.busy || (local && !verified) || blocked)
                 }
             }
             .confirmationDialog("Discard handoff instructions?", isPresented: $discard, titleVisibility: .visible) {

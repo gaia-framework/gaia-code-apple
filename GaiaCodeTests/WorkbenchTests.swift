@@ -8,6 +8,18 @@ final class WorkbenchTests: XCTestCase {
          "review":{"revision":"one","diff":"+One\\r\\n+Two","truncated":false,"checks":[]}}
         """.utf8)
 
+    func testNoteLocationUsesSourceLinesButStoresSeparateDiffOffsets() throws {
+        let fixture = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: #"+One\r\n+Two"#,
+                with: #"--- a/file.swift\n+++ b/file.swift\n@@ -20 +36 @@\n-before\n+after"#)
+        let snapshot = try ReviewSnapshot(data: Data(fixture.utf8))
+        let file = try XCTUnwrap(snapshot.patch.files.first)
+        let rows = file.lines.map { ReviewLocation(file: file, row: $0) }
+        XCTAssertEqual(rows.map(\.id), [2, 3, 4])
+        XCTAssertEqual(rows.map(\.label), ["Diff line 3", "Removed line 20", "Line 36"])
+        XCTAssertEqual(rows.last?.path, "file.swift")
+    }
+
     func testSnapshotGuards() throws {
         XCTAssertEqual(try ReviewSnapshot(data: data).lines, ["+One", "+Two"])
         let oversized = Data(repeating: 0, count: ReviewSnapshot.sizeLimit + 1)

@@ -32,7 +32,10 @@ struct SourceEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        if let view = scroll.documentView as? NSTextView, view.string != text { view.string = text }
+        if let view = scroll.documentView as? MacSourceText, view.string != text {
+            view.anchor = GutterAnchor()
+            view.string = text
+        }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -40,6 +43,7 @@ struct SourceEditor: NSViewRepresentable {
         init(text: Binding<String>) { binding = text }
         func textDidChange(_ notification: Notification) {
             if let editor = notification.object as? MacSourceText {
+                editor.anchor = GutterAnchor()
                 binding.wrappedValue = editor.string
                 editor.needsDisplay = true
             }
@@ -48,15 +52,19 @@ struct SourceEditor: NSViewRepresentable {
 }
 
 private final class MacSourceText: NSTextView {
+    var anchor = GutterAnchor()
+
     override func draw(_ dirtyRect: NSRect) {
         // NSTextView clips to its text container. Restore the gutter before drawing.
         NSGraphicsContext.saveGraphicsState()
         super.draw(dirtyRect)
         NSGraphicsContext.restoreGraphicsState()
         guard let layoutManager, let textContainer else { return }
-        drawNumbers(string as NSString, manager: layoutManager, container: textContainer,
+        let numberFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        drawNumbers(string as NSString, anchor: &anchor, manager: layoutManager, container: textContainer,
                     origin: textContainerOrigin, visible: visibleRect,
-                    attributes: [.font: font ?? NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])
+                    attributes: [.font: numberFont, .foregroundColor: NSColor.secondaryLabelColor],
+                    ascender: numberFont.ascender)
     }
 }
 #endif

@@ -13,9 +13,15 @@ struct Workbench: View {
             if model.snapshots.isEmpty {
                 NavigationStack {
                     ContentUnavailableView {
-                        Label("GAIA Code", systemImage: "chevron.left.forwardslash.chevron.right")
+                        Label {
+                            Text("GAIA Code").font(.largeTitle.bold())
+                        } icon: {
+                            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                .foregroundStyle(.tint)
+                        }
                     } description: {
-                        Text("Connect to your GAIA server to work on repositories and review agent sessions.")
+                        Text("Pair with GAIA to work on repositories, or open a saved review on this device.")
+                            .frame(maxWidth: 360)
                     } actions: {
                         VStack(spacing: 14) {
                             Button("Pair with GAIA", systemImage: "link", action: onPair)
@@ -67,7 +73,7 @@ struct Workbench: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 236, ideal: 282, max: 360)
-            .navigationTitle("GAIA Code")
+            .navigationTitle("Reviews")
             .toolbar {
                 Button("Pair with GAIA", systemImage: "link", action: onPair)
                 Button("Open review", systemImage: "folder") { importing = true }

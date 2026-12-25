@@ -2,6 +2,16 @@ import GaiaSDK
 import XCTest
 @testable import GaiaCode
 
+final class GutterAnchorTests: XCTestCase {
+    func testForwardAndReverseScrollingAcrossLogicalLines() {
+        let text = "one\r\n\n🍏\rthree\u{2028}four\nlast" as NSString
+        var anchor = GutterAnchor()
+        for (start, expected) in [(0, 1), (0, 1), (5, 2), (6, 3), (20, 6), (15, 5), (15, 5), (9, 4), (0, 1)] {
+            XCTAssertEqual(anchor.line(at: start, in: text), expected)
+        }
+    }
+}
+
 private actor EditingFixture: FileEditing {
     enum Fault { case changedTask, changedFile, revoked, offline, conflict, lostReceipt }
     var fault: Fault?

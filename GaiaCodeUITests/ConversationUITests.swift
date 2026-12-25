@@ -20,6 +20,24 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(latest.isHittable)
     }
 
+    func testDiscussionCanSwitchLineWrapping() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-conversation"]
+        app.launch()
+        let choices = app.buttons.matching(NSPredicate(format: "label IN %@", ["Wrap lines", "Show full lines"]))
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 12))
+        let candidates = choices.allElementsBoundByAccessibilityElement
+        guard let action = candidates.last else { return XCTFail("Missing wrapping control") }
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let next = action.label == "Wrap lines" ? "Show full lines" : "Wrap lines"
+        action.tap()
+        let changed = app.buttons.matching(identifier: next).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 5))
+        XCTAssertTrue(changed.isHittable)
+        changed.tap()
+    }
+
     #if targetEnvironment(simulator)
     func testConversationAfterOrientationChange() {
         continueAfterFailure = false

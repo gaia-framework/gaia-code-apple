@@ -2,12 +2,36 @@ import GaiaCodeReview
 import GaiaSDK
 import SwiftUI
 
+/// Keep the raw diff offset as the local note key. Source numbers can
+/// repeat across files, and deleted lines only have an old-side number.
+struct ReviewLocation {
+    let id: Int
+    let path: String
+    let label: String
+
+    init(file: CodePatch.File, row: CodePatch.Line) {
+        id = row.id
+        if let after = row.after {
+            path = file.path
+            label = "Line \(after)"
+        } else if let before = row.before {
+            path = file.previous ?? file.path
+            label = "Removed line \(before)"
+        } else {
+            path = file.path
+            label = "Diff line \(row.id + 1)"
+        }
+    }
+}
+
 struct ReviewPane: View {
     let snapshot: ReviewSnapshot
     @Binding var notes: [Int: String]
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var checks = false
-    @State private var line: Int?
+    @State private var location: ReviewLocation?
     @State private var search = ""
+    @FocusState private var finding: Bool
     @State private var expandedDetails = false
     @State private var wrap = true
     @State private var noteOpen = false
@@ -61,18 +85,41 @@ struct ReviewPane: View {
             HStack {
                 TextField("Find a change", text: $search)
                     .textFieldStyle(.roundedBorder)
+                    .focused($finding)
                     .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.done)
+                    #endif
+                    .onSubmit { finding = false }
+                if !search.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }
+                        .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                        .help("Clear search")
+                }
                 Button(wrap ? "Show full lines" : "Wrap lines", systemImage: wrap ? "arrow.left.and.right" : "return") {
                     wrap.toggle()
                 }
                 .buttonStyle(.bordered)
                 .labelStyle(.iconOnly)
+                .accessibilityValue(wrap ? "Wrapped" : "Horizontal scrolling")
                 .help(wrap ? "Show full lines" : "Wrap lines")
             }
             .padding(.horizontal)
+            let files = snapshot.patch.files
+            let results = search.isEmpty ? files : files.filter { file in
+                file.lines.contains { $0.text.localizedStandardContains(search) }
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(snapshot.patch.files) { file in
+                    if results.isEmpty {
+                        if search.isEmpty {
+                            ContentUnavailableView("No file changes", systemImage: "doc.on.doc")
+                        } else {
+                            ContentUnavailableView.search(text: search)
+                        }
+                    }
+                    ForEach(results) { file in
                         Button {
                             if !collapsed.insert(file.id).inserted { collapsed.remove(file.id) }
                         } label: {
@@ -88,6 +135,8 @@ struct ReviewPane: View {
                             .font(.callout.weight(.medium)).padding(.horizontal).padding(.vertical, 8)
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain)
+                        .accessibilityValue(collapsed.contains(file.id) ? "Collapsed" : "Expanded")
+                        .help(file.path)
                         if !collapsed.contains(file.id) {
                             if file.lines.isEmpty {
                                 Label("No patch text is available for this file.", systemImage: "doc")
@@ -95,7 +144,7 @@ struct ReviewPane: View {
                             }
                             ForEach(file.lines) { row in
                                 if search.isEmpty || row.text.localizedStandardContains(search) {
-                                    sourceLine(row, gutters: file.gutters)
+                                    sourceLine(row, file: file)
                                 }
                             }
                         }
@@ -105,21 +154,34 @@ struct ReviewPane: View {
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: search) { collapsed.removeAll() }
             Divider()
-            HStack {
-                Text(line.map { "Diff line \($0 + 1)" } ?? "Select a line to comment")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
+            let actions = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            actions {
+                if let location {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(location.label).font(.caption.weight(.medium))
+                        Text(verbatim: location.path).font(.caption.monospaced())
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    Text("Select a line to comment").font(.caption).foregroundStyle(.secondary)
+                }
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Button("Review note", systemImage: "text.bubble") { noteOpen = true }
-                    .disabled(line == nil).buttonStyle(.bordered)
+                    .disabled(location == nil).buttonStyle(.bordered)
             }.padding([.horizontal, .bottom])
         }
     }
 
-    private func sourceLine(_ row: CodePatch.Line, gutters: CodePatch.Gutters) -> some View {
+    private func sourceLine(_ row: CodePatch.Line, file: CodePatch.File) -> some View {
+        let gutters = file.gutters
+        let selected = location?.id == row.id
         let index = row.id
         let content = snapshot.lines[index]
         return Button {
-            line = index
+            finding = false
+            location = ReviewLocation(file: file, row: row)
         } label: {
             HStack(alignment: .top, spacing: 6) {
                 if gutters != .new {
@@ -138,13 +200,18 @@ struct ReviewPane: View {
                     }
                 }
                 if notes[index]?.isEmpty == false { Image(systemName: "text.bubble") }
-                if line == index { Image(systemName: "checkmark") }
+                if selected { Image(systemName: "checkmark") }
             }
             .font(.system(.footnote, design: .monospaced))
             .padding(.horizontal).padding(.vertical, 7)
-            .background(line == index ? Color.accentColor.opacity(0.2) : tint(content))
+            .background(selected ? Color.accentColor.opacity(0.2) : tint(content))
             .contentShape(Rectangle())
-        }.accessibilityAddTraits(line == index ? .isSelected : []).buttonStyle(.plain)
+        }
+        .accessibilityLabel(Text(verbatim: "\(ReviewLocation(file: file, row: row).label), \(content)"))
+        .accessibilityValue(notes[index]?.isEmpty == false ? "Has a local note" : "")
+        .accessibilityHint("Selects this line for a local note.")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .buttonStyle(.plain)
     }
 
     private func tint(_ line: String) -> Color {
@@ -155,13 +222,15 @@ struct ReviewPane: View {
     }
 
     @ViewBuilder private var noteView: some View {
-        if let line {
+        if let location {
+            let line = location.id
             let revision = snapshot.review.revision
             let draft = notes[line, default: ""]
             let body = "\(snapshot.item.repository) · \(revision) · Diff line \(line + 1)\n\(draft)"
             NavigationStack {
                 Form {
-                    Section("Diff line \(line + 1)") {
+                    Section(location.label) {
+                        Text(verbatim: location.path).font(.callout.monospaced()).textSelection(.enabled)
                         Text(verbatim: snapshot.lines[line]).lineLimit(5).font(.system(.caption, design: .monospaced))
                     }
                     Section("Local note") {
@@ -178,7 +247,11 @@ struct ReviewPane: View {
                 }
                 .formStyle(.grouped)
                 .navigationTitle("Review note")
-                .toolbar { Button("Done") { noteOpen = false } }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { noteOpen = false }
+                    }
+                }
             }
             #if os(macOS)
                 .frame(width: 500, height: 400)
