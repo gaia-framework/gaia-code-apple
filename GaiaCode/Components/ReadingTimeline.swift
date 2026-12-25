@@ -13,7 +13,12 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
         ScrollViewReader { reader in
             GeometryReader { viewport in
                 ScrollView {
-                    content()
+                    if #available(macOS 15, *) {
+                        content()
+                    } else {
+                        // macOS 14 has a single anchor for both alignment and initial position.
+                        content().frame(minHeight: max(0, viewport.size.height - 1), alignment: .top)
+                    }
                     Color.clear.frame(height: 1)
                         .id(space)
                         .background {
@@ -25,7 +30,7 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                         }
                 }
                 .coordinateSpace(name: space)
-                .defaultScrollAnchor(.bottom)
+                .timelineAnchors()
                 .scrollDismissesKeyboard(.interactively)
                 .onPreferenceChange(TimelineEnd.self) { edge in
                     followsLatest = edge <= viewport.size.height + 32
@@ -46,6 +51,17 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private extension View {
+    // Open at the newest output, but don't push a short thread down to the composer.
+    @ViewBuilder func timelineAnchors() -> some View {
+        if #available(macOS 15, *) {
+            defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)
+        } else {
+            defaultScrollAnchor(.bottom)
         }
     }
 }

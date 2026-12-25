@@ -20,6 +20,43 @@ final class WorkbenchTests: XCTestCase {
         XCTAssertEqual(rows.last?.path, "file.swift")
     }
 
+    @MainActor
+    func testInspectorSelectionAndDiscussionAreScopedToSession() {
+        let browser = SessionBrowserViewModel()
+        browser.selected = "one"
+        let panes = browser.panes
+        panes.showInspector(canDiscuss: true)
+        XCTAssertEqual(panes.tab, .side)
+        XCTAssertTrue(panes.inspecting)
+        panes.discussion.draft = "Check the date change"
+        panes.select(.history)
+        XCTAssertTrue(panes.inspecting)
+        panes.select(.changes)
+        XCTAssertFalse(panes.inspecting)
+        browser.selected = "one"
+        XCTAssertEqual(browser.panes.discussion.draft, "Check the date change")
+        browser.selected = "two"
+        XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
+        XCTAssertEqual(browser.panes.tab, .changes)
+        browser.panes.showInspector(canDiscuss: false)
+        XCTAssertEqual(browser.panes.tab, .history)
+        browser.expire()
+        XCTAssertFalse(browser.panes.inspecting)
+    }
+
+    func testInspectorResizesWithinReadableColumnWidths() {
+        let compact = SessionColumns(width: 799, preferred: 455)
+        XCTAssertFalse(compact.fits)
+        XCTAssertEqual(compact.size(), 0)
+        let tablet = SessionColumns(width: 900, preferred: 0)
+        XCTAssertTrue(tablet.fits)
+        XCTAssertEqual(tablet.size(), 441)
+        XCTAssertEqual(tablet.size(offset: -500), 410)
+        XCTAssertEqual(tablet.size(offset: 500), 520)
+        let restored = SessionColumns(width: 900, preferred: 730)
+        XCTAssertEqual(restored.size(offset: -10), 510)
+    }
+
     func testSnapshotGuards() throws {
         XCTAssertEqual(try ReviewSnapshot(data: data).lines, ["+One", "+Two"])
         let oversized = Data(repeating: 0, count: ReviewSnapshot.sizeLimit + 1)

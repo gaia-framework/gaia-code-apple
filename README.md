@@ -141,8 +141,8 @@ Larger reviews include **Filter changed paths**, which searches the new
 and previous names of renamed files. Reviews with more than 30 files
 start folded. Use **Show more files** or filter to find a specific edit.
 
-Use the session menu to pin a task or move it to a Code project. **Changes**
-opens the branch diff. Select a comparison, then expand a file for original
+Use **+** beside **Projects** to create a Code project. Use the session menu
+to pin a task or move it into a project. **Changes** opens the branch diff. Select a comparison, then expand a file for original
 and current line numbers. Use the comment button on a current branch line
 to start a review note. **Unstaged** and **Staged** offer per-file actions
 when allowed. For a modified text file in a complete comparison, the paired
@@ -151,10 +151,17 @@ Review the path and range before confirming. If the index or comparison
 changed, refresh the session before selecting a range again. A commit
 approval still covers the complete reviewed diff, including unstaged changes.
 On Mac, use **Show more lines** to reveal the rest of a long hunk.
+
 Use **Activity** for previous turns or **Discuss** for a read-only question
-about the session. Press ⌘0 to expand the detail pane or show the sidebar.
-The sidebar menu contains **Refresh** and **Disconnect**. In a compact
-window, use the back button to return to the task list.
+about the session. When there’s room on Mac or iPad, choose **Show changes
+alongside** (⌥⌘I) to keep the diff open beside either view. Drag the divider
+handle to resize it, or double-click or double-tap the handle to reset its
+width. Press ⌘0 to hide or show the session sidebar.
+
+On iPhone and in narrower windows, switch between the tabs to read the diff
+and continue drafting your question. The draft stays with the selected
+session until you leave it. Use Back to return to the list. The sidebar
+menu contains **Refresh** and **Disconnect**.
 
 **Load older sessions** retrieves another page when available. Search covers
 loaded sessions only. On servers supporting archives, use the menu on an

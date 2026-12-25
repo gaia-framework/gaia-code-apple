@@ -6,29 +6,35 @@ struct SideDiscussion: View {
     let api: CodeSessionsClient
     let id: String
     @ObservedObject var model: SideDiscussionViewModel
-    @FocusState private var focused: Bool
+    let active: Bool
+    @FocusState.Binding var focused: Bool
+    let focusMode: Bool
+
+    private var dismissKeyboard: some View {
+        Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+    }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Label("Read-only discussion", systemImage: "text.bubble")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                if model.busy { ProgressView().controlSize(.small) }
-                #if os(iOS)
-                if focused {
-                    Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.bordered)
+        VStack(spacing: focusMode ? 4 : 12) {
+            if !focusMode {
+                HStack {
+                    Label("Read-only discussion", systemImage: "text.bubble")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    if model.busy { ProgressView().controlSize(.small) }
+                    #if os(iOS)
+                    if focused { dismissKeyboard }
+                    #endif
+                    Button("Refresh discussion", systemImage: "arrow.clockwise") {
+                        Task { await model.reload(api, id: id) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .help("Refresh discussion")
+                    .disabled(model.busy)
                 }
-                #endif
-                Button("Refresh discussion", systemImage: "arrow.clockwise") {
-                    Task { await model.reload(api, id: id) }
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
-                .help("Refresh discussion")
-                .disabled(model.busy)
             }
             if model.messages.isEmpty {
                 if model.busy {
@@ -55,9 +61,20 @@ struct SideDiscussion: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             HStack(alignment: .bottom, spacing: 8) {
+                if focusMode { dismissKeyboard }
                 TextField("Ask about these changes", text: $model.draft, axis: .vertical)
-                    .lineLimit(1...6)
+                    .lineLimit(1...(focusMode ? 2 : 6))
+                    #if os(iOS)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .frame(minHeight: 46)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = true }
+                    #else
                     .textFieldStyle(.roundedBorder)
+                    #endif
+                    .accessibilityIdentifier("session.question")
                     .focused($focused)
                     .disabled(model.sending)
                 Button("Ask", systemImage: "arrow.up") {
@@ -67,15 +84,20 @@ struct SideDiscussion: View {
                 .help("Ask about these changes")
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
+                #if os(iOS)
+                .buttonBorderShape(.circle)
+                #endif
                 .disabled(model.busy || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             #if os(iOS)
             .controlSize(.large)
             #endif
         }
-        .padding()
+        .padding(.horizontal)
+        .padding(.vertical, focusMode ? 6 : nil)
         .frame(maxWidth: 820)
-        .task { await model.reload(api, id: id) }
+        .onChange(of: active) { if !active { focused = false } }
+        .task(id: active) { if active { await model.reload(api, id: id) } }
     }
 }
 
@@ -84,17 +106,16 @@ struct DiscussionExchange: View {
     let answer: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             Text(verbatim: question)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel(Text("You: \(question)"))
-            Label("GAIA", systemImage: "sparkles")
-                .font(.subheadline.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
             CodeMessage(answer)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("GAIA")
         }
         .padding(.vertical, 6)
     }

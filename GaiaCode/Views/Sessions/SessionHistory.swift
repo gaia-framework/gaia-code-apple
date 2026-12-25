@@ -12,10 +12,17 @@ struct SessionHistory: View {
                 ForEach(turns.indices, id: \.self) { index in
                     let turn = turns[index]
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("Turn \(index + 1)", systemImage: "bubble.left.and.bubble.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 6) {
+                            Label("Turn \(index + 1)", systemImage: "bubble.left.and.bubble.right")
+                            if let model = turn.model, !model.isEmpty {
+                                Text("·").accessibilityHidden(true)
+                                Text(verbatim: model)
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
                         if let prompt = turn.prompt {
                             Text(verbatim: prompt)
                                 .padding(.horizontal, 14).padding(.vertical, 10)
@@ -24,10 +31,9 @@ struct SessionHistory: View {
                                 .accessibilityLabel(Text("You: \(prompt)"))
                         }
                         if let summary = turn.summary {
-                            Label(turn.model.map { "GAIA · \($0)" } ?? "GAIA", systemImage: "sparkles")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.secondary)
                             CodeMessage(summary)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityLabel("GAIA")
                         }
                         Divider()
                     }

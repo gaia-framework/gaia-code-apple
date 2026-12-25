@@ -5,9 +5,10 @@ import SwiftUI
 struct ConversationPreview: View {
     var body: some View {
         NavigationStack {
-            ReadingTimeline(revision: 18) {
+            let count = CommandLine.arguments.contains("--short-thread") ? 1 : 18
+            ReadingTimeline(revision: count) {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(1...18, id: \.self) { index in
+                    ForEach(1...count, id: \.self) { index in
                         DiscussionExchange(
                             question: "What changed in step \(index)?",
                             answer: """

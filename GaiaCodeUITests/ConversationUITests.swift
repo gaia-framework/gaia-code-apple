@@ -3,6 +3,24 @@ import XCTest
 
 @MainActor
 final class ConversationUITests: XCTestCase {
+    func testShortDiscussionStartsAtTopWithoutLatestButton() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-conversation", "--short-thread"]
+        app.launch()
+        let question = app.staticTexts["You: What changed in step 1?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 12))
+        // The scroll view extends under the translucent navigation bar.
+        let top = app.navigationBars.firstMatch.frame.maxY
+        XCTAssertTrue(question.isHittable)
+        XCTAssertGreaterThanOrEqual(question.frame.minY, top)
+        XCTAssertLessThan(question.frame.minY - top, 56)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Short discussion"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertFalse(app.buttons["Go to latest"].exists)
+    }
+
     func testLongHistoryReturnsToLatestWithoutLosingEarlierMessages() {
         continueAfterFailure = false
         let app = XCUIApplication()

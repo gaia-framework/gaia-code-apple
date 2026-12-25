@@ -2,12 +2,41 @@ import Foundation
 import GaiaSDK
 import Observation
 
+// Resizing an iPad can replace the navigation stack with a split view.
+// Keep the panes with the selection, outside either navigation hierarchy.
+@MainActor @Observable
+final class SessionPanes {
+    enum Pane { case changes, history, side }
+    var tab = Pane.changes
+    var inspecting = false
+    let discussion = SideDiscussionViewModel()
+
+    func showInspector(canDiscuss: Bool) {
+        if tab == .changes { tab = canDiscuss ? .side : .history }
+        inspecting = true
+    }
+
+    func select(_ pane: Pane) {
+        tab = pane
+        if pane == .changes { inspecting = false }
+    }
+}
+
 @MainActor @Observable
 final class SessionBrowserViewModel {
-    var catalog: CodeCapabilities?
+    var catalog: CodeCapabilities? {
+        didSet {
+            if oldValue?.sideChat == true && catalog?.sideChat != true { panes = SessionPanes() }
+        }
+    }
     var items: [CodeSession] = []
     var nextPage: String?
-    var selected: String?
+    var selected: String? {
+        didSet {
+            if selected != oldValue { panes = SessionPanes() }
+        }
+    }
+    private(set) var panes = SessionPanes()
     var creating = false
     var failed = false
     var renewalRequired = false

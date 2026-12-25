@@ -6,26 +6,43 @@ struct SessionDetail: View {
     let workspace: CodeWorkspaceClient
     let id: String
     let catalog: CodeCapabilities
+    let panes: SessionPanes
     @Binding var visibility: NavigationSplitViewVisibility
     @Binding var toolPresented: Bool
     let refreshID: UUID
     let refresh: () async -> Void
     let changed: (CodeSession) -> Void
     @State private var tool: Tool?
-    @State private var tab = Pane.changes
     @State private var session: CodeSession?
-    @StateObject private var discussion = SideDiscussionViewModel()
+    @State private var visitedDiscussion = false
+    @FocusState private var questionFocused: Bool
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var height
+    #endif
+
+    private var focusMode: Bool {
+        #if os(iOS)
+        height == .compact && questionFocused && panes.tab == .side
+        #else
+        false
+        #endif
+    }
+    @SceneStorage("session.inspectorWidth") private var preferredWidth = 0.0
+    @GestureState private var drag: CGFloat = 0
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private enum Pane { case changes, history, side }
+    private typealias Pane = SessionPanes.Pane
 
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Picker("Session pane", selection: $tab) {
-                    Label("Changes", systemImage: "doc.on.doc").tag(Pane.changes)
+    private func paneBar(canSplit: Bool, split: Bool) -> some View {
+        HStack(spacing: 10) {
+            if split && catalog.sideChat != true {
+                Label("Activity", systemImage: "clock").font(.headline).accessibilityAddTraits(.isHeader)
+            } else {
+                Picker("Session pane", selection: Binding(get: { panes.tab }, set: panes.select)) {
+                    if !split { Label("Changes", systemImage: "doc.on.doc").tag(Pane.changes) }
                     Label("Activity", systemImage: "clock").tag(Pane.history)
                     if catalog.sideChat == true {
                         Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
@@ -34,42 +51,132 @@ struct SessionDetail: View {
                 .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize || (width == .compact && typeSize >= .xxLarge)))
                 .labelsHidden()
                 .disabled(session == nil)
-                if width != .compact {
-                    Button(
-                        visibility == .detailOnly ? "Show sidebar" : "Expand pane",
-                        systemImage: visibility == .detailOnly
-                            ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
-                    ) {
-                        withAnimation(reduceMotion ? nil : .default) { visibility = visibility == .detailOnly ? .all : .detailOnly }
-                    }.labelStyle(.iconOnly)
-                    .keyboardShortcut("0")
-                    .help(visibility == .detailOnly ? "Show sidebar" : "Expand pane")
-                }
             }
-            .padding(.horizontal).padding(.vertical, 9)
-            #if os(macOS)
-                .frame(maxWidth: .infinity)
-            #endif
-            Divider()
-            ZStack {
-                CodeReviewView(
-                    api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID,
-                    sessionChanged: { item in
-                        session = item
-                        if let item { changed(item) }
+            if width != .compact {
+                Button(
+                    visibility == .detailOnly ? "Show sidebar" : "Hide sidebar", systemImage: "sidebar.left"
+                ) {
+                    withAnimation(reduceMotion ? nil : .default) { visibility = visibility == .detailOnly ? .all : .detailOnly }
+                }.labelStyle(.iconOnly)
+                .keyboardShortcut("0")
+                .help(visibility == .detailOnly ? "Show sidebar" : "Hide sidebar")
+            }
+            if canSplit && !split {
+                Button("Show changes alongside", systemImage: "sidebar.right") {
+                    panes.showInspector(canDiscuss: catalog.sideChat == true)
+                }
+                .labelStyle(.iconOnly)
+                .help("Show changes alongside")
+                .keyboardShortcut("i", modifiers: [.command, .option])
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    private var inspectorBar: some View {
+        HStack(spacing: 12) {
+            Label("Changes", systemImage: "doc.on.doc")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button("Expand changes", systemImage: "arrow.up.left.and.arrow.down.right") { panes.select(.changes) }
+                .labelStyle(.iconOnly).help("Expand changes")
+            Button("Close inspector", systemImage: "xmark") { panes.inspecting = false }
+                .labelStyle(.iconOnly).help("Close inspector")
+                .keyboardShortcut("i", modifiers: [.command, .option])
+        }
+        #if os(iOS)
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        #endif
+        .padding(.horizontal)
+    }
+
+    private func resizeHandle(_ layout: SessionColumns) -> some View {
+        let sign: CGFloat = direction == .rightToLeft ? 1 : -1
+        return HStack(spacing: 0) { Divider() }
+            .overlay {
+                Capsule().fill(.secondary).frame(width: 4, height: 32)
+                    .frame(width: 44, height: 72)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(coordinateSpace: .global)
+                        .updating($drag) { value, delta, _ in delta = sign * value.translation.width }
+                        .onEnded { preferredWidth = layout.size(offset: sign * $0.translation.width) })
+                    .onTapGesture(count: 2) { preferredWidth = 0 }
+                    .accessibilityElement()
+                    .accessibilityLabel("Changes width")
+                    .accessibilityValue("\(Int(layout.size(offset: drag))) points")
+                    .accessibilityAdjustableAction { adjustment in
+                        preferredWidth = layout.size(offset: adjustment == .increment ? 48 : -48)
                     }
-                )
-                .opacity(tab == .changes || session == nil ? 1 : 0)
-                .allowsHitTesting(tab == .changes || session == nil).accessibilityHidden(
-                    tab != .changes && session != nil)
-                if tab == .history, let session { SessionHistory(item: session) }
-                if tab == .side, catalog.sideChat == true, session != nil {
-                    SideDiscussion(api: workspace.sessions, id: id, model: discussion)
+                    .accessibilityAction(named: "Reset width") { preferredWidth = 0 }
+                    #if os(macOS)
+                    .help("Drag to resize, double-click to reset")
+                    #else
+                    .accessibilityHint("Swipe up or down to adjust the width")
+                    #endif
+            }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let layout = SessionColumns(width: proxy.size.width, preferred: preferredWidth)
+            let canSplit = layout.fits && width != .compact && typeSize < .xxLarge
+                && catalog.canReview && session != nil
+            let split = canSplit && panes.inspecting && panes.tab != .changes
+            let trailing = split ? layout.size(offset: drag) : 0
+            let showsReview = split || panes.tab == .changes || session == nil
+            let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
+            VStack(spacing: 0) {
+                if !focusMode {
+                    HStack(spacing: 0) {
+                        paneBar(canSplit: canSplit, split: split)
+                            #if os(iOS)
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
+                            #endif
+                            .frame(maxWidth: .infinity)
+                        if split {
+                            Divider()
+                            inspectorBar.frame(width: trailing)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 9)
+                    Divider()
+                }
+                // Retain one review, including its verification, diff scope and pending actions.
+                ZStack(alignment: .trailing) {
+                    ZStack {
+                        if panes.tab == .history, let session { SessionHistory(item: session) }
+                        if (visitedDiscussion || discussing), catalog.sideChat == true, session != nil {
+                            SideDiscussion(
+                                api: workspace.sessions, id: id, model: panes.discussion, active: discussing,
+                                focused: $questionFocused, focusMode: focusMode
+                            )
+                                .onAppear { visitedDiscussion = true }
+                                .paneVisible(discussing)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.trailing, trailing)
+                    CodeReviewView(
+                        api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID,
+                        isInspector: split,
+                        sessionChanged: { item in
+                            session = item
+                            if let item { changed(item) }
+                        }
+                    )
+                    .frame(width: split ? trailing : proxy.size.width)
+                    .paneVisible(showsReview)
+                    if split { resizeHandle(layout).padding(.trailing, trailing) }
                 }
             }
         }
         #if os(macOS)
             .background(Color(nsColor: .windowBackgroundColor))
+        #else
+            .toolbar(focusMode ? .hidden : .automatic, for: .navigationBar)
         #endif
         .toolbar {
             if let session, catalog.allowsEditing(session) {
@@ -101,9 +208,6 @@ struct SessionDetail: View {
                 }
             }
         }
-        .onChange(of: catalog.sideChat) {
-            if tab == .side && catalog.sideChat != true { tab = .changes }
-        }
         .onChange(of: tool?.id) { toolPresented = tool != nil }
         .workspacePresentation(
             item: $tool,
@@ -122,6 +226,21 @@ struct SessionDetail: View {
 }
 
 
+struct SessionColumns {
+    let width: CGFloat
+    let preferred: CGFloat
+
+    var fits: Bool { width >= 800 }
+
+    func size(offset: CGFloat = 0) -> CGFloat {
+        let baseline = preferred > 0 ? preferred : (width * 0.49).rounded()
+        guard fits else { return 0 }
+        let maximum = min(760, width - 380)
+        let start = max(410, min(maximum, baseline))
+        return min(maximum, max(410, start + offset))
+    }
+}
+
 private struct SessionPickerStyle: ViewModifier {
     let compact: Bool
 
@@ -131,6 +250,13 @@ private struct SessionPickerStyle: ViewModifier {
 }
 
 private extension View {
+    func paneVisible(_ visible: Bool) -> some View {
+        opacity(visible ? 1 : 0)
+            .disabled(!visible)
+            .allowsHitTesting(visible)
+            .accessibilityHidden(!visible)
+    }
+
     @ViewBuilder func workspacePresentation<Presented: View>(
         item: Binding<Tool?>, onDismiss: @escaping () -> Void,
         @ViewBuilder content: @escaping (Tool) -> Presented

@@ -90,7 +90,7 @@ struct SessionBrowser: View {
                 .padding(.vertical, 12)
             }
             #else
-            List { sidebarRows }
+            List { sidebarRows.listRowSeparator(.hidden) }
             #endif
         }
         .privacySensitive()
@@ -108,6 +108,9 @@ struct SessionBrowser: View {
                 }
                 .disabled(model.renewalRequired)
             }
+            #if os(macOS)
+            .menuIndicator(.hidden)
+            #endif
             .confirmationDialog(
                 "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
                 titleVisibility: .visible
@@ -115,38 +118,59 @@ struct SessionBrowser: View {
                 Button("Disconnect", role: .destructive) { Task { await disconnect() } }
             }
         }
+        #if os(macOS)
+        .toolbar {
+            if #available(macOS 26, *), visibility != .detailOnly {
+                ToolbarItem {
+                    Text("GAIA Code")
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        #endif
     }
 
     private var detail: some View {
         Group {
             if let selected = model.selected, let catalog = model.catalog {
                 SessionDetail(
-                    workspace: workspace, id: selected, catalog: catalog, visibility: $visibility,
+                    workspace: workspace, id: selected, catalog: catalog, panes: model.panes, visibility: $visibility,
                     toolPresented: $toolPresented, refreshID: model.refreshID, refresh: load
                 ) { version in
                     model.update(version)
                 }.id(selected).privacySensitive()
             } else {
-                if model.failed && model.catalog == nil && !model.renewalRequired {
-                    ContentUnavailableView {
-                        Label("Sessions unavailable", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text("Check your connection and try again.")
-                    } actions: {
-                        Button("Retry") { Task { await load() } }.buttonStyle(.bordered)
-                    }
-                } else if model.catalog == nil && !model.renewalRequired {
-                    ProgressView("Loading sessions…")
-                } else if model.renewalRequired {
-                    ContentUnavailableView(
-                        "Access expired", systemImage: "lock",
-                        description: Text("Pair again from the sidebar."))
-                } else {
-                    ContentUnavailableView(
-                        "Select a session", systemImage: "chevron.left.forwardslash.chevron.right",
-                        description: Text("Open a task to inspect changes and run checks."))
-                }
+                emptyDetail
+                    #if os(macOS)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+                    .navigationTitle("Sessions")
+                    #endif
             }
+        }
+    }
+
+    @ViewBuilder private var emptyDetail: some View {
+        if model.failed && model.catalog == nil && !model.renewalRequired {
+            ContentUnavailableView {
+                Label("Sessions unavailable", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Check your connection and try again.")
+            } actions: {
+                Button("Retry") { Task { await load() } }.buttonStyle(.bordered)
+            }
+        } else if model.catalog == nil && !model.renewalRequired {
+            ProgressView("Loading sessions…")
+        } else if model.renewalRequired {
+            ContentUnavailableView(
+                "Access expired", systemImage: "lock",
+                description: Text("Pair again from the sidebar."))
+        } else {
+            ContentUnavailableView(
+                "Select a session", systemImage: "chevron.left.forwardslash.chevron.right",
+                description: Text("Open a task to inspect changes and run checks."))
         }
     }
 
@@ -174,6 +198,11 @@ struct SessionBrowser: View {
                             .environment(\.colorScheme, styles.colorScheme)
                             .scrollContentBackground(.hidden)
                             .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+                            .overlay(alignment: .trailing) {
+                                HStack(spacing: 0) { Divider() }
+                                    .ignoresSafeArea()
+                                    .allowsHitTesting(false)
+                            }
                         #endif
                 } detail: {
                     if #available(iOS 26, macOS 26, *) {
@@ -183,6 +212,9 @@ struct SessionBrowser: View {
                     }
                 }
                 .navigationSplitViewStyle(.balanced)
+                #if os(macOS)
+                .toolbarBackground(.hidden, for: .windowToolbar)
+                #endif
             }
         }
         .disabled(signingOut)
