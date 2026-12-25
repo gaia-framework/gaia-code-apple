@@ -210,8 +210,11 @@ interactive access. Their availability depends on server capabilities.
 - In **Workspace tools → Merge file**, select a text file to compare with
   the configured source branch. Inspect the base, current file, incoming
   file and auto merge. Wide windows show a reference alongside the editor.
-  Choose a starting version, edit the resolution, remove conflict markers
-  and select **Review save**. Confirm **Save resolution** only after
+  Choose **Auto merge** and **Review conflict at line…** to compare a
+  block against its common base. **Keep current** or **Use incoming**
+  replaces only that block in the draft. Repeat for each conflict, or
+  edit the draft directly. Remove any remaining conflict markers and
+  select **Review save**. Confirm **Save resolution** only after
   reviewing the entire file. The server checks both the original file
   and the source tip. A save updates this task only. Rerun its checks.
   Merge edits stay in this window and are separate from protected file

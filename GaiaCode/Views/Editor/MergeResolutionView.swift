@@ -18,6 +18,7 @@ struct MergeResolutionView: View {
     @State private var unconfirmed = false
     @State private var inspect: Source?
     @State private var reference = Source.theirs
+    @State private var conflict: CodeMergeConflict?
 
     private enum Source: String, Identifiable, CaseIterable {
         case base = "Base"
@@ -76,6 +77,14 @@ struct MergeResolutionView: View {
                         : "Save unconfirmed. Copy any edits to keep, then close and check the file.",
                     systemImage: "exclamationmark.triangle"
                 ).font(.callout)
+            } else if original != nil, !busy, preview.conflicts > 0,
+                let next = CodeMergeConflict(in: resolution)
+            {
+                Button("Review conflict at line \(next.line)", systemImage: "arrow.triangle.merge") {
+                    conflict = next
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("merge.conflict")
             } else if original != nil && !canSave && !busy {
                 Text(
                     resolution.utf8.elementsEqual(preview.ours.utf8)
@@ -153,6 +162,14 @@ struct MergeResolutionView: View {
                 "Replace \(preview.path) in this task using source \(preview.mergeRevision.prefix(12))? Run checks again after saving."
             )
         }
+        .sheet(item: $conflict) { block in
+            ConflictComparison(block: block, disabled: busy || expired || unconfirmed) { side in
+                if let side, !busy, !expired, !unconfirmed, let result = block.resolving(side, in: resolution) {
+                    resolution = result
+                }
+                conflict = nil
+            }
+        }
         .sheet(item: $inspect) { source in
             VStack(alignment: .leading) {
                 HStack {
@@ -184,5 +201,72 @@ struct MergeResolutionView: View {
             try await save(resolution, UUID())
             close()
         } catch { unconfirmed = true }
+    }
+}
+
+/// Keep the choice next to the text it adds. A choice updates the draft, never the checkout.
+private struct ConflictComparison: View {
+    let block: CodeMergeConflict
+    let disabled: Bool
+    let select: (CodeMergeConflict.Side?) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    #if os(macOS)
+                        HStack {
+                            Text("Conflict at line \(block.line)").font(.headline)
+                            Spacer()
+                            Button("Cancel") { select(nil) }.keyboardShortcut(.cancelAction)
+                        }
+                    #endif
+                    Text("Choose the text to keep in this block. Review and save the file separately.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    version("Current", text: block.current, side: .current)
+                    version("Incoming", text: block.incoming, side: .incoming)
+                    DisclosureGroup("Common base") {
+                        snippet(block.base)
+                    }
+                }
+                .padding()
+            }
+            #if os(iOS)
+                .navigationTitle("Conflict at line \(block.line)")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { select(nil) }
+                    }
+                }
+            #endif
+        }
+        #if os(macOS)
+            .frame(minWidth: 480, idealWidth: 640, minHeight: 380, idealHeight: 540)
+        #endif
+    }
+
+    private func version(_ title: String, text: String, side: CodeMergeConflict.Side) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            snippet(text)
+            Button(side == .current ? "Keep current" : "Use incoming") { select(side) }
+                .buttonStyle(.bordered)
+                .disabled(disabled)
+        }
+    }
+
+    @ViewBuilder private func snippet(_ text: String) -> some View {
+        if text.isEmpty {
+            Text("Empty block · removes these lines").foregroundStyle(.secondary)
+        } else {
+            Text(verbatim: text)
+                .font(.body.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 }

@@ -34,6 +34,37 @@
         }
 
         @MainActor
+        func testConflictChoiceOnlyEditsDraftUntilConfirmed() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace"]
+            app.launch()
+            let choose = app.buttons["merge.choose"]
+            XCTAssertTrue(choose.waitForExistence(timeout: 15))
+            choose.tap()
+            app.buttons["Auto merge"].tap()
+            let compare = app.buttons["merge.conflict"]
+            XCTAssertTrue(compare.waitForExistence(timeout: 5))
+            compare.tap()
+            let incoming = app.buttons["Use incoming"]
+            XCTAssertTrue(incoming.waitForExistence(timeout: 5))
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Conflict choices"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            incoming.tap()
+            let editor = app.textViews["source.editor"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            XCTAssertEqual(editor.value as? String, "incoming\n")
+            let receipt = app.staticTexts["merge.receipt"]
+            XCTAssertFalse(receipt.exists)
+            app.buttons["merge.review"].tap()
+            app.buttons["Save resolution"].tap()
+            XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+            XCTAssertTrue(receipt.label.contains("incoming"))
+        }
+
+        @MainActor
         func testGuestShowsCommandAndInertBrowserEvidence() {
             checkWebPage(fits: false, expected: "Web page exceeds the test viewport by 29 px")
         }
