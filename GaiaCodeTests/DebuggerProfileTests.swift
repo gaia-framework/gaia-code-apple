@@ -5,6 +5,23 @@ import XCTest
 @testable import GaiaCode
 
 final class DebuggerProfileTests: XCTestCase {
+    func testReleaseLocalsHintTracksOnlyTheCurrentStop() throws {
+        func hint(runtime: String = "dotnet-release", state: String = "paused", locals: Bool = false) throws -> Bool {
+            let variables = locals ? #"[{"name":"n","value":"3"}]"# : "[]"
+            let json = """
+                {"path":"server/Server.csproj","runtime":"\(runtime)","state":"\(state)",
+                 "output":"Locals unavailable for this Release frame.","breakpoints":[],
+                 "frames":[{"name":"Data.Count","path":"lib/Data.cs","line":5}],"variables":\(variables)}
+                """
+            return try JSONDecoder().decode(CodeDebugger.self, from: Data(json.utf8)).showReleaseLocalsHint
+        }
+
+        XCTAssertTrue(try hint())
+        XCTAssertFalse(try hint(runtime: "dotnet"))
+        XCTAssertFalse(try hint(state: "running"))
+        XCTAssertFalse(try hint(locals: true))
+    }
+
     private func shell(paused: Bool) throws -> CodeShell {
         let debug = paused ? """
             ,"debug":{"path":"index.html","runtime":"browser","state":"paused","output":"",
@@ -18,6 +35,29 @@ final class DebuggerProfileTests: XCTestCase {
               "features":["conditional","browser"],"modes":["run"]}]\(debug)}
             """
         return try JSONDecoder().decode(CodeShell.self, from: Data(json.utf8))
+    }
+
+    @MainActor
+    func testEntryPickerFiltersUnsupportedAndPrivatePathsAndResetsOldLines() throws {
+        let lease = try shell(paused: false)
+        let adapter = try XCTUnwrap(lease.debugAdapters.first)
+        let paths = ["../skip.tsx", ".env/index.html", "web/index.html", "lib/app.tsx", "src/file.cs", ".git/config"]
+        XCTAssertEqual(
+            DebuggerFilePicker.compatible(paths, extensions: adapter.extensions),
+            ["web/index.html", "lib/app.tsx"])
+        XCTAssertEqual(
+            DebuggerFilePicker.compatible(paths, extensions: adapter.breakpointExtensions(entry: "web/index.html")),
+            ["lib/app.tsx"])
+        var draft = DebuggerDraft(
+            runtime: adapter.runtime, path: "index.html", breakpoints: "10", breakpointPath: "src/Counter.tsx")
+        draft.selectEntry("index.html", adapter: adapter)
+        XCTAssertEqual(draft.lines, [10])
+        draft.selectEntry("../skip.tsx", adapter: adapter)
+        XCTAssertEqual(draft.path, "index.html")
+        draft.selectEntry("web/index.html", adapter: adapter)
+        XCTAssertEqual(draft.path, "web/index.html")
+        XCTAssertEqual(draft.lines, [])
+        XCTAssertNil(draft.breakpointPath)
     }
 
     func testLaunchSettingsRevalidateAfterCatalogChange() throws {

@@ -81,6 +81,14 @@ routines skip inference. The resulting session opens for review without
 automatic commits or publication. Manage schedules in Assistant. Running
 a routine once leaves existing schedules unchanged.
 
+When available, choose **Routines → Run a workflow** to combine 2–8 approved
+routines. Add prerequisite routines first. Toggle additional **After** links
+to make a step wait for passing checks. Required links stay on. Verify the
+targets, models and instructions, then confirm **Start workflow**. Independent
+steps can run two at a time. A failure blocks dependent steps. Closing the
+sheet leaves work running. Reopen it to refresh, review individual tasks,
+or cancel pending steps. Active tasks continue when you cancel.
+
 If a routine lists **Required checks**, the latest run of that checks
 routine must pass before you can start. Use **Refresh checks** after
 running the prerequisite. You can still inspect earlier runs while waiting.
@@ -244,11 +252,21 @@ and extensions on this lease. The app installs no language tooling. The
 guest runs an isolated copy. A local snapshot grant does not allow commands
 on the originating computer.
 
+Choose **.NET · Debug** for stepping through source and inspecting locals.
+In **.NET · Release**, compiler optimizations can remove variables or
+combine lines. A breakpoint on such a line may never be reached. For a
+prebuilt DLL, include the matching portable PDB and runtime configuration
+in the snapshot.
+
 1. Select the adapter and choose **Program** or **Tests** when offered.
-   Enter the repository-relative entry path and optional line numbers.
+   Type the repository-relative path or choose **Browse entry files**.
+   The picker filters each page by the selected adapter’s extensions.
+   Search by folder or filename to narrow the list. Picking a new entry
+   clears the previous source and lines. Set any breakpoints afterward.
    For an HTML entry or a .NET project, set **Breakpoint source**
    to a repository-relative source file such as `src/App.tsx` or
-   `Program.cs`. Breakpoint lines apply to that file. At a stop, the
+   `Program.cs`, or use **Browse breakpoint sources**. Breakpoint lines
+   apply to that file. At a stop, the
    debugger shows the selected frame and keeps the entry file visible.
    Choose **Start debugger** and confirm. The last launch fields are
    stored in this device’s Keychain when the server provides an account
@@ -274,6 +292,14 @@ on the originating computer.
    depend on the selected adapter and host permissions.
 
 ## Linked tasks
+
+**Check a group of tasks** runs checks across 2–8 reviews on servers offering
+saved groups. Select tasks, then choose **Run selected checks**. A request
+receipt means the server accepted work. Choose **Refresh results** to see
+the actual outcomes. Use **Resume unchanged checks** after reconnecting.
+This reuses the original request IDs and skips reviews whose revision or
+version changed. **Forget group** clears the saved group without cancelling
+tasks or removing the independently saved two-task comparison.
 
 On servers with projects and review access, choose **Linked tasks** from
 the sidebar. Pick two distinct active tasks, optionally narrowing the
@@ -366,6 +392,45 @@ Keep the background and process termination tests separate. For a release, also
 exercise a disposable paired repository and verify the session, revision and
 single server write after returning to the editor.
 
+### Observing a detached editor on hardware
+
+If XCTest keeps the app running, use two development-only copies with
+distinct bundle identifiers. Give each a separate build directory. Install
+only the test builds on an unlocked device. Run these steps on the iPhone
+and the iPad separately.
+
+1. Build the editor copy with an isolated application identifier. For
+   the in-memory test, launch it with `--ui-test-editor`. For the live
+   test, pair it with a disposable workspace, open a text file and note
+   the task ID, version, review revision and current file content.
+   Keep credentials out of command-line arguments and logs.
+2. Launch the editor independently using `xcrun devicectl device process
+   launch --device "$DEVICE" "$EDITOR_ID"`, without a debugger or a
+   start-stopped flag. Record the PID. Build a separate UI test runner
+   from the second copy. In this companion runner, get the already running
+   app via `XCUIApplication(bundleIdentifier: editorID)`. Do not call
+   `launch()` on it.
+3. Type a unique change into `source.editor`. Wait for `editor.protected`
+   and retain the full edited string. Press Home once and let iOS decide
+   when to suspend the process. Record the state observed by the companion.
+
+   ```swift
+   XCUIDevice.shared.press(.home)
+   let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 90)
+   let terminated = app.state == .notRunning
+   app.activate()
+   try XCTSkipUnless(suspended && !terminated, "No confirmed suspension")
+   ```
+
+4. Confirm the same PID after activation. Check that the editor value
+   exactly matches the captured string, then tap `editor.save` once.
+   For a live checkout, refetch the same task and file. Verify the full
+   saved text, a version increase of one, a changed revision, and exactly
+   one file write request. A pause in a timer may corroborate suspension
+   but cannot establish it by itself.
+5. Remove both QA bundles and revoke the disposable pairing. Keep only
+   the redacted state transitions, timings and result counts in evidence.
+
 ## Distributing the Mac desktop build
 
 Use the Apple Developer Program team authorized for this product. The Account Holder
@@ -375,6 +440,13 @@ Release scheme for macOS with hardened runtime enabled, then export a Developer 
 signed GaiaCode.app using Xcode's direct distribution workflow. Check the bundle
 identifier in the packaging script before changing it in Xcode.
 
+For a direct Release build with xcodebuild, use `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO`
+and `OTHER_CODE_SIGN_FLAGS=--timestamp` with the Developer ID Application identity.
+Preserve the macOS entitlements file and enable hardened runtime. Set `GAIA_TEAM_ID`
+and run `bash scripts/package-macos.sh /path/GaiaCode.app --verify-only` to check the
+signature, sandbox, file and network permissions and reject debugging access before
+contacting the notary service. Keep development signing on debug builds.
+
 Store notarization credentials interactively with `xcrun notarytool store-credentials`.
 Set `GAIA_TEAM_ID`, `GAIA_INSTALLER_IDENTITY` (the complete Developer ID Installer
 name with team suffix) and `GAIA_NOTARY_PROFILE` (the Keychain profile name).
@@ -383,3 +455,20 @@ the release Mac. This submits the signed installer to Apple. Only an accepted,
 stapled package that passes Gatekeeper assessment is copied out. Test the exact
 package on a clean Mac before publishing. The Local Agent uses its own package.
 Development signing remains sufficient for local device tests.
+
+### Upgrade rehearsal
+
+On a Mac with Xcode and `GAIA_TEAM_ID` set, run as a regular user with two
+stapled packages from that team. Increase both the marketing version and build
+number for the second package.
+
+```sh
+bash scripts/test-macos-packages.sh /path/previous.pkg /path/candidate.pkg
+```
+
+This verifies the installer signatures, notarization tickets, bundle signatures
+and versions, then rehearses replacement, rollback and removal on a temporary
+APFS volume. It checks that unrelated data and a sibling app fixture survive.
+It leaves the host Applications folder and Installer receipts alone. For release
+qualification, repeat the lifecycle with macOS Installer on a clean guest and
+verify the installed receipts, versions and app launch.

@@ -12,13 +12,20 @@ struct LinkedTaskRequest: Sendable {
     let action: Action
     let requestID: UUID
     let savedCheck: CodeProjects.LinkedCheck?
+    let grouped: Bool
 
-    init?(_ session: CodeSession, catalog: CodeCapabilities, action: Action, savedCheck: CodeProjects.LinkedCheck? = nil) {
+    init?(
+        _ session: CodeSession, catalog: CodeCapabilities, action: Action,
+        savedCheck: CodeProjects.LinkedCheck? = nil, grouped: Bool = false
+    ) {
+        guard !grouped || savedCheck != nil else { return nil }
+        self.grouped = grouped
         guard Self.ready(session, catalog), let target = session.targetId, !target.isEmpty else { return nil }
         self.session = session
         self.savedCheck = savedCheck
         if let savedCheck {
-            guard case .checks = action, catalog.linkedChecks == true, savedCheck.matches(session),
+            guard case .checks = action, (grouped ? catalog.checkBatches : catalog.linkedChecks) == true,
+                  savedCheck.matches(session),
                   let id = UUID(uuidString: savedCheck.requestId) else { return nil }
             requestID = id
         } else {

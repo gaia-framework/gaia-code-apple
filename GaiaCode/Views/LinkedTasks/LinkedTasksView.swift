@@ -21,7 +21,9 @@ struct LinkedTasksView: View {
             GeometryReader { area in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Choose two tasks to compare checks or prepare a handoff. Each runs independently.")
+                        Text(model.group.available
+                            ? "Run checks across a group, or compare two tasks and prepare a handoff."
+                            : "Choose two tasks to compare checks or prepare a handoff. Each runs independently.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                         if model.failed {
@@ -34,6 +36,12 @@ struct LinkedTasksView: View {
                             }
                             if model.saved.count == 2 { recovery }
                             filters
+                            if model.group.available {
+                                LinkedCheckGroup(model: model) { row in
+                                    open(row)
+                                    dismiss()
+                                }
+                            }
                             let horizontal = area.size.width >= 700 && !typeSize.isAccessibilitySize
                             let layout =
                                 horizontal

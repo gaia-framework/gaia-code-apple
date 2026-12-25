@@ -11,9 +11,9 @@ private enum Fixture {
         """.utf8))
     }
 
-    static func catalog(local: Bool = false, linked: Bool = false) throws -> CodeCapabilities {
+    static func catalog(local: Bool = false, linked: Bool = false, groups: Bool = false) throws -> CodeCapabilities {
         try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
-        {"enabled":true,"version":1,"canCreate":true,"canReview":true,"projects":true,"linkedChecks":\(linked),"worktreeStatus":true,
+        {"enabled":true,"version":1,"canCreate":true,"canReview":true,"projects":true,"checkBatches":\(groups),"linkedChecks":\(linked),"worktreeStatus":true,
          "models":["first","second"],"turnModels":true,"actions":["rerun"],
          "targets":[{"id":"alpha","name":"App","branch":"main","host":"QA","local":\(local)}]}
         """.utf8))
@@ -21,6 +21,7 @@ private enum Fixture {
 }
 
 private actor LinkedPeer: LinkedTaskClient {
+    func capabilities() async throws -> CodeCapabilities { try Fixture.catalog(linked: true) }
     enum Outcome { case loss, stale, denied, mismatched, unreadable, changed, success, advanced, revised, saveLost, saveStale, replaced }
     var mode: Outcome
     private(set) var requests: [LinkedTaskRequest] = []
@@ -252,5 +253,115 @@ final class LinkedTasksTests: XCTestCase {
             XCTAssertNil(LinkedTaskRequest(row, catalog: catalog, action: .handoff(prompt: prompt, model: "first")))
         }
         XCTAssertNil(LinkedTaskRequest(row, catalog: catalog, action: .handoff(prompt: "hi", model: "not-granted")))
+    }
+}
+
+private actor GroupPeer: LinkedTaskClient {
+    enum Mode { case success, lost, stale, denied, replaced, revoked }
+    private var mode: Mode = .success
+    private var version = 0
+    private var group: [CodeProjects.CheckReview] = []
+    private(set) var requests: [LinkedTaskRequest] = []
+
+    func set(_ value: Mode) { mode = value }
+    func capabilities() throws -> CodeCapabilities { try Fixture.catalog(groups: mode != .revoked) }
+    func detail(id: String) throws -> CodeSession {
+        try Fixture.task(id, revision: mode == .stale && id == "b" ? "edited" : "abc")
+    }
+    func freshness(of session: CodeSession) -> CodeSessionsClient.Freshness { .current }
+
+    func projects() throws -> CodeProjects {
+        let records = group.enumerated().map { index, review in
+            let key = mode == .replaced ? "c" : "b"
+            return """
+            {"sessionId":"\(review.sessionId)","version":\(review.version),"revision":"\(review.revision)",
+             "requestId":"11111111-1111-4111-8111-aaaaaaaaaa\(key)\(index)"}
+            """
+        }
+        let entries = records.isEmpty ? "" : ",\"checkBatch\":[\(records.joined(separator: ","))]"
+        return try JSONDecoder().decode(CodeProjects.self, from: Data("""
+        {"projects":[],"items":[],"version":\(version)\(entries)}
+        """.utf8))
+    }
+
+    func updateProjects(_ change: CodeProjects.Change, version: Int) throws -> CodeProjects {
+        guard self.version == version else { throw NetworkError.invalidResponse }
+        switch change {
+        case .saveCheckBatch(let entries): group = entries
+        case .forgetCheckBatch: group = []
+        default: throw NetworkError.invalidResponse
+        }
+        self.version += 1
+        return try projects()
+    }
+
+    func submit(_ request: LinkedTaskRequest, catalog: CodeCapabilities) throws -> CodeSession {
+        requests.append(request)
+        if request.session.id == "b" {
+            if mode == .denied { throw NetworkError.httpError(statusCode: 403, message: nil) }
+            if mode == .lost { throw URLError(.timedOut) }
+        }
+        return try Fixture.task(request.session.id, version: 3)
+    }
+}
+
+@MainActor
+final class CheckGroupTests: XCTestCase {
+    private func selected(_ peer: GroupPeer) async throws -> (CheckGroupModel, [CodeSession]) {
+        let rows = try ["a", "b", "c", "d"].map { try Fixture.task($0) }
+        let model = try CheckGroupModel(api: peer, catalog: Fixture.catalog(groups: true))
+        try await model.load(peer.projects())
+        for row in rows { model.toggle(row.id) }
+        return (model, rows)
+    }
+
+    func testGroupPreflightsEveryReviewAndStopsAfterDenial() async throws {
+        for mode in [GroupPeer.Mode.stale, .revoked, .denied] {
+            let peer = GroupPeer()
+            let (model, rows) = try await selected(peer)
+            await peer.set(mode)
+            await model.run(in: rows)
+            let requests = await peer.requests
+            XCTAssertEqual(requests.count, mode == .denied ? 2 : 0)
+            XCTAssertEqual(model.saved.isEmpty, mode != .denied)
+            XCTAssertEqual(model.needsRefresh, mode != .stale)
+        }
+    }
+
+    func testGroupResumesOnlyMatchingReceiptsAndForgetsWithoutDispatch() async throws {
+        let peer = GroupPeer()
+        let (model, rows) = try await selected(peer)
+        await peer.set(.lost)
+        await model.run(in: rows)
+        let original = model.saved
+        XCTAssertEqual(original.map(\.sessionId), rows.map(\.id))
+        await peer.set(.stale)
+        let reopened = try CheckGroupModel(api: peer, catalog: Fixture.catalog(groups: true))
+        try await reopened.load(peer.projects())
+        await reopened.run(in: rows)
+        let sent = await peer.requests
+        XCTAssertEqual(sent.count, 7)
+        for request in sent {
+            XCTAssertTrue(request.grouped)
+            XCTAssertEqual(request.savedCheck, original.first { $0.sessionId == request.session.id })
+        }
+        XCTAssertEqual(sent.filter { $0.session.id == "b" }.count, 1)
+        await reopened.refreshResults(in: rows)
+        XCTAssertEqual(reopened.status["b"], "Revision changed · open task")
+        await reopened.forget()
+        XCTAssertTrue(reopened.saved.isEmpty)
+        let total = await peer.requests.count
+        XCTAssertEqual(total, sent.count)
+    }
+
+    func testGroupRejectsReplacementBeforeResume() async throws {
+        let peer = GroupPeer()
+        let (model, rows) = try await selected(peer)
+        await model.run(in: rows)
+        await peer.set(.replaced)
+        await model.run(in: rows)
+        XCTAssertTrue(model.needsRefresh)
+        let total = await peer.requests.count
+        XCTAssertEqual(total, 4)
     }
 }

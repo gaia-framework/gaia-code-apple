@@ -48,6 +48,9 @@ struct TerminalSheet: View {
                         scope: DebuggerPreferences.Scope(
                             server: workspace.apiRoot, authority: catalog.draftScope, session: id),
                         read: { path in try await source(path, in: lease) },
+                        files: { query, direction, page in
+                            try await files(query, moving: direction, from: page, in: lease)
+                        },
                         send: { action in Task { await debug(action) } }
                     )
                     .id(lease.id)
@@ -207,6 +210,23 @@ struct TerminalSheet: View {
 
     private func supportsDebugging(_ lease: CodeShell) -> Bool {
         !lease.debugAdapters.isEmpty || (lease.dap == true && lease.debug?.state.active == true)
+    }
+
+    private func files(
+        _ query: String, moving direction: CodeFilePage.Direction, from page: CodeFilePage?, in shell: CodeShell
+    ) async throws -> CodeFilePage {
+        guard phase == .active, lease?.id == shell.id else { throw NetworkError.invalidResponse }
+        let before = try await workspace.sessions.detail(id: id)
+        guard before.review?.revision == shell.revision, catalog.allowsShell(before) else {
+            throw NetworkError.invalidResponse
+        }
+        let files = try await workspace.filesPage(id: id, query: query, moving: direction, from: page)
+        try Task.checkCancellation()
+        let after = try await workspace.sessions.detail(id: id)
+        guard after.review?.revision == shell.revision, before.version == after.version,
+            catalog.allowsShell(after), phase == .active, lease?.id == shell.id
+        else { throw NetworkError.invalidResponse }
+        return files
     }
 
     /// Never present a newer checkout file as the source for an older paused frame.

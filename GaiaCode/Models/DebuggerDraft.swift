@@ -31,6 +31,13 @@ struct DebuggerDraft: Codable, Equatable, Sendable {
         return action.allowed(in: lease) ? action : nil
     }
 
+    mutating func selectEntry(_ entry: String, adapter: CodeDebugger.Adapter) {
+        guard entry != path, adapter.runtime == runtime, adapter.supports(entry) else { return }
+        path = entry
+        breakpointPath = nil
+        breakpoints = ""
+    }
+
     mutating func reconcile(with adapters: [CodeDebugger.Adapter]) {
         guard let adapter = adapters.first(where: { $0.runtime == runtime }) ?? adapters.first else { return }
         runtime = adapter.runtime

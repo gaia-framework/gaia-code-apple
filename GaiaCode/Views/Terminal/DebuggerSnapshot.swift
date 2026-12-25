@@ -1,6 +1,13 @@
 import GaiaSDK
 import SwiftUI
 
+extension CodeDebugger {
+    /// Program output can include messages from earlier stops. Use only the current frame.
+    var showReleaseLocalsHint: Bool {
+        state == .paused && runtime.rawValue == "dotnet-release" && variables.isEmpty && !frames.isEmpty
+    }
+}
+
 struct DebuggerHeading: View {
     let lease: CodeShell
     let snapshot: CodeDebugger
@@ -137,9 +144,24 @@ struct DebuggerSnapshot: View {
         }
     }
 
+    @ViewBuilder
     private var variables: some View {
-        DisclosureGroup("Variables (\(snapshot.variables.count))") {
-            variableRows(snapshot.variables)
+        if snapshot.showReleaseLocalsHint {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Variables").font(.subheadline.weight(.medium))
+                Label(
+                    "Release builds can optimize away local variables. Try .NET · Debug to inspect them.",
+                    systemImage: "info.circle"
+                )
+                .foregroundStyle(.secondary)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("debug.locals.releaseHint")
+            }
+        } else {
+            DisclosureGroup("Variables (\(snapshot.variables.count))") {
+                variableRows(snapshot.variables)
+            }
         }
     }
 

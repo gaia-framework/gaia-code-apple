@@ -5,12 +5,14 @@ struct DebuggerBreakpoints: View {
     let lease: CodeShell
     let snapshot: CodeDebugger
     let read: ((String) async throws -> String)?
+    var files: DebuggerFilePicker.LoadPage?
     let send: (CodeDebugger.Action) -> Void
 
     @State private var draft = BreakpointDraft()
     @State private var path = ""
     @State private var sourceVisible = false
     @State private var editorVisible = false
+    @State private var picking = false
 
     private var paths: [String] {
         let all = [snapshot.path] + (snapshot.points ?? []).map(\.path) + snapshot.frames.map(\.path)
@@ -64,8 +66,19 @@ struct DebuggerBreakpoints: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Menu("File", systemImage: "doc") {
+                    if files != nil {
+                        Button("Browse source files", systemImage: "folder") { picking = true }
+                        Divider()
+                    }
                     ForEach(paths, id: \.self) { name in
                         Button(name) { select(name) }
+                    }
+                }
+                .sheet(isPresented: $picking) {
+                    if let files {
+                        DebuggerFilePicker(
+                            title: "Source file", extensions: [], selected: draft.path,
+                            load: files, choose: select)
                     }
                 }
                 TextField("Relative file path", text: $path).font(.callout.monospaced())

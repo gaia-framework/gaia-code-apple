@@ -6,6 +6,7 @@ struct DebuggerControls: View {
     let ready: Bool
     var scope: DebuggerPreferences.Scope?
     var read: ((String) async throws -> String)?
+    var files: DebuggerFilePicker.LoadPage?
     let send: (CodeDebugger.Action) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -16,6 +17,8 @@ struct DebuggerControls: View {
     @State private var preferenceError = false
     @State private var confirm = false
     @State private var restarting = false
+    @State private var pickingEntry = false
+    @State private var pickingSource = false
 
     private var active: Bool { lease.debug?.state.active == true }
 
@@ -30,7 +33,7 @@ struct DebuggerControls: View {
                     if active {
                         controls(snapshot.state)
                         Divider()
-                        DebuggerBreakpoints(lease: lease, snapshot: snapshot, read: read, send: send)
+                        DebuggerBreakpoints(lease: lease, snapshot: snapshot, read: read, files: files, send: send)
                             .id(snapshot.path)
                     }
                     DebuggerSnapshot(lease: lease, snapshot: snapshot, send: send)
@@ -76,7 +79,22 @@ struct DebuggerControls: View {
                     }.pickerStyle(.segmented)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Entry file").font(.subheadline.weight(.medium))
+                    HStack {
+                        Text("Entry file").font(.subheadline.weight(.medium))
+                        Spacer()
+                        if let files {
+                            Button("Browse entry files", systemImage: "folder") { pickingEntry = true }
+                                .labelStyle(.iconOnly)
+                                .help("Browse entry files")
+                                .accessibilityIdentifier("debug.browse.entry")
+                                .sheet(isPresented: $pickingEntry) {
+                                    DebuggerFilePicker(
+                                        title: "Entry file", extensions: adapter.extensions,
+                                        selected: draft.path, load: files
+                                    ) { draft.selectEntry($0, adapter: adapter) }
+                                }
+                        }
+                    }
                     TextField("Repository-relative path", text: $draft.path)
                         .font(.body.monospaced())
                         .accessibilityLabel("Entry file").accessibilityIdentifier("debug.path")
@@ -139,7 +157,22 @@ struct DebuggerControls: View {
         let source = draft.breakpointPath ?? ""
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 6) {
-            Text("Breakpoint source").font(.subheadline.weight(.medium))
+            HStack {
+                Text("Breakpoint source").font(.subheadline.weight(.medium))
+                Spacer()
+                if let files {
+                    Button("Browse breakpoint sources", systemImage: "folder") { pickingSource = true }
+                        .labelStyle(.iconOnly)
+                        .help("Browse breakpoint sources")
+                        .accessibilityIdentifier("debug.browse.source")
+                        .sheet(isPresented: $pickingSource) {
+                            DebuggerFilePicker(
+                                title: "Breakpoint source", extensions: adapter.breakpointExtensions(entry: draft.path),
+                                selected: trimmed, load: files
+                            ) { draft.breakpointPath = $0 }
+                        }
+                }
+            }
             TextField(
                 browser ? "src/App.tsx" : "Program.cs",
                 text: Binding(

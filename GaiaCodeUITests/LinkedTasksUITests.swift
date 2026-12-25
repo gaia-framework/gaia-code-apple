@@ -21,6 +21,39 @@ final class LinkedTasksUITests: XCTestCase {
     }
 
     @MainActor
+    func testCheckGroupRequiresSelectionAndReportsResults() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-linked", "--check-group"]
+        app.launch()
+        let title = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Check a group'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 15))
+        title.tap()
+        app.buttons["batch.task.one"].tap()
+        let run = app.buttons["batch.run"]
+        XCTAssertFalse(run.isEnabled)
+        app.buttons["batch.task.two"].tap()
+        XCTAssertTrue(run.isEnabled)
+        run.tap()
+        let refresh = app.buttons["batch.results"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 8))
+        if !refresh.isHittable { app.swipeUp() }
+        refresh.tap()
+        let passed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Checks passed'"))
+        XCTAssertTrue(passed.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(passed.count, 2)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Saved group"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let forget = app.buttons["batch.forget"]
+        if !forget.isHittable { app.swipeUp() }
+        forget.tap()
+        app.buttons.matching(NSPredicate(format: "label == 'Forget group' AND identifier != 'batch.forget'")).firstMatch.tap()
+        XCTAssertTrue(forget.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testCompareAndPrepareExplicitHandoff() {
         continueAfterFailure = false
         let app = XCUIApplication()

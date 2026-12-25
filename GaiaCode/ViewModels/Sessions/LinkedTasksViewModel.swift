@@ -14,15 +14,20 @@ final class LinkedTasksViewModel {
     private(set) var details: [String: CodeSession] = [:]
     private(set) var results: [String: LinkedTaskResult] = [:]
     private(set) var loading = false
-    private(set) var busy = false
+    let group: CheckGroupModel
+    private var pairBusy = false
+    private(set) var busy: Bool {
+        get { pairBusy || group.busy }
+        set { pairBusy = newValue }
+    }
     private(set) var failed = false
     private var generation = UUID()
     private var organizationVersion: Int?
     private(set) var saved: [CodeProjects.LinkedCheck] = []
     private(set) var warning: String?
 
-
     init(api: any LinkedTaskClient, catalog: CodeCapabilities, rows: [CodeSession], current: String?) {
+        group = CheckGroupModel(api: api, catalog: catalog)
         self.api = api
         self.catalog = catalog
         self.rows = rows
@@ -44,6 +49,7 @@ final class LinkedTasksViewModel {
     func filter(_ id: String) {
         guard !busy, project != id else { return }
         project = id
+        group.resetSelection()
         selection = ["", ""]
         clear()
     }
@@ -63,6 +69,7 @@ final class LinkedTasksViewModel {
     }
 
     private func apply(_ organization: CodeProjects) {
+        group.load(organization)
         organizationVersion = organization.version
         projects = organization.projects
         membership = Dictionary(uniqueKeysWithValues: organization.items.map { ($0.sessionId, $0) })
