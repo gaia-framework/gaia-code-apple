@@ -454,6 +454,11 @@ Run `bash scripts/package-macos.sh /path/GaiaCode.app /path/GaiaCode.pkg` on
 the release Mac. This submits the signed installer to Apple. Only an accepted,
 stapled package that passes Gatekeeper assessment is copied out. Test the exact
 package on a clean Mac before publishing. The Local Agent uses its own package.
+The packager stages a private copy with mode `0755` for directories and executables
+and `0644` for ordinary files. It expands the signed installer and checks those
+permissions and the app signature before notarization. A valid signature alone
+does not ensure that a regular user can launch a root-owned app. Use
+`--verify-payload` on an expanded GaiaCode.app to repeat the check.
 Development signing remains sufficient for local device tests.
 
 ### Upgrade rehearsal

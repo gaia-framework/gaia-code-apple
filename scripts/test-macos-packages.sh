@@ -37,9 +37,10 @@ for i in 1 2; do
     xcrun stapler validate "$package"
     spctl --assess --type install -v "$package"
     pkgutil --check-signature "$package" | grep -F "Developer ID Installer: " | grep -F "($GAIA_TEAM_ID)"
-    pkgutil --expand-full "$package" "$work/$i"
+    (umask 022 && pkgutil --expand-full "$package" "$work/$i")
     component="$work/$i/org.gaiaframework.CodePilot.pkg"
     payload="$component/Payload/GaiaCode.app"
+    bash "$root/package-macos.sh" "$payload" --verify-payload
     info="$payload/Contents/Info.plist"
     build=$(plutil -extract CFBundleVersion raw "$info")
     version=$(plutil -extract CFBundleShortVersionString raw "$info")

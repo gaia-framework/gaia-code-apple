@@ -2,8 +2,8 @@
 # Package an exported, signed macOS app. Never import, export or print private keys.
 set -euo pipefail
 umask 077
-if [[ $# != 2 || ${1##*/} != GaiaCode.app || ( $2 != --verify-only && ( $2 != *.pkg || -e $2 || -L $2 ) ) ]]; then
-    echo 'Usage: package-macos.sh /path/to/GaiaCode.app {/new/installer.pkg|--verify-only}' >&2
+if [[ $# != 2 || ${1##*/} != GaiaCode.app || ( $2 != --verify-only && $2 != --verify-payload && ( $2 != *.pkg || -e $2 || -L $2 ) ) ]]; then
+    echo 'Usage: package-macos.sh /path/to/GaiaCode.app {/new/installer.pkg|--verify-only|--verify-payload}' >&2
     exit 2
 fi
 : "${GAIA_TEAM_ID:?Expected Apple Developer team ID}"
@@ -34,7 +34,15 @@ if [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.get-task-allow' "$
     echo 'Refusing a development build with debugging enabled.' >&2
     exit 1
 fi
-if [[ "$dest" == --verify-only ]]; then
+if [[ "$dest" == --verify-payload ]]; then
+    # Installer writes root-owned files. The build user can read even a broken payload.
+    invalid=$(find "$app" \( -type d ! -perm 0755 -o -type f ! -perm 0644 ! -perm 0755 \) -print)
+    if [[ -n "$invalid" || ! -x "$app/Contents/MacOS/GaiaCode" ]]; then
+        echo 'Invalid application permissions for a system-wide install.' >&2
+        exit 1
+    fi
+fi
+if [[ "$dest" == --verify-only || "$dest" == --verify-payload ]]; then
     echo 'Verified Developer ID application. No submission made.'
     exit 0
 fi
@@ -42,7 +50,19 @@ fi
 : "${GAIA_INSTALLER_IDENTITY:?Developer ID Installer identity required}"
 : "${GAIA_NOTARY_PROFILE:?Keychain profile required}"
 [[ "$GAIA_INSTALLER_IDENTITY" == "Developer ID Installer: "*" ($GAIA_TEAM_ID)" ]]
-productbuild --component "$app" /Applications --sign "$GAIA_INSTALLER_IDENTITY" --timestamp "$pkg"
+# Normalize a private copy only. Keep the enclosing directory and signing output private.
+staged="$work/GaiaCode.app"
+ditto --noacl "$app" "$staged"
+find "$staged" -type d -exec chmod 0755 {} +
+find "$staged" -type f -perm -0100 -exec chmod 0755 {} +
+find "$staged" -type f ! -perm -0100 -exec chmod 0644 {} +
+codesign --verify --deep --strict "$staged"
+(
+    umask 022
+    productbuild --component "$staged" /Applications --sign "$GAIA_INSTALLER_IDENTITY" --timestamp "$pkg"
+    pkgutil --expand-full "$pkg" "$work/expanded"
+)
+bash "$0" "$work/expanded/org.gaiaframework.CodePilot.pkg/Payload/GaiaCode.app" --verify-payload
 pkgutil --check-signature "$pkg"
 xcrun notarytool submit "$pkg" --keychain-profile "$GAIA_NOTARY_PROFILE" --wait --output-format plist > "$work/result.plist"
 [[ $(plutil -extract status raw -o - "$work/result.plist") == Accepted ]]
