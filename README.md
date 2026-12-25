@@ -365,3 +365,21 @@ The test uses a local editor fixture and verifies the draft and save receipt.
 Keep the background and process termination tests separate. For a release, also
 exercise a disposable paired repository and verify the session, revision and
 single server write after returning to the editor.
+
+## Distributing the Mac desktop build
+
+Use the Apple Developer Program team authorized for this product. The Account Holder
+creates Developer ID Application and Developer ID Installer certificates using CSRs
+from the signing Mac. Keep the matching private keys on that Mac. Archive the
+Release scheme for macOS with hardened runtime enabled, then export a Developer ID
+signed GaiaCode.app using Xcode's direct distribution workflow. Check the bundle
+identifier in the packaging script before changing it in Xcode.
+
+Store notarization credentials interactively with `xcrun notarytool store-credentials`.
+Set `GAIA_TEAM_ID`, `GAIA_INSTALLER_IDENTITY` (the complete Developer ID Installer
+name with team suffix) and `GAIA_NOTARY_PROFILE` (the Keychain profile name).
+Run `bash scripts/package-macos.sh /path/GaiaCode.app /path/GaiaCode.pkg` on
+the release Mac. This submits the signed installer to Apple. Only an accepted,
+stapled package that passes Gatekeeper assessment is copied out. Test the exact
+package on a clean Mac before publishing. The Local Agent uses its own package.
+Development signing remains sufficient for local device tests.
