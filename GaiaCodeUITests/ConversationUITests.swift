@@ -606,6 +606,13 @@ final class ConversationUITests: XCTestCase {
         let ending = "Please also cover daylight saving changes."
         XCTAssertTrue(question.label.hasSuffix(ending))
         capture(app, largeText ? "LargePending" : "LongPending")
+        if largeText {
+            // Start in the text so an iPad dock gesture cannot replace the app.
+            let from = question.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
+            capture(app, "PendingEnd")
+        }
+        XCTAssertTrue(question.isHittable)
         question.tap()
         let prompt = app.staticTexts["code.question.prompt"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 6))
@@ -615,7 +622,9 @@ final class ConversationUITests: XCTestCase {
 
         let field = app.descendants(matching: .any).matching(identifier: "code.question.answer").firstMatch
         let scroll = app.scrollViews.containing(.staticText, identifier: "code.question.prompt").firstMatch
-        for _ in 0..<10 where !field.isHittable { scroll.swipeUp(velocity: .slow) }
+        let skip = app.buttons["code.question.skip"]
+        for _ in 0..<10 where !skip.isHittable { scroll.swipeUp(velocity: .slow) }
+        XCTAssertTrue(skip.isHittable)
         XCTAssertTrue(field.isHittable)
         capture(app, largeText ? "LargeChoices" : "LongChoices")
         let send = app.buttons["code.question.send"]
@@ -626,6 +635,12 @@ final class ConversationUITests: XCTestCase {
         } else {
             XCUIDevice.shared.orientation = .landscapeLeft
             XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            // Rotation should retain the reader’s position, while the start
+            // of the prompt remains reachable above the choices.
+            for _ in 0..<6 where prompt.frame.minY < send.frame.midY {
+                scroll.swipeDown(velocity: .slow)
+            }
+            XCTAssertGreaterThanOrEqual(prompt.frame.minY, send.frame.midY)
             capture(app, "LongLandscape")
             for _ in 0..<6 where !field.isHittable { scroll.swipeUp(velocity: .slow) }
             XCTAssertTrue(field.isHittable)
@@ -633,10 +648,14 @@ final class ConversationUITests: XCTestCase {
             field.typeText("Local time")
             XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 4))
             XCTAssertEqual(field.value as? String, "Local time")
+            XCTAssertTrue(prompt.label.hasSuffix(ending))
             capture(app, "LongReply")
+            if app.buttons["code.question.hideKeyboard"].exists {
+                app.buttons["code.question.hideKeyboard"].tap()
+                XCTAssertEqual(field.value as? String, "Local time")
+            }
         }
         XCTAssertTrue(send.isHittable)
-        XCTAssertTrue(app.buttons["code.question.skip"].isHittable)
         send.tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 8))
         XCTAssertTrue(approval.wait(for: \.isHittable, toEqual: true, timeout: 5))

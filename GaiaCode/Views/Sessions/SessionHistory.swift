@@ -5,13 +5,12 @@ import SwiftUI
 struct SessionHistory: View {
     let item: CodeSession
     let api: CodeSessionsClient
+    let window: ConversationWindow
     let openFile: ((String) -> Void)?
 
     var showsControls = false
     var insert: ((String) -> Void)?
     @Environment(\.codeSpeech) private var speech
-
-    @State private var window = ConversationWindow()
 
     private var call: VoiceCallModel? {
         guard let call = speech?.call, call.sessionID == item.id else { return nil }

@@ -114,7 +114,12 @@ final class InspectorHistoryUITests: XCTestCase {
         draft.tap()
         draft.typeText("My next change")
         capture("Latest")
-        let scroll = app.scrollViews.firstMatch
+        // The compact toolbar is itself a scroll view. Match the transcript
+        // by its visible messages, including after the first page is evicted.
+        let scroll = app.scrollViews.containing(
+            NSPredicate(format: "label MATCHES %@", #"Calendar item [0-9]+ passed\."#)
+        ).firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
         // Momentum varies by device and keyboard height. Verify that at
         // least one row from the preceding page is actually on screen.
         let previous = app.staticTexts.matching(
