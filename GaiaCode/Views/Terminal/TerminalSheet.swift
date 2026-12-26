@@ -191,7 +191,7 @@ struct TerminalSheet: View {
     }
 
     private var transcript: some View {
-        ReadingTimeline(revision: lease?.sequence) {
+        ReadingTimeline(revision: lease?.sequence, showsEndShortcut: true) {
             ScrollView(.horizontal) {
                 Text(verbatim: lease?.output ?? "")
                     .textSelection(.enabled)

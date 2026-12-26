@@ -110,8 +110,8 @@ the saved answer when you request playback.
 
 Choose **Start with voice** in a blank new session after checking its
 repository, host, base branch, coding model and permissions. For a local
-target, wait for the checkout inspection. In Activity, open the headphones
-button to open **Call history**. **Task status** shows a receipt from the
+target, wait for the checkout inspection. In Activity, open **Call history**
+and choose the date of a saved call. **Task status** shows a receipt from the
 coding agent, and **Voice assistant** identifies a spoken reply.
 Under a transcript, use Copy or Add to
 draft. The speaker plays the original voice recording when available
@@ -317,10 +317,9 @@ Each mode keeps a separate draft. Return inserts a line break. Use the up arrow 
 ⌘Return in the composer to ask. Choose **Expand composer** for more writing
 space. Collapsing it keeps the draft. You can keep typing while GAIA answers.
 
-Activity starts at the latest messages. Scroll up to reach earlier messages,
-or use **Earlier messages** and **Newer messages** at the page boundaries.
-**First message** lets you jump directly to the beginning of a long session.
-The down arrow returns to the latest reply. Switching pages keeps your draft.
+Activity starts at the latest messages. Scroll up to read earlier messages
+and down to return to the latest reply. Messages load as you scroll, and
+your draft stays in the composer.
 If a page fails to load, choose **Retry** to request that page again.
 Use **Earlier voice messages** inside **Call history** for longer recordings.
 

@@ -114,21 +114,30 @@ final class InspectorHistoryUITests: XCTestCase {
         draft.tap()
         draft.typeText("My next change")
         capture("Latest")
-        for _ in 0..<3 {
-            if app.buttons["history.first"].isHittable { break }
-            app.swipeDown(velocity: .fast)
+        let scroll = app.scrollViews.firstMatch
+        // Momentum varies by device and keyboard height. Verify that at
+        // least one row from the preceding page is actually on screen.
+        let previous = app.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", #"Calendar item 999(?:[2-5][0-9]|60) passed\."#)
+        )
+        func earlierVisible() -> Bool {
+            previous.allElementsBoundByAccessibilityElement.contains { $0.isHittable }
         }
-        tap("history.first")
-        capture("Requested")
-        let first = app.staticTexts["Calendar item 1 passed."]
-        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        capture("Beginning")
-        app.segmentedControls.buttons["Changes"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["tabs.open"].waitForExistence(timeout: 5))
-        app.segmentedControls.buttons["Activity"].firstMatch.tap()
-        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        app.buttons["Go to latest"].tap()
-        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        for _ in 0..<18 {
+            if earlierVisible() { break }
+            scroll.swipeDown(velocity: .fast)
+        }
+        capture("Boundary")
+        XCTAssertTrue(earlierVisible())
+        XCTAssertFalse(app.buttons["history.first"].exists)
+        XCTAssertFalse(app.buttons["history.older"].exists)
+        XCTAssertFalse(app.buttons["Go to latest"].exists)
+        capture("Earlier")
+        for _ in 0..<18 {
+            if last.isHittable { break }
+            scroll.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(draft.value as? String, "My next change")
         capture("Returned")
     }

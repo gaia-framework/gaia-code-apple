@@ -9,8 +9,21 @@ struct VoiceTranscript: View {
     let speech: CodeSpeechSettings
     var insert: ((String) -> Void)?
     @Environment(\.pendingCodeActivityAnchor) private var pendingAnchor
-    @Namespace private var historyHeader
+    @Namespace private var heading
     @Namespace private var tail
+    @State private var selected: Selection = .recent
+    @State private var pageRequest: PageRequest?
+
+    private enum Selection {
+        case recent
+        case none
+        case containing(String)
+    }
+
+    private struct PageRequest: Equatable {
+        let id = UUID()
+        let earlier: Bool
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -18,39 +31,27 @@ struct VoiceTranscript: View {
                 ProgressView("Loading conversation…")
                     .controlSize(.small)
             }
-            if call.liveOffset > 0 {
-                DisclosureGroup(isExpanded: $call.historyExpanded) {
-                    if call.historyExpanded {
-                        if call.hasEarlier {
-                            pageLink(earlier: true)
-                        }
-                        history(call.savedRows)
-                        if call.archived != nil {
-                            pageLink(earlier: false)
-                        }
-                    }
-                } label: {
-                    Label("Call history", systemImage: "waveform")
-                        .font(.subheadline.weight(.medium))
-                        .id(historyHeader)
-                }
+            if !call.savedRows.isEmpty {
+                savedConversation
             }
-            if call.messages.count > call.liveOffset {
-                if call.busy {
-                    rows(call.messages.dropFirst(call.liveOffset))
-                } else {
-                    RecentCall(call: call) {
-                        rows(call.messages.dropFirst(call.liveOffset))
-                    }
-                }
+            if call.busy && call.messages.count > call.liveOffset {
+                Label("Current call", systemImage: "phone.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tint)
+                rows(call.messages.dropFirst(call.liveOffset))
             }
-            Color.clear.frame(height: 1).id(tail)
         }
-        .disclosureGroupStyle(TranscriptDisclosureStyle())
+        .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id(tail) }
+        .task(id: pageRequest) {
+            guard let pageRequest, let workspace = speech.workspace else { return }
+            await call.browseHistory(using: workspace, earlier: pageRequest.earlier)
+            guard !Task.isCancelled else { return }
+            self.pageRequest = nil
+            pendingAnchor?.wrappedValue = heading
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: call.liveOffset, initial: true) {
-            // Opening controls shrinks the visible timeline. Show the most
-            // recent recording as soon as the saved transcript arrives.
+            // Keep the compact history row visible above the call controls.
             if call.preparing && call.liveOffset > 0 {
                 pendingAnchor?.wrappedValue = tail
             }
@@ -59,18 +60,66 @@ struct VoiceTranscript: View {
             if call.active { pendingAnchor?.wrappedValue = tail }
         }
         .onChange(of: call.historyExpanded) {
-            // An expanded recent call can be several screens below the saved
-            // history. Keep the disclosure and its first rows together.
-            if call.historyExpanded && !call.busy { pendingAnchor?.wrappedValue = historyHeader }
+            if call.historyExpanded {
+                pendingAnchor?.wrappedValue = heading
+            } else {
+                pageRequest = nil
+                selected = .recent
+            }
         }
         .privacySensitive()
     }
 
+    private var savedConversation: some View {
+        let groups = VoiceTranscriptGroup.groups(call.savedRows)
+        let single = groups.count == 1 ? groups.first : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            CallHistoryButton(title: "Call history", icon: "waveform",
+                              detail: stamp(single?.messages.first?.at),
+                              expanded: call.historyExpanded) {
+                call.historyExpanded.toggle()
+            }
+            if call.historyExpanded {
+                if let single {
+                    if call.hasEarlier { pageLink(earlier: true) }
+                    rows(single.messages)
+                    if call.hasLater { pageLink(earlier: false) }
+                } else {
+                    if call.hasLater { pageLink(earlier: false) }
+                    ForEach(groups.reversed()) { group in
+                        let open = isSelected(group, latest: groups.last?.id)
+                        let title = stamp(group.messages.first?.at)
+                            ?? (group.messages.first?.callId == nil ? "Earlier messages" : "Voice call")
+                        CallHistoryButton(title: title, icon: "phone", expanded: open) {
+                            selected = open ? .none : .containing(group.id)
+                        }
+                        if open { rows(group.messages) }
+                    }
+                    if call.hasEarlier { pageLink(earlier: true) }
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            Color.clear.frame(height: 1).id(heading).allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func isSelected(_ group: VoiceTranscriptGroup, latest: String?) -> Bool {
+        switch selected {
+        case .recent: group.id == latest
+        case .none: false
+        case .containing(let id): group.messages.contains { $0.id == id }
+        }
+    }
+
     private func pageLink(earlier: Bool) -> some View {
         Button {
-            guard let workspace = speech.workspace else { return }
             if let id = call.sessionID { speech.stop(for: id) }
-            Task { await call.browseHistory(using: workspace, earlier: earlier) }
+            if let edge = earlier ? call.savedRows.first : call.savedRows.last {
+                selected = .containing(edge.id)
+            }
+            pageRequest = PageRequest(earlier: earlier)
         } label: {
             Label(earlier ? "Earlier voice messages" : "Newer voice messages",
                   systemImage: earlier ? "arrow.up" : "arrow.down")
@@ -85,23 +134,8 @@ struct VoiceTranscript: View {
         .buttonStyle(.borderless)
     }
 
-    @ViewBuilder
-    private func history(_ messages: ArraySlice<CodeSpeech.Message>) -> some View {
-        let groups = VoiceTranscriptGroup.groups(messages)
-        if groups.count == 1 {
-            rows(messages)
-        } else {
-            ForEach(groups) { group in
-                DisclosureGroup {
-                    rows(group.messages)
-                } label: {
-                    metadata(at: group.messages.first?.at) {
-                        Text(group.messages.first?.callId == nil ? "Earlier messages" : "Voice call")
-                    }
-                    .font(.subheadline)
-                }
-            }
-        }
+    private func stamp(_ value: String?) -> String? {
+        timestamp(value)?.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func timestamp(_ value: String?) -> Date? {
@@ -174,51 +208,52 @@ struct VoiceTranscript: View {
     }
 }
 
-private struct RecentCall<Content: View>: View {
-    let call: VoiceCallModel
-    @ViewBuilder let content: () -> Content
-    @State private var expanded = true
+/// Keep the chevron next to the title on an iPad. Move the date below
+/// the label at accessibility type sizes.
+private struct CallHistoryButton: View {
+    let title: String
+    let icon: String
+    var detail: String?
+    let expanded: Bool
+    let toggle: () -> Void
 
-    var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            if expanded { content() }
-        } label: {
-            Label(call.sessionID == nil ? "Call ended" : "Last voice call", systemImage: "phone.down")
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var heading: some View {
+        HStack(spacing: 8) {
+            Label(title, systemImage: icon)
                 .font(.subheadline.weight(.medium))
+            Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                .font(.caption.weight(.semibold))
         }
     }
-}
 
-/// System disclosure content can center narrow rows on a wide iPad.
-/// Keep call titles, speaker lines and text on the Activity leading edge.
-private struct TranscriptDisclosureStyle: DisclosureGroupStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button {
-                configuration.isExpanded.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    configuration.label
-                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
-                        .font(.caption.weight(.semibold))
-                        .accessibilityHidden(true)
+    var body: some View {
+        #if os(iOS)
+        let hitHeight: CGFloat = 44
+        #else
+        let hitHeight: CGFloat = 36
+        #endif
+        return Button(action: toggle) {
+            let layout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                heading.layoutPriority(1)
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .multilineTextAlignment(.leading)
-                #if os(iOS)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                #else
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                #endif
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
-            if configuration.isExpanded {
-                configuration.content
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: hitHeight, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+        .textSelection(.disabled)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text([detail, expanded ? "Expanded" : "Collapsed"].compactMap { $0 }.joined(separator: ", ")))
     }
 }

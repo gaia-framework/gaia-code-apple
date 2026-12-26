@@ -45,12 +45,17 @@ enum VoicePreview {
             }
             result = ["audio": silence.base64EncodedString(), "mimeType": "audio/wav", "parts": reading ? 2 : 1]
         case "history":
-            result = ["messages": [
-                ["id": "saved-question", "text": "What changed in the calendar?", "speaker": "user",
+            let latest: [[String: Any]] = [
+                ["id": "saved-question", "callId": "saved-call", "text": "What changed in the calendar?", "speaker": "user",
                  "at": "2026-12-24T09:41:00.000Z"],
-                ["id": "saved-answer", "text": "Meetings now use the local day. All twelve calendar tests passed.",
+                ["id": "saved-answer", "callId": "saved-call", "text": "Meetings now use the local day. All twelve calendar tests passed.",
                  "speaker": "assistant", "clip": true, "at": "2026-12-24T09:41:02.000Z"]
-            ]]
+            ]
+            if CommandLine.arguments.contains("--fixture-long-call") {
+                result = try history(url, latest: latest)
+            } else {
+                result = ["messages": latest]
+            }
         case "start":
             guard body["delegate"] as? Bool == true, body["model"] as? String == "realtime"
             else { throw URLError(.badServerResponse) }
@@ -79,6 +84,10 @@ enum VoicePreview {
                 events.append(["type": "transcript", "id": "answer-\(sequence)", "speaker": "assistant",
                                "text": reply, "clip": true])
             }
+            for index in events.indices {
+                events[index]["callId"] = call
+                events[index]["at"] = "2026-12-25T10:43:10.000Z"
+            }
             if call == "local-new", let text = body["text"] as? String, text.hasPrefix("Code task,") {
                 result = ["ready": true, "closed": false, "sessionId": "calendar", "events": events]
             } else {
@@ -89,6 +98,21 @@ enum VoicePreview {
         default: throw URLError(.unsupportedURL)
         }
         return try JSONSerialization.data(withJSONObject: result)
+    }
+
+    /// An earlier conversation straddles the boundary of an 80-message page.
+    private static func history(_ url: URL, latest: [[String: Any]]) throws -> [String: Any] {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let cursor = query.first { $0.name == "before" }?.value
+        guard cursor == nil || cursor == "part-6" else { throw URLError(.badServerResponse) }
+        let range = cursor == nil ? 6..<84 : 0..<6
+        let older: [[String: Any]] = range.map { index in
+            ["id": "part-\(index)", "callId": "older-call", "speaker": index.isMultiple(of: 2) ? "user" : "assistant",
+             "text": "Calendar review, part \(index + 1).",
+             "at": String(format: "2026-12-23T08:%02d:%02d.000Z", index / 60, index % 60)]
+        }
+        if cursor != nil { return ["messages": older, "after": "part-5"] }
+        return ["messages": older + latest, "before": "part-6"]
     }
 
     /// A short silent WAV exercises AVAudioPlayer without audible speaker output.

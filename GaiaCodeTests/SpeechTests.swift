@@ -5,6 +5,68 @@ import XCTest
 @testable import GaiaCode
 
 final class SpeechTests: XCTestCase {
+    func testArchiveJoinsOneCallAcrossPagesAndBoundsBothDirections() throws {
+        func page(_ start: Int) throws -> CodeSpeech.HistoryPage {
+            let messages = (start..<(start + 80)).map { index in
+                ["id": String(index), "speaker": "assistant", "text": "Line \(index)",
+                 "callId": index < 140 ? "first" : "second"]
+            }
+            var fields: [String: Any] = ["messages": messages]
+            if start > 0 { fields["before"] = String(start) }
+            if start < 240 { fields["after"] = String(start + 79) }
+            return try JSONDecoder().decode(CodeSpeech.HistoryPage.self,
+                                            from: JSONSerialization.data(withJSONObject: fields))
+        }
+
+        var window = try VoiceHistoryWindow(messages: page(240).messages, before: "240")
+        window = try VoiceHistoryWindow(extending: window, with: page(160), earlier: true)
+        XCTAssertEqual(VoiceTranscriptGroup.groups(window.messages[...]).count, 1)
+        XCTAssertNil(window.after)
+        XCTAssertEqual(window.before, "160")
+        window = try VoiceHistoryWindow(extending: window, with: page(80), earlier: true)
+        XCTAssertEqual(VoiceTranscriptGroup.groups(window.messages[...]).map(\.messages.count), [60, 100])
+        XCTAssertEqual(window.after, "239")
+        XCTAssertEqual(window.before, "80")
+        window = try VoiceHistoryWindow(extending: window, with: page(0), earlier: true)
+        XCTAssertEqual(window.after, "159")
+        XCTAssertNil(window.before)
+        XCTAssertEqual(window.messages.count, 160)
+
+        for start in [160, 240] {
+            window = try VoiceHistoryWindow(extending: window, with: page(start), earlier: false)
+            XCTAssertEqual(window.messages.count, 160)
+            XCTAssertEqual(window.before, String(start - 80))
+            XCTAssertEqual(window.messages.last?.id, String(start + 79))
+        }
+
+        XCTAssertNil(window.after)
+        XCTAssertThrowsError(try VoiceHistoryWindow(extending: window, with: page(160), earlier: true))
+    }
+
+    @MainActor
+    func testSelectedSessionLoadsCollapsedHistoryWithoutJoiningOrReplacingNewRows() async throws {
+        let workspace = DocumentsPreview.fixtureWorkspace(voice: true)
+        let call = VoiceCallModel(sessionID: "calendar", preparing: false)
+        let stale = Task { await call.history(using: workspace) }
+        stale.cancel()
+        await stale.value
+        XCTAssertTrue(call.messages.isEmpty)
+        XCTAssertNil(call.error)
+
+        await call.history(using: workspace)
+        XCTAssertEqual(call.state, .idle)
+        XCTAssertFalse(call.preparing)
+        XCTAssertFalse(call.historyExpanded)
+        XCTAssertEqual(call.savedRows.map(\.id), ["saved-question", "saved-answer"])
+
+        let response = Data(#"{"id":"new","speaker":"assistant","text":"Later reply."}"#.utf8)
+        call.receive(try JSONDecoder().decode(CodeSpeech.Message.self, from: response))
+        call.preparing = true
+        await call.history(using: workspace)
+        XCTAssertEqual(call.messages.map(\.id), ["saved-question", "saved-answer", "new"])
+        XCTAssertEqual(call.liveOffset, 2)
+    }
+
     @MainActor
     func testLateTranscriptUsesCallTimeAndEqualTimestampsKeepArrivalOrder() throws {
         let input = Data(#"""

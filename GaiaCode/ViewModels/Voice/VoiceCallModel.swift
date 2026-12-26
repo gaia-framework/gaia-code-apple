@@ -20,16 +20,22 @@ final class VoiceCallModel {
     private(set) var state = State.idle
     private(set) var messages: [CodeSpeech.Message] = []
     private(set) var liveOffset = 0
-    private(set) var archived: CodeSpeech.HistoryPage?
+    private var archived: VoiceHistoryWindow?
     private var olderCursor: String?
     var savedRows: ArraySlice<CodeSpeech.Message> {
         if let archived { return archived.messages[...] }
-        return messages.prefix(liveOffset)
+        return state == .ended ? messages[...] : messages.prefix(liveOffset)
     }
+
+    var hasLater: Bool { archived?.after != nil }
     var hasEarlier: Bool { archived == nil ? olderCursor != nil : archived?.before != nil }
 
-    var preparing = true
-    var historyExpanded = true
+    var preparing: Bool
+    var historyExpanded = false {
+        didSet {
+            if !historyExpanded { archived = nil }
+        }
+    }
     private(set) var muted = false
     private(set) var loading = false
     private(set) var pendingText: String?
@@ -44,23 +50,34 @@ final class VoiceCallModel {
     }
 
     @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored private var archiveRefresh: Task<Void, Never>?
     @ObservationIgnored private var stream: CodeCallAudio?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var fetching = UUID()
+    @ObservationIgnored private var loadedHistory = false
     @ObservationIgnored private var positions: [String: Int] = [:]
     @ObservationIgnored private var speaking = false
 
-    init(sessionID: String) {
+    init(sessionID: String, preparing: Bool = true) {
         destination = .existing(sessionID)
         self.sessionID = sessionID
+        self.preparing = preparing
     }
 
     init(newTask: CodeSpeech.NewTask) {
         destination = .newTask(newTask)
+        preparing = true
+    }
+
+    deinit {
+        archiveRefresh?.cancel()
     }
 
     func history(using client: CodeWorkspaceClient) async {
-        guard !active, let sessionID else { return }
+        // An in-flight preload also serves a tap on the headphones. Never
+        // overwrite an ended call with a stale saved page when reopening.
+        guard let sessionID, state == .idle, !loading, !loadedHistory,
+              !Task.isCancelled else { return }
         let stamp = UUID()
         fetching = stamp
         loading = true
@@ -69,23 +86,24 @@ final class VoiceCallModel {
             let page = try await client.callHistoryPage(sessionID: sessionID)
             let saved = page.messages
             guard !Task.isCancelled, fetching == stamp, !active else { return }
+            loadedHistory = true
             archived = nil
             olderCursor = page.before
             messages = saved
             liveOffset = saved.count
             positions = Dictionary(uniqueKeysWithValues: saved.enumerated().map { ($0.element.id, $0.offset) })
         } catch {
-            guard !Task.isCancelled, fetching == stamp else { return }
+            guard !Task.isCancelled, fetching == stamp, preparing else { return }
             self.error = "Couldn’t load saved calls. " + CodeSpeechSettings.message(error)
         }
     }
 
-    /// Keep only the live tail and one browsed page. Forward navigation
-    /// reuses opaque cursor boundaries, never an offset into a changing log.
+    /// Browse by message ID, not by an offset into a changing log. The
+    /// currently selected archive page never replaces live call messages.
     func browseHistory(using client: CodeWorkspaceClient, earlier: Bool) async {
-        guard !loading, let sessionID else { return }
-        let cursor = earlier ? (archived == nil ? olderCursor : archived?.before) : archived?.after
-        guard let cursor else { return }
+        guard !loading, historyExpanded, let sessionID else { return }
+        let current = archived ?? VoiceHistoryWindow(messages: Array(savedRows), before: olderCursor)
+        guard let cursor = earlier ? current.before : current.after else { return }
         let stamp = UUID()
         fetching = stamp
         loading = true
@@ -93,10 +111,10 @@ final class VoiceCallModel {
         do {
             let page = try await client.callHistoryPage(
                 sessionID: sessionID, before: earlier ? cursor : nil, after: earlier ? nil : cursor)
-            guard !Task.isCancelled, fetching == stamp else { return }
-            archived = page.after == nil ? nil : page
+            guard !Task.isCancelled, fetching == stamp, historyExpanded else { return }
+            archived = try VoiceHistoryWindow(extending: current, with: page, earlier: earlier)
         } catch {
-            guard !Task.isCancelled, fetching == stamp else { return }
+            guard !Task.isCancelled, fetching == stamp, historyExpanded else { return }
             self.error = "Couldn’t load this part of the call history. " + CodeSpeechSettings.message(error)
         }
     }
@@ -130,10 +148,11 @@ final class VoiceCallModel {
         after playback: Task<Void, Never>? = nil
     ) {
         guard !active, worker == nil else { return }
+        archiveRefresh?.cancel()
         fetching = UUID()
         loading = false
         error = nil
-        archived = nil
+        positions = Dictionary(uniqueKeysWithValues: messages.enumerated().map { ($0.element.id, $0.offset) })
         liveOffset = messages.count
         historyExpanded = false
         preparing = false
@@ -157,6 +176,7 @@ final class VoiceCallModel {
             stream = nil
             pendingText = nil
             speaking = false
+            historyExpanded = false
             state = .ended
             worker = nil
         }
@@ -199,9 +219,26 @@ final class VoiceCallModel {
                     return true
                 } catch { return false }
             }.value
+            if closed { retainSavedTail(using: client) }
             if !closed && error == nil {
                 error = "The microphone is off. Couldn’t confirm that the server closed the call."
             }
+        }
+    }
+
+    /// Ending the call must not wait on another network round trip. Trim only
+    /// after the archive confirms the same tail, and never move an open reader.
+    private func retainSavedTail(using client: CodeWorkspaceClient) {
+        guard let sessionID, messages.count > VoiceHistoryWindow.pageSize else { return }
+        let expected = messages.suffix(VoiceHistoryWindow.pageSize).map(\.id)
+        archiveRefresh = Task { [weak self] in
+            guard let page = try? await client.callHistoryPage(sessionID: sessionID),
+                  !Task.isCancelled, page.before != nil, page.messages.map(\.id) == expected,
+                  let self, !self.historyExpanded, self.state == .ended else { return }
+            self.messages = page.messages
+            self.liveOffset = page.messages.count
+            self.olderCursor = page.before
+            self.positions.removeAll(keepingCapacity: false)
         }
     }
 

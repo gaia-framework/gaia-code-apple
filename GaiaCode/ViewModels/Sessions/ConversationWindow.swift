@@ -6,7 +6,7 @@ import Observation
 /// page and its neighbors; returning to the end uses the latest session detail.
 @MainActor @Observable
 final class ConversationWindow {
-    enum Direction { case older, newer, beginning }
+    enum Direction { case older, newer }
 
     struct Slice {
         let start: Int
@@ -26,7 +26,6 @@ final class ConversationWindow {
         switch failedDirection {
         case .older: "Couldn’t load earlier messages."
         case .newer: "Couldn’t load newer messages."
-        case .beginning: "Couldn’t load the first message."
         case nil: nil
         }
     }
@@ -85,8 +84,8 @@ final class ConversationWindow {
         loading = direction
         failedDirection = nil
         defer { if request == token { loading = nil } }
-        let from = direction == .beginning ? 0 : (forward ? current.end : max(0, current.start - Self.pageSize))
-        let to = from + min(Self.pageSize, (forward || direction == .beginning ? session.turnCount : current.start) - from)
+        let from = forward ? current.end : max(0, current.start - Self.pageSize)
+        let to = from + min(Self.pageSize, (forward ? session.turnCount : current.start) - from)
         do {
             let page: Slice
             if let turns = session.history, from >= session.firstTurnIndex,
@@ -101,14 +100,12 @@ final class ConversationWindow {
                 guard request == token else { return }
                 page = Slice(start: response.historyStart, turns: response.history)
             }
-            guard !page.turns.isEmpty, page.turns.count <= Self.pageSize,
+            guard page.start >= 0, !page.turns.isEmpty, page.turns.count <= Self.pageSize,
+                  page.start <= session.turnCount - page.turns.count,
                   direction == .older ? page.end == current.start : page.start == from else {
                 throw NetworkError.invalidResponse
             }
             switch direction {
-            case .beginning:
-                retained = page
-                jump = Jump(turn: 0, alignTop: true)
             case .older:
                 retained = Slice(start: page.start,
                                  turns: page.turns + current.turns.prefix(Self.limit - page.turns.count))

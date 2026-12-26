@@ -817,7 +817,25 @@
                 result["compaction"] = [
                     "state": answered ? "compacted" : "compacting", "at": "2026-01-01T00:00:00Z"
                 ]
-                if !answered {
+                if !answered, CommandLine.arguments.contains("--fixture-long-question") {
+                    result["question"] = [
+                        "id": "zone",
+                        "text": """
+                        A meeting starts in Tokyo on Friday at 11:30 PM and finishes after midnight. \
+                        A teammate viewing the same meeting from London sees only Friday.
+
+                        Should each person see the meeting on their local calendar day, or should all \
+                        participants see the date selected by the organizer?
+                        Please also cover daylight saving changes.
+                        """,
+                        "options": [
+                            "Universal time for all calendars",
+                            "Preserve the organizer’s date even when I travel to another time zone",
+                            "Use the time zone configured for the project",
+                            "Local time"
+                        ]
+                    ] as [String: Any]
+                } else if !answered {
                     result["question"] = [
                         "id": "zone", "text": "Which time zone should the calendar use?",
                         "options": CommandLine.arguments.contains("--fixture-free-reply")

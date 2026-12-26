@@ -280,6 +280,16 @@ struct SessionDetail: View {
         .frame(maxWidth: 820)
     }
 
+    /// Load a single page of text with the selected task. Starting audio or
+    /// requesting a recording still requires an explicit user interaction.
+    private func loadCallHistory() async {
+        guard let speech, speech.catalog != nil, session?.id == id,
+              speech.call?.busy != true, !Task.isCancelled else { return }
+        let call = voiceCall ?? VoiceCallModel(sessionID: id, preparing: false)
+        speech.call = call
+        await call.history(using: workspace)
+    }
+
     private func openVoice() {
         guard let speech, speech.call?.busy != true else { return }
         taskFocused = false
@@ -291,7 +301,7 @@ struct SessionDetail: View {
         }
         let call = voiceCall ?? VoiceCallModel(sessionID: id)
         call.preparing = true
-        call.historyExpanded = true
+        call.historyExpanded = false
         speech.call = call
         Task { await call.history(using: workspace) }
     }
@@ -481,6 +491,9 @@ struct SessionDetail: View {
             }
         }
         .accessibilityHidden(tool != nil)
+        .task(id: speech?.catalog == nil ? nil : session?.id) {
+            await loadCallHistory()
+        }
         .onDisappear { releaseCall() }
         .onChange(of: tool?.id) {
             if tool != nil {

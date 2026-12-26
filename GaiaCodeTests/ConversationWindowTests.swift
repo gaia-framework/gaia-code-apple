@@ -63,43 +63,65 @@ final class ConversationWindowTests: XCTestCase {
             XCTAssertEqual(page.turns.last?.summary, "Answer \(page.end - 1)")
             XCTAssertEqual(window.jump?.turn, cursor + 40)
             XCTAssertLessThanOrEqual(page.turns.count, 120)
-            if window.failure != nil { return XCTFail("Unexpected load failure") }
+            if window.failedDirection != nil { return XCTFail("Unexpected load failure") }
         }
-        print("100,000 turns, \(reads) reads, 120-turn bound, \(start.duration(to: .now))")
         XCTAssertEqual(reads, 2499)
-        await window.move(.newer, in: session) { before, start in
-            XCTAssertNil(before)
-            XCTAssertEqual(start, 120)
-            let data = try JSONSerialization.data(withJSONObject: self.page(120, total))
-            return try JSONDecoder().decode(CodeSession.HistoryPage.self, from: data)
+        var last = window.visible(in: session).end
+        while last < total {
+            await window.move(.newer, in: session) { before, start in
+                reads += 1
+                XCTAssertNil(before)
+                XCTAssertEqual(start, last)
+                let data = try JSONSerialization.data(withJSONObject: self.page(last, total))
+                return try JSONDecoder().decode(CodeSession.HistoryPage.self, from: data)
+            }
+            let page = window.visible(in: session)
+            XCTAssertEqual(window.jump?.turn, last - 1)
+            XCTAssertEqual(window.jump?.alignTop, false)
+            last += 40
+            XCTAssertEqual(page.end, last)
+            XCTAssertEqual(page.turns.first?.prompt, "Question \(last - 120)")
+            XCTAssertEqual(page.turns.last?.summary, "Answer \(last - 1)")
+            XCTAssertLessThanOrEqual(page.turns.count, 120)
+            if window.failedDirection != nil { return XCTFail("Unexpected load failure") }
         }
-        XCTAssertEqual(window.visible(in: session).start, 40)
-        XCTAssertEqual(window.jump?.turn, 119)
-        window.latest()
+
+        print("100,000 turns in both directions, \(reads) API reads, 120-turn bound, \(start.duration(to: .now))")
+        // The last 40 turns are already available on the live session.
+        XCTAssertEqual(reads, 2499 + 2496)
         XCTAssertEqual(window.visible(in: session).turns.last?.summary, "Answer 99999")
+
+        // Reading an older row retains it when new turns arrive. A reader
+        // pinned to the bottom resumes with the same page as a fresh open.
+        let updated = try snapshot(total + 1)
+        XCTAssertEqual(window.visible(in: updated).start, total - 120)
+        window.latest()
+        XCTAssertEqual(window.visible(in: updated).turns.last?.summary, "Answer 100000")
     }
 
-    func testFirstMessageFailureCancellationAndLiveTail() async throws {
+    func testPageFailureCancellationAndLiveTail() async throws {
         let session = try snapshot(100_001)
         let window = ConversationWindow()
         await window.move(.older, in: session) { _, _ in throw URLError(.timedOut) }
-        XCTAssertNotNil(window.failure)
+        XCTAssertEqual(window.failedDirection, .older)
         XCTAssertEqual(window.visible(in: session).start, 99_961)
         await window.move(.older, in: session) { _, _ in
             window.cancel()
             let data = try JSONSerialization.data(withJSONObject: self.page(99_921, 100_001))
             return try JSONDecoder().decode(CodeSession.HistoryPage.self, from: data)
         }
+        XCTAssertNil(window.failedDirection)
         XCTAssertEqual(window.visible(in: session).start, 99_961)
-        await window.move(.beginning, in: session) { _, start in
-            XCTAssertEqual(start, 0)
-            let data = try JSONSerialization.data(withJSONObject: self.page(0, 100_001))
+        await window.move(.older, in: session) { before, _ in
+            XCTAssertEqual(before, 99_961)
+            let data = try JSONSerialization.data(withJSONObject: self.page(99_921, 100_001))
             return try JSONDecoder().decode(CodeSession.HistoryPage.self, from: data)
         }
         let next = try snapshot(100_002)
-        XCTAssertEqual(window.visible(in: next).start, 0)
-        window.latest()
+        XCTAssertEqual(window.visible(in: next).start, 99_921)
         XCTAssertEqual(window.visible(in: next).turns.last?.summary, "Answer 100001")
+        window.latest()
+        XCTAssertEqual(window.visible(in: next).start, 99_962)
     }
 
     func testFullWindowRefreshesOverlappingAnswerWhenNewTurnArrives() async throws {

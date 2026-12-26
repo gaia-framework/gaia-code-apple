@@ -6,14 +6,14 @@ import SwiftUI
 struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     let revision: Revision
     var keepPositionOnResize = false
+    var showsEndShortcut = false
     var jump: ConversationWindow.Jump?
+    var atLatestPage = true
     var loadEdge: ((ConversationWindow.Direction) -> Void)?
-    var jumpToFirst: (() -> Void)?
-    var returnToLatest: (() -> Void)?
+    var resumeLatest: (() -> Void)?
     @ViewBuilder let content: () -> Content
     @State private var followsLatest = true
     @State private var pendingAnchor: Namespace.ID?
-    @Namespace private var beginning
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -30,7 +30,16 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                 let coordinateSpace = space
                 #endif
                 ScrollView {
-                    Color.clear.frame(height: 0).id(beginning)
+                    #if os(macOS)
+                    // Mouse-wheel scrolling can reach an edge without a gesture
+                    // phase change. Watch both sentinels, including on macOS 14.
+                    Color.clear.frame(height: 0)
+                        .onGeometryChange(for: Bool.self) { start in
+                            start.frame(in: .named(coordinateSpace)).minY >= -24
+                        } action: { nearStart in
+                            if nearStart { loadEdge?(.older) }
+                        }
+                    #endif
                     if #available(macOS 15, *) {
                         content()
                     } else {
@@ -44,6 +53,7 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                             end.frame(in: .named(coordinateSpace)).maxY <= threshold
                         } action: { nearEnd in
                             followsLatest = nearEnd
+                            if nearEnd && !atLatestPage { loadEdge?(.newer) }
                         }
                         #endif
                 }
@@ -56,19 +66,16 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     reader.scrollTo(anchor, anchor: UnitPoint(x: 0.5, y: 0.28))
                 }
                 .timelineAnchors(keepPositionOnResize: keepPositionOnResize)
+                #if os(iOS)
                 .modifier(TimelinePaging(load: loadEdge, followsLatest: $followsLatest))
-                .onChange(of: Update(revision: revision, jump: jump), initial: true) { previous, current in
-                    // Paging onto the live tail changes both values. Preserve the last
-                    // visible turn instead of skipping the newly loaded replies.
-                    if previous.jump == current.jump && previous.revision != current.revision {
-                        if followsLatest && returnToLatest == nil { reader.scrollTo(space, anchor: .bottom) }
-                        return
-                    }
-                    // The initial callback restores the session's anchor after changing tabs.
-                    guard let jump = current.jump else { return }
-                    if jump.turn == 0 && jump.alignTop {
-                        reader.scrollTo(beginning, anchor: .top)
-                    } else if let turn = jump.turn {
+                #endif
+                .task(id: jump?.id) {
+                    guard let jump else { return }
+                    // The lazy stack needs the new absolute indices before a
+                    // retained first/last row can become the scroll target.
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    if let turn = jump.turn {
                         reader.scrollTo(turn, anchor: jump.alignTop ? .top : .bottom)
                     } else {
                         reader.scrollTo(space, anchor: .bottom)
@@ -94,25 +101,28 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     }
                 }
                 #endif
+                .onChange(of: Update(revision: revision, jump: jump)) { previous, current in
+                    // A page change restores its own scroll anchor, even when it reaches the live tail.
+                    guard previous.jump == current.jump, previous.revision != current.revision,
+                          followsLatest else { return }
+                    if atLatestPage {
+                        reader.scrollTo(space, anchor: .bottom)
+                    } else {
+                        // A new turn can outgrow a completely full retained
+                        // window while the reader is pinned to its final row.
+                        resumeLatest?()
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
-                    if !followsLatest || returnToLatest != nil {
-                        HStack(spacing: 8) {
-                            if let jumpToFirst {
-                                Button("First message", systemImage: "arrow.up.to.line", action: jumpToFirst)
-                                    .accessibilityIdentifier("history.first")
-                                    .help("First message")
-                                    .buttonStyle(.bordered)
+                    if showsEndShortcut && !followsLatest {
+                        Button("Latest", systemImage: "arrow.down") {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                                reader.scrollTo(space, anchor: .bottom)
                             }
-                            Button("Latest", systemImage: "arrow.down") {
-                                if let returnToLatest { returnToLatest(); return }
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                                    reader.scrollTo(space, anchor: .bottom)
-                                }
-                            }
-                            .accessibilityLabel("Go to latest")
-                            .help("Go to latest")
-                            .buttonStyle(.borderedProminent)
                         }
+                        .accessibilityLabel("Go to latest")
+                        .help("Go to latest")
+                        .buttonStyle(.borderedProminent)
                         .labelStyle(.iconOnly)
                         .buttonBorderShape(.circle)
                         #if os(iOS)
@@ -126,6 +136,7 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     }
 }
 
+#if os(iOS)
 /// Only page after a user scroll. Keyboard layout, disclosure expansion and
 /// programmatic anchor restoration must never request another page.
 private struct TimelinePaging: ViewModifier {
@@ -133,12 +144,12 @@ private struct TimelinePaging: ViewModifier {
     @Binding var followsLatest: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 15, *), let load {
+        if let load {
             content.onScrollPhaseChange { previous, current, context in
                 guard current == .idle, previous == .interacting || previous == .decelerating else { return }
                 let geometry = context.geometry
                 // On hardware the keyboard can change the viewport in the same
-                // frame as a drag. Use the settled position for the jump controls.
+                // frame as a drag. Use the settled position when following live output.
                 followsLatest = geometry.contentSize.height <= geometry.visibleRect.maxY + 32
                 guard geometry.contentSize.height > geometry.containerSize.height + 32 else { return }
                 if geometry.visibleRect.minY <= 24 {
@@ -152,6 +163,8 @@ private struct TimelinePaging: ViewModifier {
         }
     }
 }
+
+#endif
 
 private extension View {
     // Open at the newest output, but don't push a short thread down to the composer.
