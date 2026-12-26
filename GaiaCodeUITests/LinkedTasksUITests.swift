@@ -78,6 +78,7 @@ final class LinkedTasksUITests: XCTestCase {
         XCTAssertFalse(send.isEnabled)
         app.buttons["linked.model"].tap()
         app.buttons["Fast"].tap()
+        app.buttons["code.model.done"].tap()
         app.buttons["Insert summary from Reminders"].tap()
         XCTAssertTrue(send.isEnabled)
         let instructions = app.textViews["Instructions"]

@@ -1,11 +1,14 @@
 import Foundation
+import GaiaCodeReview
 import GaiaSDK
 import Observation
 
 protocol CodingTurnClient: Sendable {
-    func turn(_ session: CodeSession, prompt: String, model: String?, capabilities: CodeCapabilities?,
+    func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
+              capabilities: CodeCapabilities?,
               allowDebug: Bool, requestId: UUID) async throws -> CodeSession
-    func queue(_ session: CodeSession, prompt: String, model: String?, capabilities: CodeCapabilities,
+    func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
+              capabilities: CodeCapabilities,
                requestId: UUID) async throws -> CodeSession
     func stop(_ session: CodeSession, requestId: UUID) async throws -> CodeSession
 }
@@ -18,6 +21,7 @@ final class CodingTurnModel {
         let session: CodeSession
         let prompt: String
         let model: String?
+        let effort: CodeReasoning?
         let debug: Bool
         let id = UUID()
         // Each explicit retry reuses the wire ID but authorizes only one new delivery.
@@ -27,6 +31,7 @@ final class CodingTurnModel {
 
     static let limit = 4_000
     var draft = ""
+    var reasoning = CodeReasoningPreferences()
     private(set) var choice: String?
     private(set) var busy = false
     private(set) var failure: String?
@@ -156,7 +161,9 @@ final class CodingTurnModel {
             request.delivery = UUID()
         } else {
             guard canSend(session, catalog: catalog, hasEdits: hasEdits) else { return nil }
-            request = Request(session: session, prompt: prompt, model: choice, debug: debugEnabled(session, catalog))
+            let effort = reasoning.parameter(for: choice ?? session.model, in: catalog, previous: session)
+            request = Request(session: session, prompt: prompt, model: choice,
+                              effort: effort, debug: debugEnabled(session, catalog))
         }
         pendingDelivery = request.delivery
         busy = true
@@ -179,10 +186,11 @@ final class CodingTurnModel {
             let result: CodeSession
             if request.queued {
                 result = try await api.queue(request.session, prompt: request.prompt, model: request.model,
-                                             capabilities: catalog, requestId: request.id)
+                                             reasoningEffort: request.effort, capabilities: catalog, requestId: request.id)
             } else {
                 result = try await api.turn(request.session, prompt: request.prompt, model: request.model,
-                                            capabilities: catalog, allowDebug: request.debug, requestId: request.id)
+                                            reasoningEffort: request.effort, capabilities: catalog,
+                                            allowDebug: request.debug, requestId: request.id)
             }
             guard Self.sameTask(result, request.session), result.version > request.session.version, current(result) else {
                 throw NetworkError.invalidResponse
@@ -191,6 +199,7 @@ final class CodingTurnModel {
             if prompt.utf8.elementsEqual(request.prompt.utf8) { draft = "" }
             clearDebug()
             choice = nil
+            reasoning = CodeReasoningPreferences()
             retry = nil
         } catch NetworkError.httpError(403, "Model unavailable"), NetworkError.apiError(403, "Model unavailable", _) {
             // The host can remove a model without changing this task's version.

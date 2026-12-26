@@ -4,6 +4,7 @@ import SwiftUI
 /// end marker works for both lazy chat rows and rolling terminal buffers.
 struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     let revision: Revision
+    var keepPositionOnResize = false
     @ViewBuilder let content: () -> Content
     @State private var followsLatest = true
     @Namespace private var space
@@ -34,7 +35,7 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                         #endif
                 }
                 .coordinateSpace(name: space)
-                .timelineAnchors()
+                .timelineAnchors(keepPositionOnResize: keepPositionOnResize)
                 .scrollDismissesKeyboard(.interactively)
                 #if os(iOS)
                 // Measure the keyboard resize and distance to the end together.
@@ -75,9 +76,11 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
 
 private extension View {
     // Open at the newest output, but don't push a short thread down to the composer.
-    @ViewBuilder func timelineAnchors() -> some View {
+    @ViewBuilder func timelineAnchors(keepPositionOnResize: Bool) -> some View {
         if #available(macOS 15, *) {
-            defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)
+            defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .defaultScrollAnchor(keepPositionOnResize ? .top : .bottom, for: .sizeChanges)
         } else {
             defaultScrollAnchor(.bottom)
         }

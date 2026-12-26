@@ -28,7 +28,12 @@
         }
 
         var body: some View {
-            if CommandLine.arguments.contains("--fixture-organizer") {
+            if CommandLine.arguments.contains("--fixture-create") {
+                CodePrompt(api: workspace.sessions, targets: catalog.targets, item: nil, model: catalog.model,
+                           models: catalog.selectableModels, catalog: catalog) { result in
+                    if let result { items = [result] }
+                }
+            } else if CommandLine.arguments.contains("--fixture-organizer") {
                 List {
                     SessionOrganizer(
                         api: workspace.sessions, items: items, projects: true, archive: true,
@@ -78,6 +83,11 @@
                     toolPresented: $toolPresented,
                     preferredWidth: $preferredWidth, refreshID: refreshID,
                     refresh: { refreshID = UUID() }, changed: { _ in })
+                    .onAppear {
+                        if CommandLine.arguments.contains("--fixture-activity") {
+                            panes.select(.history)
+                        }
+                    }
                     .navigationTitle("Session")
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
@@ -110,6 +120,14 @@
                 catalog["model"] = model
                 catalog["models"] = turnModels
                 catalog["turnModels"] = true
+            }
+            catalog["toolApprovals"] = true
+            if CommandLine.arguments.contains("--fixture-effort") {
+                target["agentDebug"] = true
+                catalog["model"] = "Standard"
+                catalog["models"] = ["Standard", "Focused", "Fast"]
+                catalog["turnModels"] = true
+                catalog["reasoningEfforts"] = ["Standard": ["none", "low", "high"], "Focused": ["medium", "xhigh"]]
             }
             catalog["targets"] = [target]
             return try! JSONSerialization.data(withJSONObject: catalog)
@@ -173,6 +191,16 @@
         private var version = 1
         private let withQuestion = CommandLine.arguments.contains("--fixture-question")
         private var answered = false
+        private var queuedActivity: String?
+        private let running = CommandLine.arguments.contains("--fixture-running")
+        private let tools = CommandLine.arguments.contains("--fixture-tools")
+        private let effortEnabled = CommandLine.arguments.contains("--fixture-effort")
+        private var selectedModel = "Standard"
+        private var reasoningEffort: String? = "low"
+        private var waitingForApproval = CommandLine.arguments.contains("--fixture-approval")
+        private let startedAt = Date().addingTimeInterval(-42)
+        private var followUp: String?
+        private var stoppedActivity = false
         private var title = "Keep meeting dates in local time"
         private var project = "Schedule"
         private var assigned = false
@@ -282,9 +310,54 @@
             defer { lock.unlock() }
             let result: [String: Any]
             switch url.lastPathComponent {
+            case "00000000-0000-4000-8000-000000000001" where tools:
+                let original = Self.diff.replacingOccurrences(of: "Calendar.current.", with: "Calendar.autoupdatingCurrent.")
+                result = ["patch": original, "truncated": false]
+            case "00000000-0000-4000-8000-000000000002" where tools:
+                result = ["output": "CalendarTests passed\nExecuted 12 tests with 0 failures.", "truncated": false]
             case "capabilities": return DocumentsProtocol.capabilities(browser: browserEnabled)
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
             case "calendar": result = session
+            case "approval" where waitingForApproval && request.httpMethod == "POST":
+                let body = try Self.payload(request)
+                let expected = CommandLine.arguments.contains("--fixture-reject") ? "reject" : "approve"
+                guard body["approvalId"] as? String == "actions-1", body["decision"] as? String == expected,
+                      body.count == 2 else { throw URLError(.badServerResponse) }
+                waitingForApproval = false
+                version += 1
+                if CommandLine.arguments.contains("--fixture-lost-approval") {
+                    throw URLError(.networkConnectionLost)
+                }
+                result = session
+            case "turns" where DocumentsProtocol.turnModels.isEmpty && !running && followUp == nil && request.httpMethod == "POST":
+                let body = try Self.payload(request)
+                guard body["version"] as? Int == version, let prompt = body["prompt"] as? String,
+                      !prompt.isEmpty else { throw URLError(.badServerResponse) }
+                followUp = prompt
+                if effortEnabled {
+                    selectedModel = body["model"] as? String ?? "Standard"
+                    reasoningEffort = body["reasoningEffort"] as? String
+                }
+                version += 1
+                result = session
+            case "stop" where followUp != nil && !stoppedActivity && request.httpMethod == "POST":
+                let body = try Self.payload(request)
+                guard body["attempt"] as? String == "follow-up" else { throw URLError(.badServerResponse) }
+                stoppedActivity = true
+                version += 1
+                result = session
+            case "queue" where running && request.httpMethod == "POST":
+                let body = try Self.payload(request)
+                guard body["allowDebug"] == nil, queuedActivity == nil, body["attempt"] as? String == "calendar-run",
+                      let prompt = body["prompt"] as? String, !prompt.isEmpty
+                else { throw URLError(.badServerResponse) }
+                queuedActivity = prompt
+                if effortEnabled {
+                    selectedModel = body["model"] as? String ?? "Standard"
+                    reasoningEffort = body["reasoningEffort"] as? String
+                }
+                version += 1
+                result = session
             case "turns", "queue", "stop":
                 guard !DocumentsProtocol.turnModels.isEmpty, request.httpMethod == "POST",
                     url.deletingLastPathComponent().path == "/api/v1/code/sessions/calendar"
@@ -486,8 +559,56 @@
             return path
         }
 
-        private var session: [String: Any] {
-            let diff = """
+        private var activity: [String: Any] {
+            let start = running ? startedAt : Date(timeIntervalSince1970: 1_798_128_000)
+            func event(_ kind: String, _ text: String, _ seconds: Double) -> [String: Any] {
+                ["kind": kind, "text": text, "at": start.addingTimeInterval(seconds).ISO8601Format()]
+            }
+            var entries = [
+                event("progress", "Checking how the week view groups events.", 1),
+                event("reasoning", "The calendar groups events by UTC day. Evening meetings can land on the next date.", 12),
+                event("progress", "Testing meetings that cross midnight.", 26)
+            ]
+            if tools {
+                entries.insert(contentsOf: [
+                    ["kind": "tool", "text": "Read Example.swift", "operation": "read", "state": "completed",
+                     "at": start.addingTimeInterval(4).ISO8601Format(), "path": "Example.swift"],
+                    ["kind": "tool", "text": "Edited Example.swift", "operation": "edit", "state": "completed",
+                     "at": start.addingTimeInterval(7).ISO8601Format(), "path": "Example.swift",
+                     "id": "00000000-0000-4000-8000-000000000001", "hasDetail": true, "additions": 1, "deletions": 1],
+                    ["kind": "tool", "text": "Calendar tests", "operation": "check",
+                     "state": running ? "running" : "completed", "command": "swift test --filter CalendarTests",
+                     "at": start.addingTimeInterval(10).ISO8601Format(), "hasDetail": !running,
+                     "id": "00000000-0000-4000-8000-000000000002"]
+                ], at: 1)
+            } else {
+                entries.insert(event("tool", "Read Calendar/WeekView.swift", 4), at: 1)
+            }
+            if !running {
+                entries.append(event("compaction", "Context automatically compacted", 38))
+                entries.append(event("reasoning", "Using the viewer’s calendar preserves each event’s timestamp when the time zone changes.", 60))
+                if !tools { entries.append(event("tool", "Ran 12 calendar tests", 71)) }
+            }
+            var result: [String: Any] = [
+                "id": "calendar-run", "startedAt": start.ISO8601Format(),
+                "status": running ? "running" : "completed", "entries": entries
+            ]
+            if tools {
+                result["context"] = [
+                    "inputTokens": 1480, "usableTokens": 4000, "reservedOutputTokens": 1000,
+                    "windowTokens": 5000, "accuracy": running ? "estimated" : "measured",
+                    "at": start.addingTimeInterval(20).ISO8601Format()
+                ] as [String: Any]
+            }
+            if !running {
+                result["inputTokens"] = 1840
+                result["outputTokens"] = 328
+                result["finishedAt"] = start.addingTimeInterval(82).ISO8601Format()
+            }
+            return result
+        }
+
+        private static let diff = """
                 diff --git a/Example.swift b/Example.swift
                 --- a/Example.swift
                 +++ b/Example.swift
@@ -498,6 +619,7 @@
                  }
 
                 """
+        private var session: [String: Any] {
             let initialModel = DocumentsProtocol.turnModels.first ?? "Standard"
             var history = [["prompt": "Fix the week view.", "summary": "Grouped meetings by local day.", "model": initialModel]]
             var result: [String: Any] = [
@@ -505,7 +627,7 @@
                 "branch": "fix/local-time", "host": "QA", "model": initialModel, "state": "review",
                 "updatedAt": "2026-01-01T00:00:00Z", "version": version, "targetId": "app",
                 "review": [
-                    "revision": "sample-\(version)", "diff": diff, "truncated": false,
+                    "revision": "sample-\(version)", "diff": Self.diff, "truncated": false,
                     "files": [["path": "Example.swift", "status": "modified"]],
                     "checks": [["name": "Calendar tests", "status": "passed", "output": "12 tests passed."]],
                 ] as [String: Any],
@@ -529,6 +651,57 @@
                 result["attempt"] = attempt
             }
             result["history"] = history
+            if CommandLine.arguments.contains("--fixture-activity") {
+                var turn: [String: Any] = [
+                    "prompt": "Fix the week view so evening meetings stay on the right day. Run the calendar tests.",
+                    "model": "Standard", "activity": activity
+                ]
+                if effortEnabled {
+                    result["reasoningEffort"] = "low"
+                    turn["reasoningEffort"] = "low"
+                }
+                if running {
+                    result["state"] = "running"
+                    if waitingForApproval {
+                        result["approval"] = [
+                            "id": "actions-1", "summary": "Verify the calendar changes",
+                            "createdAt": startedAt.ISO8601Format(),
+                            "tools": [
+                                ["name": "build", "summary": "Build the calendar module", "detail": "swift build"],
+                                ["name": "check", "summary": "Run the date checks", "detail": "swift test --filter CalendarTests"]
+                            ]
+                        ] as [String: Any]
+                    }
+                    result["review"] = nil
+                    result["attempt"] = "calendar-run"
+                    result["queuedPrompt"] = queuedActivity
+                    if effortEnabled && queuedActivity != nil {
+                        result["queuedModel"] = selectedModel
+                        result["queuedReasoningEffort"] = reasoningEffort
+                    }
+                } else {
+                    turn["summary"] = "Meetings now appear on the correct local date. I updated the week view and added a regression test for events near midnight.\n\n**All 12 calendar tests passed.**"
+                }
+                var history = [turn]
+                if let followUp {
+                    var next: [String: Any] = [
+                        "id": "follow-up", "status": stoppedActivity ? "stopped" : "running",
+                        "startedAt": startedAt.ISO8601Format(), "entries": []
+                    ]
+                    if stoppedActivity { next["finishedAt"] = Date().ISO8601Format() }
+                    var response: [String: Any] = ["prompt": followUp, "model": selectedModel, "activity": next]
+                    if effortEnabled {
+                        response["reasoningEffort"] = reasoningEffort
+                        result["model"] = selectedModel
+                        result["reasoningEffort"] = reasoningEffort
+                    }
+                    history.append(response)
+                    result["state"] = stoppedActivity ? "stopped" : "running"
+                    if !stoppedActivity { result["attempt"] = "follow-up" }
+                    result["review"] = nil
+                }
+                result["history"] = history
+            }
             if withQuestion {
                 result["compaction"] = [
                     "state": answered ? "compacted" : "compacting", "at": "2026-01-01T00:00:00Z"
@@ -539,6 +712,7 @@
                         "options": ["Universal time", "Local time"]
                     ] as [String: Any]
                 }
+                if running { result["compaction"] = nil }
             }
             return result
         }

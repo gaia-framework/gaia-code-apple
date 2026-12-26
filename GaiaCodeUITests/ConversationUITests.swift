@@ -3,6 +3,238 @@ import XCTest
 
 @MainActor
 final class ConversationUITests: XCTestCase {
+    private func launchActivity(running: Bool, tools: Bool = false, effort: Bool = false) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity"]
+        if running { app.launchArguments += ["--fixture-running", "--fixture-question"] }
+        if tools { app.launchArguments.append("--fixture-tools") }
+        if effort { app.launchArguments.append("--fixture-effort") }
+        app.launch()
+        XCTAssertTrue(app.buttons["code.run.work"].waitForExistence(timeout: 15))
+        return app
+    }
+
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    func testNewSessionEffort() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-create", "--fixture-effort"]
+        app.launch()
+        let picker = app.buttons["code.model"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Base branch"].exists)
+        XCTAssertTrue(app.staticTexts["Host"].exists)
+        picker.tap()
+        XCTAssertTrue(app.buttons["code.model.done"].waitForExistence(timeout: 5))
+        capture(app, "Options")
+        XCTAssertTrue(app.buttons["High"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Extra high"].firstMatch.exists)
+        app.buttons["High"].firstMatch.tap()
+        app.buttons["code.model.done"].tap()
+        XCTAssertEqual(picker.value as? String, "Standard · High")
+        capture(app, "NewSession")
+        let permissions = app.buttons["code.permissions"]
+        permissions.tap()
+        let debug = app.switches["code.allowDebug"].firstMatch
+        XCTAssertTrue(debug.waitForExistence(timeout: 5))
+        XCTAssertEqual(debug.value as? String, "0")
+        debug.tap()
+        capture(app, "Permissions")
+        app.buttons["code.permissions.done"].tap()
+        XCTAssertEqual(permissions.value as? String, "Debugging on for this turn")
+        picker.tap()
+        app.buttons["Focused"].firstMatch.tap()
+        app.buttons["code.model.done"].tap()
+        XCTAssertEqual(permissions.value as? String, "Debugging off")
+    }
+
+    func testModelEffortsAndQueuedOverride() {
+        let app = launchActivity(running: true, tools: true, effort: true)
+        let model = app.buttons["code.followup.model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["code.permissions"].exists)
+        capture(app, "Model")
+        model.tap()
+        XCTAssertTrue(app.buttons["High"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Extra high"].firstMatch.exists)
+        app.buttons["High"].firstMatch.tap()
+        app.buttons["Fast"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Automatic"].firstMatch.waitForNonExistence(timeout: 5))
+        capture(app, "FixedModel")
+        app.buttons["Focused"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Extra high"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["High"].firstMatch.exists)
+        app.buttons["Extra high"].firstMatch.tap()
+        capture(app, "ReasoningLevels")
+        app.buttons["code.model.done"].tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
+        draft.tap()
+        draft.typeText("Check local time.")
+        app.buttons["turn.send"].tap()
+        XCTAssertTrue(app.buttons["turn.queued"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["turn.queued"].label.contains("Focused · Extra high"))
+        capture(app, "QueuedEffort")
+    }
+
+    func testFollowUpEffort() {
+        let app = launchActivity(running: false, tools: true, effort: true)
+        let model = app.buttons["code.followup.model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 6))
+        model.tap()
+        app.buttons["High"].firstMatch.tap()
+        app.buttons["code.model.done"].tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
+        draft.tap()
+        draft.typeText("Run the tests again.")
+        capture(app, "Send")
+        app.buttons["turn.send"].tap()
+        XCTAssertTrue(app.buttons["turn.stop"].waitForExistence(timeout: 8))
+        XCTAssertEqual(model.value as? String, "Standard · High")
+        XCTAssertFalse(app.buttons["code.permissions"].exists)
+        capture(app, "FollowUp")
+    }
+
+    func testApproveOnceAfterReview() {
+        checkApproval(reject: false)
+    }
+
+    func testRejectedProposalRefreshesAfterLostReply() {
+        checkApproval(reject: true)
+    }
+
+    private func checkApproval(reject: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-running",
+                               "--fixture-effort", "--fixture-approval"]
+        if reject { app.launchArguments += ["--fixture-reject", "--fixture-lost-approval"] }
+        app.launch()
+        let card = app.buttons["code.approval"]
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["code.question"].exists)
+        capture(app, "ApprovalCard")
+        card.tap()
+        XCTAssertTrue(app.staticTexts["swift build"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["swift test --filter CalendarTests"].exists)
+        capture(app, "Approval")
+        app.buttons[reject ? "code.approval.reject" : "code.approval.approve"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["turn.stop"].waitForExistence(timeout: 6))
+    }
+
+    func testActivityQuestionAndQueuedFollowUp() {
+        let app = launchActivity(running: true, tools: true)
+        let question = app.buttons["code.question"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Testing meetings that cross midnight."].exists)
+        XCTAssertTrue(app.buttons["turn.stop"].exists)
+        XCTAssertTrue(app.buttons["code.run.context"].exists)
+        capture(app, "Running")
+        question.tap()
+        XCTAssertTrue(app.buttons["Local time"].waitForExistence(timeout: 5))
+        app.buttons["Local time"].tap()
+        capture(app, "Question")
+        app.buttons["code.question.send"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
+        draft.tap()
+        draft.typeText("Check daylight saving time as well.")
+        app.buttons["turn.send"].tap()
+        XCTAssertTrue(app.buttons["turn.queued"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["turn.send"].exists)
+        capture(app, "Queued")
+    }
+
+    func testActivityToolsAndContext() {
+        // XCUI can otherwise choose an edge of these full-width disclosures next to selectable text.
+        func toggle(_ element: XCUIElement) {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let app = launchActivity(running: false, tools: true)
+        let group = app.buttons["code.run.tools"]
+        XCTAssertTrue(group.waitForExistence(timeout: 5))
+        let patch = app.buttons["code.run.patch"]
+        XCTAssertFalse(patch.exists)
+        capture(app, "Activity")
+        toggle(group)
+        XCTAssertTrue(patch.waitForExistence(timeout: 5))
+        capture(app, "Tools")
+        toggle(patch)
+        let added = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Calendar.autoupdatingCurrent'")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 5))
+        capture(app, "Patch")
+        toggle(patch)
+        XCTAssertTrue(added.waitForNonExistence(timeout: 5))
+        let check = app.buttons["code.run.output"]
+        XCTAssertTrue(app.buttons["Copy command"].exists)
+        toggle(check)
+        XCTAssertTrue(app.buttons["Copy output"].waitForExistence(timeout: 5))
+        capture(app, "Output")
+        toggle(check)
+        toggle(group)
+        app.buttons["code.run.context"].tap()
+        let usable = app.descendants(matching: .any).matching(identifier: "code.context.usable").firstMatch
+        XCTAssertTrue(usable.waitForExistence(timeout: 5))
+        XCTAssertEqual(usable.label, "Usable input")
+        XCTAssertEqual(usable.value as? String, 4000.formatted())
+        capture(app, "Context")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertFalse(patch.exists)
+        toggle(group)
+        app.buttons.matching(identifier: "Open Example.swift").firstMatch.tap()
+        XCTAssertTrue(app.buttons["document.edit"].waitForExistence(timeout: 7))
+        capture(app, "OpenFile")
+    }
+
+    func testActivityReasoningAndDetails() {
+        let app = launchActivity(running: false, effort: true)
+        let first = app.staticTexts["The calendar groups events by UTC day. Evening meetings can land on the next date."]
+        XCTAssertFalse(first.exists)
+        let work = app.buttons["code.run.work"]
+        work.tap()
+        XCTAssertTrue(app.staticTexts["Ran 12 calendar tests"].waitForExistence(timeout: 5))
+        capture(app, "Updates")
+        work.tap()
+        XCTAssertEqual(app.buttons["code.run.reasoning"].label, "Show reasoning (2)")
+        app.buttons["code.run.reasoning"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["code.run.compaction"].exists)
+        capture(app, "Reasoning")
+        app.buttons["code.run.options"].tap()
+        app.buttons["Inspect run details"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["calendar-run"].waitForExistence(timeout: 5))
+        let effort = app.descendants(matching: .any).matching(identifier: "code.run.effort").firstMatch
+        XCTAssertEqual(effort.value as? String, "Low")
+        capture(app, "Inspector")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+    }
+
+    func testActivitySendAndStopFollowUp() {
+        let app = launchActivity(running: false, tools: true)
+        XCTAssertTrue(app.buttons["code.run.context"].exists)
+        let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
+        draft.tap()
+        draft.typeText("Verify daylight saving time.")
+        app.buttons["turn.send"].tap()
+        let stop = app.buttons["turn.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["code.run.context"].exists)
+        stop.tap()
+        let confirm = app.buttons["Stop task"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["turn.send"].exists)
+    }
+
     func testRenameAndMoveSessionFromContextMenus() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -10,13 +10,14 @@ struct LinkedTaskRequest: Sendable {
 
     let session: CodeSession
     let action: Action
+    let reasoningEffort: CodeReasoning?
     let requestID: UUID
     let savedCheck: CodeProjects.LinkedCheck?
     let grouped: Bool
 
     init?(
         _ session: CodeSession, catalog: CodeCapabilities, action: Action,
-        savedCheck: CodeProjects.LinkedCheck? = nil, grouped: Bool = false
+        savedCheck: CodeProjects.LinkedCheck? = nil, grouped: Bool = false, reasoningEffort: CodeReasoning? = nil
     ) {
         guard !grouped || savedCheck != nil else { return nil }
         self.grouped = grouped
@@ -33,12 +34,15 @@ struct LinkedTaskRequest: Sendable {
         }
         switch action {
         case .checks:
-            guard catalog.allows(.rerun, for: session) else { return nil }
+            guard reasoningEffort == nil, catalog.allows(.rerun, for: session) else { return nil }
+            self.reasoningEffort = nil
             self.action = .checks
         case .handoff(let prompt, let model):
             let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
             guard Self.models(for: session, catalog: catalog).contains(model),
+                  reasoningEffort.map({ catalog.supports($0, for: model) }) ?? true,
                   !trimmed.isEmpty, prompt.utf16.count <= 4_000 else { return nil }
+            self.reasoningEffort = reasoningEffort
             self.action = .handoff(prompt: trimmed, model: model)
         }
     }

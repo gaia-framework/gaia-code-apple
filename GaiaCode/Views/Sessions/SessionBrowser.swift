@@ -26,7 +26,7 @@ struct SessionBrowser: View {
 
     @ViewBuilder private var sidebarRows: some View {
         if model.renewalRequired {
-            Label("Pairing expired or revoked. Pair again to open your sessions.", systemImage: "lock")
+            Label("This device’s access ended. Reconnect to continue here. Your task history is saved.", systemImage: "lock")
             Button("Pair again", systemImage: "link", action: renew)
         } else if model.failed {
             Text(
@@ -36,6 +36,10 @@ struct SessionBrowser: View {
             Button("Retry") { Task { await load() } }
         } else if model.catalog == nil {
             ProgressView("Loading…")
+        }
+        if model.renewalUnconfirmed {
+            Label("Couldn’t confirm renewed access. Save your edits before pairing expires.", systemImage: "wifi.slash")
+                .font(.callout).foregroundStyle(.secondary)
         }
 
         if let catalog = model.catalog, catalog.canCreate && !catalog.targets.isEmpty {
@@ -97,14 +101,19 @@ struct SessionBrowser: View {
                     LazyVStack(alignment: .leading, spacing: 9) {
                         sidebarRows
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 20)
                     .padding(.vertical, 12)
                 }
                 .frame(width: column.size.width, height: column.size.height)
                 .clipped()
             }
             #else
-            List { sidebarRows.listRowSeparator(.hidden) }
+            List {
+                sidebarRows
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 18))
+            }
             #endif
         }
         .privacySensitive()
@@ -114,6 +123,9 @@ struct SessionBrowser: View {
         .refreshable { await load() }
         .toolbar {
             Menu("Session options", systemImage: "ellipsis") {
+                if !model.renewalRequired, let expiration = workspace.expiration {
+                    Text("Access until \(expiration.formatted(date: .abbreviated, time: .shortened))")
+                }
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
                     .keyboardShortcut("r")
                 Divider()
@@ -205,9 +217,13 @@ struct SessionBrowser: View {
         } else if model.catalog == nil && !model.renewalRequired {
             ProgressView("Loading sessions…")
         } else if model.renewalRequired {
-            ContentUnavailableView(
-                "Access expired", systemImage: "lock",
-                description: Text("Pair again from the sidebar."))
+            ContentUnavailableView {
+                Label("Reconnect to GAIA", systemImage: "lock")
+            } description: {
+                Text("Pairing expired or was revoked. Your task history is saved. Get a new pairing code in GAIA to continue.")
+            } actions: {
+                Button("Pair again", systemImage: "link", action: renew).buttonStyle(.borderedProminent)
+            }
         } else {
             ContentUnavailableView(
                 "Select a session", systemImage: "chevron.left.forwardslash.chevron.right",
@@ -283,12 +299,21 @@ struct SessionBrowser: View {
         }
         .task(id: phase) {
             guard phase == .active else { return }
+            model.recordInteraction()
             if !toolPresented { await load() }
-            guard !Task.isCancelled, let expiration = workspace.expiration else { return }
-            while expiration > Date(), !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(min(3600, max(0, expiration.timeIntervalSinceNow))))
-            }
-            if !Task.isCancelled { model.expire() }
+        }
+        .task(id: phase == .active && !signingOut ? model.accessTimer : nil) {
+            guard phase == .active, !signingOut else { return }
+            await model.watchAccess(workspace)
+        }
+        .simultaneousGesture(TapGesture().onEnded { model.recordInteraction() })
+        .simultaneousGesture(DragGesture().onEnded { _ in model.recordInteraction() })
+        .onChange(of: model.filter) { model.recordInteraction() }
+        .onChange(of: model.panes.coding.draft) { model.recordInteraction() }
+        .onChange(of: model.panes.discussion.draft) { model.recordInteraction() }
+        .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
+        .onChange(of: model.panes.files.current?.model.text) {
+            if model.panes.files.editing { model.recordInteraction() }
         }
         .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
             Button("Keep working", role: .cancel) {}

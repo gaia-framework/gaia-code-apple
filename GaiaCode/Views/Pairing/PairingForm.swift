@@ -9,6 +9,11 @@ struct PairingForm: View {
     @State private var busy = false
     @State private var failure: Field?
 
+    init(address: String = "", paired: @escaping (CodeWorkspaceClient) -> Void) {
+        _address = State(initialValue: address)
+        self.paired = paired
+    }
+
     private enum Field { case server, code }
 
     private func entry(_ binding: Binding<String>) -> Binding<String> {
@@ -102,7 +107,7 @@ struct PairingForm: View {
             }
             #endif
             .interactiveDismissDisabled(busy)
-            .onAppear { focus = .server }
+            .onAppear { focus = address.isEmpty ? .server : .code }
             #if os(macOS)
             .frame(minWidth: 460, idealWidth: 500, minHeight: 300, idealHeight: 400)
             #endif

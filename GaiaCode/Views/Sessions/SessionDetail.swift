@@ -157,7 +157,8 @@ struct SessionDetail: View {
 
     @ViewBuilder private func activity(_ item: CodeSession) -> some View {
         VStack(spacing: 0) {
-            SessionHistory(item: item, showsControls: codingAvailable)
+            SessionHistory(item: item, api: workspace.sessions, openFile: canBrowse ? showFile : nil,
+                           showsControls: codingAvailable)
             if codingAvailable {
                 CodingControls(api: workspace.sessions, session: item, catalog: catalog,
                                files: panes.files, model: panes.coding, focused: $taskFocused,
@@ -300,7 +301,10 @@ struct SessionDetail: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let session {
-                CodeSessionActivity(api: workspace.sessions, session: session, catalog: catalog) { result in
+                CodeSessionActivity(
+                    api: workspace.sessions, session: session, catalog: catalog,
+                    historyVisible: panes.tab == .history
+                ) { result in
                     if let result, let current = self.session, result.supersedes(current) {
                         self.session = result
                         changed(result)

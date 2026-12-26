@@ -75,6 +75,7 @@ struct CodingControls: View {
                             Divider().frame(height: 15).padding(.horizontal, 3)
                         }
                         modelPicker
+                        CodeContextIndicator(session: session) { focused = false }
                     }
                 }
             } else if !session.isActive && model.failure == nil {
@@ -173,7 +174,8 @@ struct CodingControls: View {
                 }
             }
             if let next = session.queuedPrompt, !next.isEmpty {
-                let name = session.queuedModel ?? session.model
+                let queuedModel = session.queuedModel ?? session.model
+                let name = queuedModel + (session.queuedReasoningEffort.map { " · " + CodeReasoning.level($0).title } ?? "")
                 Button { readingQueue = true } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -222,7 +224,20 @@ struct CodingControls: View {
     }
 
     @ViewBuilder private var modelPicker: some View {
-        if !choices.isEmpty || model.modelUnavailable(catalog) {
+        if catalog.reasoningEfforts != nil {
+            let models = choices.contains(session.model) ? choices : [session.model] + choices
+            CodeModelPicker(
+                model: Binding(get: { selection }, set: {
+                    model.choose($0 == session.model ? nil : $0, for: session, catalog: catalog)
+                }),
+                models: models, choices: $model.reasoning, catalog: catalog, previous: session,
+                identifier: "code.followup.model", compact: true, onPresent: { focused = false }
+            )
+            .disabled(model.retry != nil)
+            .onChange(of: model.reasoning.parameter(for: selection, in: catalog, previous: session)) {
+                model.clearDebug()
+            }
+        } else if !choices.isEmpty || model.modelUnavailable(catalog) {
             Menu {
                 Section(queue ? "Model for the follow-up" : "Model for the next turn") {
                     if !choices.contains(session.model) {

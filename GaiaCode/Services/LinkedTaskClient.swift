@@ -24,7 +24,8 @@ extension CodeSessionsClient: LinkedTaskClient {
             // Legacy servers keep the current model when no model is supplied.
             let override = model == request.session.model ? nil : model
             return try await turn(request.session, prompt: prompt, model: override,
-                                  capabilities: catalog, requestId: request.requestID)
+                                  reasoningEffort: request.reasoningEffort, capabilities: catalog,
+                                  requestId: request.requestID)
         }
     }
 }

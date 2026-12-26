@@ -1,3 +1,4 @@
+import GaiaCodeReview
 import GaiaSDK
 import SwiftUI
 
@@ -9,6 +10,7 @@ struct TaskHandoffView: View {
     @FocusState private var editing: Bool
     @State private var instructions = ""
     @State private var chosen: String?
+    @State private var reasoning = CodeReasoningPreferences()
     @State private var discard = false
     @State private var blocked = false
     @State private var verified = false
@@ -25,7 +27,9 @@ struct TaskHandoffView: View {
     private var selected: String { chosen ?? (models.contains(destination.model) ? destination.model : "") }
 
     private var request: LinkedTaskRequest? {
-        LinkedTaskRequest(destination, catalog: model.catalog, action: .handoff(prompt: instructions, model: selected))
+        LinkedTaskRequest(
+            destination, catalog: model.catalog, action: .handoff(prompt: instructions, model: selected),
+            reasoningEffort: reasoning.parameter(for: selected, in: model.catalog, previous: destination))
     }
 
     var body: some View {
@@ -35,12 +39,10 @@ struct TaskHandoffView: View {
                     Text(destination.repository).font(.headline)
                     Label(destination.branch, systemImage: "arrow.triangle.branch")
                     Text("\(destination.title) · \(destination.host)").foregroundStyle(.secondary)
-                    Picker("Agent model", selection: Binding(get: { selected }, set: { chosen = $0 })) {
-                        if selected.isEmpty { Text("Choose a model").tag("") }
-                        ForEach(models, id: \.self) { Text($0).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-                    .accessibilityIdentifier("linked.model")
+                    CodeModelPicker(
+                        model: Binding(get: { selected }, set: { chosen = $0 }),
+                        models: models, choices: $reasoning, catalog: model.catalog,
+                        previous: destination, identifier: "linked.model", onPresent: { editing = false })
                 }
                 Section("Instructions") {
                     TextEditor(text: $instructions).frame(minHeight: 130)

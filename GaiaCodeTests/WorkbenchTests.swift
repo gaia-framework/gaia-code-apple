@@ -5,6 +5,25 @@ import XCTest
 
 final class WorkbenchTests: XCTestCase {
     @MainActor
+    func testRenewalRequiresRecentUseOrSelectedActiveTask() throws {
+        let model = SessionBrowserViewModel()
+        let now = Date()
+        model.recordInteraction(now: now)
+        XCTAssertTrue(model.recentlyUsed(now: now.addingTimeInterval(299)))
+        let idle = now.addingTimeInterval(301)
+        XCTAssertFalse(model.recentlyUsed(now: idle))
+        let running = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: #""state":"review""#, with: #""state":"running""#)
+        let task = try JSONDecoder().decode(CodeSession.self, from: Data(running.utf8))
+        model.items = [task]
+        XCTAssertFalse(model.recentlyUsed(now: idle))
+        model.selected = task.id
+        XCTAssertTrue(model.recentlyUsed(now: idle))
+        model.expire()
+        XCTAssertFalse(model.recentlyUsed(now: idle))
+    }
+
+    @MainActor
     func testPairingValidatesBeforeAnyExchange() async {
         var calls: [URL] = []
         for address in ["invalid", "http://example.test/api/v1", "https://example.test/code"] {
@@ -44,19 +63,36 @@ final class WorkbenchTests: XCTestCase {
         XCTAssertEqual(panes.tab, .side)
         XCTAssertTrue(panes.inspecting)
         panes.discussion.draft = "Check the date change"
+        panes.coding.draft = "Verify the result"
         panes.select(.history)
         XCTAssertTrue(panes.inspecting)
         panes.select(.changes)
         XCTAssertFalse(panes.inspecting)
         browser.selected = "one"
         XCTAssertEqual(browser.panes.discussion.draft, "Check the date change")
+        XCTAssertEqual(browser.panes.coding.draft, "Verify the result")
         browser.selected = "two"
         XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
+        XCTAssertTrue(browser.panes.coding.draft.isEmpty)
         XCTAssertEqual(browser.panes.tab, .changes)
         browser.panes.showInspector(canDiscuss: false)
         XCTAssertEqual(browser.panes.tab, .history)
         browser.expire()
         XCTAssertFalse(browser.panes.inspecting)
+    }
+
+    @MainActor
+    func testRunningSelectionOpensActivityWithoutSwitchingOnUpdates() throws {
+        let browser = SessionBrowserViewModel()
+        let running = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: #""state":"review""#, with: #""state":"running""#)
+        let session = try JSONDecoder().decode(CodeSession.self, from: Data(running.utf8))
+        browser.items = [session]
+        browser.selected = session.id
+        XCTAssertEqual(browser.panes.tab, .history)
+        browser.panes.select(.changes)
+        browser.selected = session.id
+        XCTAssertEqual(browser.panes.tab, .changes)
     }
 
     @MainActor

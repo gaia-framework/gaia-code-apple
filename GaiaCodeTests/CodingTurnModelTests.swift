@@ -8,13 +8,15 @@ private final class TurnFixture: CodingTurnClient {
     var result: Result<CodeSession, Error> = .failure(URLError(.networkConnectionLost))
     var calls: [(route: String, session: CodeSession, prompt: String?, model: String?, debug: Bool, id: UUID)] = []
 
-    func turn(_ session: CodeSession, prompt: String, model: String?, capabilities: CodeCapabilities?,
+    func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
+              capabilities: CodeCapabilities?,
               allowDebug: Bool, requestId: UUID) async throws -> CodeSession {
         calls.append(("turn", session, prompt, model, allowDebug, requestId))
         return try result.get()
     }
 
-    func queue(_ session: CodeSession, prompt: String, model: String?, capabilities: CodeCapabilities,
+    func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
+              capabilities: CodeCapabilities,
                requestId: UUID) async throws -> CodeSession {
         calls.append(("queue", session, prompt, model, false, requestId))
         return try result.get()

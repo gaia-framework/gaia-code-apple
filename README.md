@@ -58,8 +58,15 @@ trusted deployments. Connect before opening local files as pairing
 replaces the offline workspace, including unsaved local notes.
 Before disconnecting, check each edited file for **Draft saved on this
 device**. If recovery is unavailable, copy your edits while you still
-have access. After expiry, choose **Pair again** and use a fresh one-time
-code. Reopen the session and review its latest state before continuing.
+have access. Check **Session options** for the current access deadline.
+The foreground app renews eligible access near that deadline while in use
+or while the selected task is active. It checks again when you return or
+submit a message, sharing simultaneous renewal requests. A temporary connection
+failure schedules a retry while the current grant is valid. No message is
+resent automatically. Idle windows, revocation and the server’s maximum
+lifetime can end access even while a task is running.
+Choose **Pair again** and use a fresh one-time code. The server address is
+prefilled for this reconnect. Reopen the session to continue from its saved history.
 
 Select a session or choose **New session**. Review changes, add a comment
 on the revision or a file and line, rerun checks, and inspect the exact
@@ -67,11 +74,16 @@ commit or push before approving it separately. Actions depend on the
 server’s permissions and the latest session state. Confirm GitHub pushes and
 draft pull requests in Assistant. Pairing never delegates GitHub publication.
 If the server offers multiple coding models, select one when creating the
-session. To continue coding in the same conversation, choose **Activity**
-or **Request changes**. Tap the model name beside **Code** to choose a
-model for the next turn. This menu appears when the server offers multiple
-models and allows switching. Each turn keeps its own model in Activity.
-Models with the same display name show their full identifiers in the menu.
+session. If the server also permits changing models on a follow-up,
+**Request changes** lets you choose another model. The current model is
+preselected when it remains available. Open **Model settings** to choose
+the model and its **Reasoning** level together. Only levels advertised for
+that model are shown. **Automatic** restores the default,
+including when the previous turn used an explicit level. An unsent choice
+stays with its model. You can also choose a level for a queued follow-up or
+linked-task handoff. Open **Inspect run details** on a turn to see the
+recorded model and effort. The context indicator describes the latest
+request’s usable input, separate from cumulative run totals.
 
 If you have pending file edits, choose **Review edits** to reopen the file,
 or **Keep draft on device** to close it after protecting the draft locally.
@@ -172,14 +184,44 @@ or session, right-click on Mac, or open its **…** menu. Rename a project,
 pin a session or choose **Move to project**. Servers that advertise session
 renaming also let you edit a session title while the agent is working.
 
-When the agent asks a **Question**, tap the banner to choose a suggestion,
+When the agent asks a question, tap **Reply requested** to choose a suggestion,
 write a reply, or skip. Choosing a suggestion fills the reply field so you
 can edit it before sending. You can also close the sheet and keep working.
 A reply after the turn finishes may start a follow-up. Skipping never starts
 one. **Activity** shows answered and skipped questions. If sending loses
 its connection, the app checks the latest question before offering to retry.
-During long sessions the status area shows the latest context compaction
-reported by the server.
+
+**Activity** opens automatically when you select a running session or one
+with a pending question. Expand **Working for** or **Worked for** to see
+progress and tool updates. The latest update stays visible during a run.
+**Show reasoning** appears only for public summaries provided by the server.
+The number in parentheses counts summaries in that turn when there are several.
+Compaction markers remain in the turn history. Use **… → Inspect run details**
+to see status, times, model, run ID and any reported token counts.
+
+Expand a group of tool calls to review individual files, statuses and commands.
+Select an edit to see its captured diff or a command to see its output.
+These details load on demand. Use the separate file button to open the
+current version when editing is available. Copy a command or its output
+using the button beside it.
+
+When the latest turn reports context use, the ring by the composer shows
+how much usable input space the last model request used. **≈** marks an
+estimate. Tap the ring for the context window, output reserve, snapshot
+time and measurement details. Run totals remain in **Inspect run details**.
+
+**Approval requested** opens the proposed tool actions for this task.
+Review the repository, branch and host along with each action before
+choosing **Approve once** or **Reject**. Closing the sheet leaves the request
+pending. If a decision cannot be confirmed, the app reads the latest state
+without automatically repeating your decision. Replying to a question
+does not approve a tool action.
+
+Send a follow-up from **Activity**. While the agent is running, the send
+control changes to **Queue follow-up**. Only one follow-up can be queued for
+that run. Its text appears above the keyboard until the server processes it.
+**Stop task** asks for confirmation. **Request changes** on the **Changes**
+tab still provides model selection and debugging options on supported hosts.
 
 **Changes** opens the branch diff. Select a comparison, then expand a file for original
 and current line numbers. Use the comment button on a current branch line
@@ -348,10 +390,10 @@ interactive access. Their availability depends on server capabilities.
 
 ## Debug with a paired workspace
 
-For one agent-assisted turn, choose an eligible target and enable **Allow
-agent debugging this turn** in a new session or follow-up. This permits
+For one agent-assisted turn, choose an eligible target, open **Permissions**
+using the shield and enable **Allow debugging this turn**. This permits
 the model to inspect variables, output and page text in isolation.
-Changing the model or destination resets consent. Queued requests do
+Changing the model, reasoning level or destination resets consent. Queued requests do
 not carry consent. The review shows browser captures with their labels
 and snapshot revisions. The app does not save these images to Photos.
 

@@ -4,12 +4,14 @@ import SwiftUI
 struct CodeHome: View {
     @State private var workspace: CodeWorkspaceClient?
     @State private var pairing = false
+    @State private var reconnectAddress = ""
     @State private var logoutUnconfirmed = false
 
     var body: some View {
         Group {
             if let workspace {
                 SessionBrowser(workspace: workspace, renew: {
+                    reconnectAddress = workspace.apiRoot
                     self.workspace = nil
                     pairing = true
                 }) { revoked in
@@ -21,8 +23,9 @@ struct CodeHome: View {
             }
         }
         .sheet(isPresented: $pairing) {
-            PairingForm {
+            PairingForm(address: reconnectAddress) {
                 workspace = $0
+                reconnectAddress = ""
                 pairing = false
             }
         }

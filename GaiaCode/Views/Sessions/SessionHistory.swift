@@ -4,56 +4,34 @@ import SwiftUI
 
 struct SessionHistory: View {
     let item: CodeSession
+    let api: CodeSessionsClient
+    let openFile: ((String) -> Void)?
+
     var showsControls = false
 
     var body: some View {
         let turns = item.history ?? []
-        ReadingTimeline(revision: item.version) {
-            LazyVStack(alignment: .leading, spacing: 16) {
+        // Opening a long operation should keep its heading visible. New versions still follow the tail.
+        ReadingTimeline(revision: item.version, keepPositionOnResize: true) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 ForEach(turns.indices, id: \.self) { index in
                     let turn = turns[index]
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 6) {
-                            Label("Turn \(index + 1)", systemImage: "bubble.left.and.bubble.right")
-                            if let model = turn.model, !model.isEmpty {
-                                Text("·").accessibilityHidden(true)
-                                Text(verbatim: CodingControls.shortName(model)).help(model)
-                            }
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isHeader)
-                        if let prompt = turn.prompt {
-                            Text(verbatim: prompt)
-                                .padding(.horizontal, 14).padding(.vertical, 10)
-                                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                #if os(macOS)
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityAddTraits(.isStaticText)
-                                #endif
-                                .accessibilityLabel(Text("You: \(prompt)"))
-                        }
-                        CodeClarifications(turn: turn)
-                        if let summary = turn.summary {
-                            CodeMessage(summary)
-                                .accessibilityElement(children: .contain)
-                                .accessibilityLabel("GAIA")
-                        }
-                        Divider()
-                    }
+                    CodeTurnView(turn: turn, api: api, sessionID: item.id,
+                                 latest: index == turns.indices.last, openFile: openFile)
+                        .id(turn.activity?.id ?? "legacy-\(index)")
                 }
-                if !showsControls || !item.isActive { CodeState(item: item) }
-                if let message = item.message, message != turns.last?.summary {
+                if (!showsControls || !item.isActive) && !turns.isEmpty { CodeState(item: item) }
+                if let message = item.message, !message.isEmpty, message != turns.last?.summary,
+                   !item.isActive || turns.last?.activity == nil {
                     CodeMessage(message)
                 } else if turns.isEmpty {
-                    Text("No completed turns yet.").foregroundStyle(.secondary)
+                    CodeState(item: item)
                 }
             }
             .frame(maxWidth: 780, alignment: .leading)
             .textSelection(.enabled)
             .padding()
+            .frame(maxWidth: .infinity)
         }
     }
 }

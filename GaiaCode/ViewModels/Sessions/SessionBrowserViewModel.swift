@@ -1,4 +1,5 @@
 import Foundation
+import GaiaCodeReview
 import GaiaSDK
 import Observation
 
@@ -125,6 +126,9 @@ final class SessionBrowserViewModel {
             }
             if let selected, let files = suspended.removeValue(forKey: Data(selected.utf8)), !files.writes.invalidated {
                 panes.files = files
+            } else if let current = items.first(where: { $0.id == selected }),
+                      current.isActive || current.question != nil || current.approval != nil {
+                panes.select(.history)
             }
         }
     }
@@ -185,9 +189,61 @@ final class SessionBrowserViewModel {
     var creating = false
     var failed = false
     var renewalRequired = false
+    private(set) var renewalUnconfirmed = false
+    private(set) var accessTimer = UUID()
+    @ObservationIgnored private var waitingForUse = false
+    @ObservationIgnored private var lastInteraction = Date()
     var generation = UUID()
     var refreshID = UUID()
     var filter = ""
+
+    var activeTask: Bool {
+        guard let selected else { return false }
+        return items.contains { $0.id == selected && $0.isActive }
+    }
+
+    func recordInteraction(now: Date = Date()) {
+        lastInteraction = now
+        wakeAccessTimer()
+    }
+
+    func wakeAccessTimer() {
+        guard waitingForUse else { return }
+        waitingForUse = false
+        accessTimer = UUID()
+    }
+
+    func recentlyUsed(now: Date) -> Bool {
+        activeTask || (0...300).contains(now.timeIntervalSince(lastInteraction))
+    }
+
+    /// The foreground view owns this task. An idle window sleeps until input or expiry, without a keepalive.
+    func watchAccess(_ workspace: CodeWorkspaceClient) async {
+        waitingForUse = false
+        while !Task.isCancelled, !renewalRequired, let expiration = workspace.expiration {
+            let now = Date()
+            guard expiration > now else { expire(); return }
+            var next = expiration
+            if let due = workspace.renewalDate {
+                if now < due {
+                    next = due
+                } else if recentlyUsed(now: now) {
+                    do {
+                        try await workspace.renewIfDue()
+                        renewalUnconfirmed = false
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        if Self.unauthenticated(error) { expire(); return }
+                        renewalUnconfirmed = true
+                    }
+                    continue
+                } else {
+                    waitingForUse = true
+                }
+            }
+            try? await Task.sleep(for: .seconds(min(3600, max(0, next.timeIntervalSinceNow))))
+        }
+    }
 
     var visible: [CodeSession] {
         items.filter { item in
@@ -214,6 +270,8 @@ final class SessionBrowserViewModel {
     }
 
     func expire() {
+        waitingForUse = false
+        renewalUnconfirmed = false
         clearDocuments()
         generation = UUID()
         items = []
@@ -235,6 +293,7 @@ final class SessionBrowserViewModel {
     }
 
     func load(_ workspace: CodeWorkspaceClient) async {
+        guard !renewalRequired else { return }
         if let expiry = workspace.expiration, expiry <= Date() { expire(); return }
         let token = UUID()
         generation = token
