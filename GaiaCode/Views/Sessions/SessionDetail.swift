@@ -7,7 +7,6 @@ struct SessionDetail: View {
     let id: String
     let catalog: CodeCapabilities
     let panes: SessionPanes
-    @Binding var visibility: NavigationSplitViewVisibility
     @Binding var toolPresented: Bool
     @Binding var preferredWidth: Double
     let refreshID: UUID
@@ -27,8 +26,8 @@ struct SessionDetail: View {
         FileTabStrip(files: panes.files) { tool = .files }
     }
     @State private var session: CodeSession?
-    @State private var visitedDiscussion = false
     @FocusState private var questionFocused: Bool
+    @FocusState private var taskFocused: Bool
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var height
     #endif
@@ -36,6 +35,7 @@ struct SessionDetail: View {
     private func showFile(_ path: String) {
         guard canBrowse else { return }
         questionFocused = false
+        taskFocused = false
         panes.files.open(path, explicit: true)
         if canShowAlongside {
             panes.showInspector(canDiscuss: catalog.sideChat == true)
@@ -45,6 +45,7 @@ struct SessionDetail: View {
     private var focusMode: Bool {
         #if os(iOS)
         height == .compact && ((questionFocused && panes.tab == .side)
+            || (taskFocused && panes.tab == .history)
             || (panes.tab == .changes && canBrowse && (panes.files.editing || browserFocusMode)))
         #else
         false
@@ -58,7 +59,6 @@ struct SessionDetail: View {
     @GestureState private var drag: CGFloat = 0
     @Environment(\.layoutDirection) private var direction
     @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private typealias Pane = SessionPanes.Pane
@@ -78,15 +78,6 @@ struct SessionDetail: View {
                 .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize || (width == .compact && typeSize >= .xxLarge)))
                 .labelsHidden()
                 .disabled(session == nil)
-            }
-            if width != .compact {
-                Button(
-                    visibility == .detailOnly ? "Show sidebar" : "Hide sidebar", systemImage: "sidebar.left"
-                ) {
-                    withAnimation(reduceMotion ? nil : .default) { visibility = visibility == .detailOnly ? .all : .detailOnly }
-                }.labelStyle(.iconOnly)
-                .keyboardShortcut("0")
-                .help(visibility == .detailOnly ? "Show sidebar" : "Hide sidebar")
             }
             if canSplit && !split {
                 Button(panes.files.selected == nil ? "Show changes alongside" : "Show file alongside", systemImage: "sidebar.right") {
@@ -148,6 +139,35 @@ struct SessionDetail: View {
             }
     }
 
+    private func showCoding() {
+        questionFocused = false
+        if canShowAlongside && panes.tab == .changes { panes.inspecting = true }
+        panes.select(.history)
+    }
+
+    private func showQuestions() {
+        taskFocused = false
+        panes.select(.side)
+    }
+
+    private var codingAvailable: Bool {
+        guard let session else { return false }
+        return CodingTurnModel.allowed(session, catalog)
+    }
+
+    @ViewBuilder private func activity(_ item: CodeSession) -> some View {
+        VStack(spacing: 0) {
+            SessionHistory(item: item, showsControls: codingAvailable)
+            if codingAvailable {
+                CodingControls(api: workspace.sessions, session: item, catalog: catalog,
+                               files: panes.files, model: panes.coding, focused: $taskFocused,
+                               compact: focusMode, discuss: catalog.sideChat == true ? showQuestions : nil,
+                               reopen: showFile, refresh: refresh)
+            }
+        }
+        .frame(maxWidth: 820)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let layout = SessionColumns(width: proxy.size.width, preferred: preferredWidth)
@@ -158,7 +178,7 @@ struct SessionDetail: View {
             let showsReview = split || panes.tab == .changes || session == nil
             let browser = panes.files.viewingBrowser && canBrowse ? panes.files.preview : nil
             let activeFile = canBrowse && browser == nil ? panes.files.active : nil
-            let editorFocused = !split && showsReview && panes.files.editing
+            let editorFocused = canBrowse && !split && showsReview && panes.files.editing
             let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
             VStack(spacing: 0) {
                 if !focusMode && !editorFocused {
@@ -186,27 +206,31 @@ struct SessionDetail: View {
                 // Retain one review, including its verification, diff scope and pending actions.
                 ZStack(alignment: .trailing) {
                     ZStack {
-                        if panes.tab == .history, let session { SessionHistory(item: session) }
-                        if (visitedDiscussion || discussing), catalog.sideChat == true, session != nil {
+                        if panes.tab == .history, let session { activity(session) }
+                        if discussing {
                             SideDiscussion(
                                 api: workspace.sessions, id: id, model: panes.discussion, active: discussing,
-                                focused: $questionFocused, focusMode: focusMode, openFile: canBrowse ? showFile : nil
+                                focused: $questionFocused, focusMode: focusMode, openFile: canBrowse ? showFile : nil,
+                                code: codingAvailable ? showCoding : nil
                             )
-                                .onAppear { visitedDiscussion = true }
-                                .paneVisible(discussing)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.trailing, trailing)
                     CodeReviewView(
                         api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID,
-                        isInspector: split,
+                        isInspector: split, submittedTurn: panes.coding.receipt,
+                        requestChanges: showCoding,
+                        // A hidden iOS list can leave a recycled action in the accessibility tree.
+                        showsTaskControls: showsReview && activeFile == nil && browser == nil
+                            && !(panes.tab == .history && codingAvailable),
                         sessionChanged: { item in
                             session = item
                             if let item { changed(item) }
                         }
                     )
                     .frame(width: split ? trailing : proxy.size.width)
+                    .disabled(panes.coding.busy)
                     .paneVisible(showsReview && activeFile == nil && browser == nil)
                     if showsReview, let browser, let session, catalog.allowsShell(session) {
                         BrowserPane(tab: browser, files: panes.files, workspace: workspace, session: session,
@@ -223,6 +247,10 @@ struct SessionDetail: View {
                     }
                     if split { resizeHandle(layout).padding(.trailing, trailing) }
                 }
+            }
+            .onChange(of: panes.tab) {
+                if panes.tab != .history { taskFocused = false }
+                if panes.tab != .side { questionFocused = false }
             }
             .onChange(of: canSplit, initial: true) { canShowAlongside = canSplit }
             .onChange(of: session.map(catalog.allowsShell)) { _, allowed in
@@ -367,6 +395,9 @@ private extension View {
         opacity(visible ? 1 : 0)
             .disabled(!visible)
             .allowsHitTesting(visible)
+            // UIKit can keep a transparent list's recycled cells above the
+            // active editor in the accessibility hit-test order.
+            .zIndex(visible ? 0 : -1)
             .accessibilityHidden(!visible)
     }
 

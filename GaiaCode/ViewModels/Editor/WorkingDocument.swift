@@ -120,7 +120,32 @@ final class SessionFiles {
     var paths: [String] { tabs.map(\.value) }
     var current: WorkingDocument? { active.flatMap { buffers[$0] } }
     var editing: Bool { !viewingBrowser && current?.editing == true }
-    var hasWork: Bool { !suspended.isEmpty || buffers.values.contains(where: \.retained) }
+    var hasWork: Bool {
+        buffers.values.contains(where: \.retained) || suspended.values.contains(where: \.retained)
+    }
+
+    /// Do not expose suspended contents until load() has rechecked the file grant.
+    var pendingEdit: WorkingDocument? {
+        if let open = recent.lazy.compactMap({ self.buffers[$0] }).first(where: \.retained) { return open }
+        return suspended.values.filter(\.retained).min { $0.model.file.path.utf8.lexicographicallyPrecedes($1.model.file.path.utf8) }
+    }
+
+    /// A task that was stopped in another window may no longer allow opening files.
+    /// Close only the requested buffer and only after protecting its current contents.
+    func keepOnDevice(_ document: WorkingDocument) async -> Bool {
+        guard document === pendingEdit, !document.invalidated, !document.busy, !writes.invalidated,
+              document.cleanup == nil, !document.closing else { return false }
+        document.finishing = true
+        defer { document.finishing = false }
+        if document.draft.older != nil {
+            guard !document.model.dirty else { return false }
+        } else {
+            guard await document.draft.flush(document.model) else { return false }
+        }
+        guard !document.invalidated, !writes.invalidated else { return false }
+        finish(document, closing: true, saved: false)
+        return true
+    }
     func document(_ path: FilePath) -> WorkingDocument? { buffers[path] }
 
     func retainsAccess(_ catalog: CodeCapabilities) -> Bool {
@@ -221,7 +246,8 @@ final class SessionFiles {
             }
             return
         }
-        if let existing, !explicit, existing.editing || existing.validatedRefresh == refreshID { return }
+        if let existing, !explicit, existing.model.snapshot.version == session.version,
+           existing.editing || existing.validatedRefresh == refreshID { return }
         let editing = existing?.editing == true
         let mount = existing?.generation
         func valid() -> Bool {
@@ -235,8 +261,11 @@ final class SessionFiles {
             guard valid() else { return }
             requestedReload = nil
             if let retained = suspended.removeValue(forKey: key), !retained.invalidated {
-                buffers[key] = retained
-                return
+                if retained.retained {
+                    buffers[key] = retained
+                    return
+                }
+                retained.purge()
             }
             if let existing, existing.model.file.revision == fresh.file.revision,
                existing.model.snapshot.version == fresh.session.version,

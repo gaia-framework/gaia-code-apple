@@ -20,7 +20,9 @@ struct GaiaCodeApp: App {
             #endif
         }
         #if os(macOS)
+            .defaultSize(width: 1240, height: 780)
             .commands {
+                SessionSidebarCommands()
                 CommandGroup(after: .appInfo) {
                     Button("Check Local Agent Status…") {
                         Task { @MainActor in
@@ -66,3 +68,26 @@ struct GaiaCodeApp: App {
         #endif
     }
 }
+
+#if os(macOS)
+extension FocusedValues {
+    @Entry var sessionsSidebar: Binding<NavigationSplitViewVisibility>?
+}
+
+// The system toolbar item moves between columns. Register the shortcut once
+// for the window so it still works after that toolbar item disappears.
+private struct SessionSidebarCommands: Commands {
+    @FocusedValue(\.sessionsSidebar) private var visibility
+
+    var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            if let visibility {
+                Button(visibility.wrappedValue == .detailOnly ? "Show Sessions Sidebar" : "Hide Sessions Sidebar") {
+                    visibility.wrappedValue = visibility.wrappedValue == .detailOnly ? .all : .detailOnly
+                }
+                .keyboardShortcut("0")
+            }
+        }
+    }
+}
+#endif

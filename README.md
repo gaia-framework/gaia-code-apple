@@ -67,10 +67,26 @@ commit or push before approving it separately. Actions depend on the
 server’s permissions and the latest session state. Confirm GitHub pushes and
 draft pull requests in Assistant. Pairing never delegates GitHub publication.
 If the server offers multiple coding models, select one when creating the
-session. If the server also permits changing models on a follow-up,
-**Request changes** lets you choose another model. The current model is
-preselected when it remains available. Activity shows the model recorded
-with each turn. Review code blocks using **Wrap lines** or horizontal scrolling,
+session. To continue coding in the same conversation, choose **Activity**
+or **Request changes**. Tap the model name beside **Code** to choose a
+model for the next turn. This menu appears when the server offers multiple
+models and allows switching. Each turn keeps its own model in Activity.
+Models with the same display name show their full identifiers in the menu.
+
+If you have pending file edits, choose **Review edits** to reopen the file,
+or **Keep draft on device** to close it after protecting the draft locally.
+Local drafts are excluded from the next task. Save changes to the task
+first if you want the agent to use them.
+
+While the agent is running, **Queue** can hold one follow-up with its own
+model. Choose **Up next** to read the full accepted prompt. The follow-up runs
+after the current turn succeeds. Stopping also cancels queued work.
+Debugging requires consent for a single turn on supported targets.
+Changing models clears that consent. A queued task cannot enable debugging.
+If a request is unconfirmed, check the task before choosing **Retry**.
+Retry uses the original request, including its model and attempt.
+
+Review code blocks using **Wrap lines** or horizontal scrolling,
 then use **Copy code** to copy the source without the Markdown fence.
 Scroll up in a discussion or terminal to read previous output. **Latest**
 returns to the newest response. Command-Return submits a question or task.
@@ -175,15 +191,25 @@ changed, refresh the session before selecting a range again. A commit
 approval still covers the complete reviewed diff, including unstaged changes.
 On Mac, use **Show more lines** to reveal the rest of a long hunk.
 
-Use **Activity** for previous turns or **Discuss** for a read-only question
-about the session. When there’s room on Mac or iPad, choose **Show changes
+Switch between **Code** in **Activity** and **Ask only** in **Discuss**
+from the composer or the session tabs. Coding can change files and run
+checks. Questions are read-only and use the server’s discussion model.
+Each mode keeps a separate draft. Return inserts a line break. Use the up arrow or press
+⌘Return in the composer to ask. Choose **Expand composer** for more writing
+space. Collapsing it keeps the draft. You can keep typing while GAIA answers.
+
+When there’s room on Mac or iPad, choose **Show changes
 alongside** (⌥⌘I) to keep the diff open beside either view. Drag the divider
 handle to resize it, or double-click or double-tap the handle to reset its
-width. Press ⌘0 to hide or show the session sidebar.
+width. On iPad, tap the sidebar icon next to the sidebar menu to hide
+the session list. Tap **Sessions** at the top left to bring it back without
+closing the file. On Mac, use the sidebar button in the toolbar. With a
+keyboard, press ⌘0 to toggle the session sidebar.
 
 On iPhone and in narrower windows, switch between the tabs to read the diff
-and continue drafting your question. The draft stays with the selected
-session until you leave it. Use Back to return to the list. The sidebar
+and continue writing. Use Back to return to the list. Unsent prompts stay
+in memory for their session in this paired workspace. Closing the window,
+disconnecting or losing access can clear them. The sidebar
 menu contains **Refresh** and **Disconnect**.
 
 **Load older sessions** retrieves another page when available. Search covers

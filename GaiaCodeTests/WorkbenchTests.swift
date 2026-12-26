@@ -217,6 +217,38 @@ final class WorkbenchTests: XCTestCase {
 
     #if DEBUG
     @MainActor
+    func testKeepSuspendedEditForNextTurnReopensOnlyAfterAuthorizedRead() async throws {
+        let workspace = DocumentsPreview.fixtureWorkspace()
+        let catalog = try await workspace.sessions.capabilities()
+        let session = try await workspace.sessions.detail(id: "calendar")
+        let files = SessionFiles()
+        defer { files.invalidate() }
+        let path = FilePath("Example.swift")
+        files.open(path.value)
+        await files.load(path, workspace: workspace, catalog: catalog, session: session, refreshID: UUID())
+        let document = try XCTUnwrap(files.current)
+        let draft = document.model.text + "\n// retained change"
+        document.model.text = draft
+        files.suspend()
+        XCTAssertNil(files.current)
+        XCTAssertTrue(files.pendingEdit === document)
+        XCTAssertTrue(files.hasWork)
+        let kept = await files.keepOnDevice(document)
+        XCTAssertTrue(kept)
+        XCTAssertFalse(files.hasWork)
+        XCTAssertNil(files.pendingEdit)
+        XCTAssertNil(files.writes.receipt)
+        files.open(path.value)
+        XCTAssertNil(files.current)
+        await files.load(path, workspace: workspace, catalog: catalog, session: session, refreshID: UUID())
+        let reopened = try XCTUnwrap(files.current)
+        XCTAssertFalse(reopened === document)
+        XCTAssertEqual(reopened.model.text, draft)
+        XCTAssertTrue(reopened.model.dirty)
+        await reopened.draft.remove()
+    }
+
+    @MainActor
     func testDisconnectFlushesPendingDeletionWhenTextWasReverted() async throws {
         let workspace = DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
@@ -235,9 +267,12 @@ final class WorkbenchTests: XCTestCase {
         document.draft.checkpoint(document.model)
         XCTAssertFalse(document.model.dirty)
         XCTAssertTrue(document.draft.pendingWrite)
+        files.suspend()
         let ready = await files.flushBeforeDisconnect()
         XCTAssertTrue(ready)
         XCTAssertFalse(document.draft.pendingWrite)
+        XCTAssertFalse(files.hasWork)
+        XCTAssertNil(files.pendingEdit)
         let restored = try await EditorDraftStore.shared.read(scope)
         XCTAssertNil(restored)
     }

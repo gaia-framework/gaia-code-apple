@@ -5,16 +5,15 @@
 
     struct DocumentsPreview: View {
         @State private var panes = SessionPanes()
-        @State private var visibility = NavigationSplitViewVisibility.detailOnly
         @State private var toolPresented = false
         @State private var preferredWidth = 0.0
         @State private var refreshID = UUID()
         @State private var items: [CodeSession] = []
-        private let workspace: CodeWorkspaceClient
+        @State private var workspace: CodeWorkspaceClient
         private let catalog: CodeCapabilities
 
         init() {
-            workspace = Self.fixtureWorkspace()
+            _workspace = State(initialValue: Self.fixtureWorkspace())
             catalog = try! JSONDecoder().decode(CodeCapabilities.self, from: DocumentsProtocol.capabilities)
         }
 
@@ -24,7 +23,8 @@
             let host = browser ? "browser.documents.invalid" : "documents.invalid"
             return try! CodeWorkspaceClient(
                 endpoint: URL(string: "https://\(host)/api/v1")!,
-                codeToken: "fixture", expiresAt: nil, session: URLSession(configuration: configuration))
+                codeToken: "fixture-\(UUID().uuidString)", expiresAt: nil,
+                session: URLSession(configuration: configuration))
         }
 
         var body: some View {
@@ -46,16 +46,36 @@
                     api: assistant ? CodeSessionsClient(api: workspace.api) : workspace.sessions,
                     catalog: catalog
                 ) { _ in }
+            } else if CommandLine.arguments.contains("--fixture-workspace") {
+                SessionBrowser(workspace: workspace, renew: {}, disconnected: { _ in })
+                    #if os(macOS)
+                    // Exercise all three columns even when AppKit restores a
+                    // narrow test window from a previous run.
+                    .frame(minWidth: wideFixture ? 1220 : nil, minHeight: wideFixture ? 690 : nil)
+                    .onAppear {
+                        guard wideFixture else { return }
+                        // An enlarged window can otherwise retain its old origin
+                        // with the composer underneath the Dock.
+                        DispatchQueue.main.async { NSApp.windows.first(where: \.canBecomeMain)?.center() }
+                    }
+                    #endif
             } else {
                 session
             }
         }
 
+        #if os(macOS)
+        private var wideFixture: Bool {
+            guard CommandLine.arguments.contains("--fixture-wide"), let screen = NSScreen.main else { return false }
+            return screen.visibleFrame.width >= 1220 && screen.visibleFrame.height >= 750
+        }
+        #endif
+
         private var session: some View {
             NavigationStack {
                 SessionDetail(
                     workspace: workspace, id: "calendar", catalog: catalog, panes: panes,
-                    visibility: $visibility, toolPresented: $toolPresented,
+                    toolPresented: $toolPresented,
                     preferredWidth: $preferredWidth, refreshID: refreshID,
                     refresh: { refreshID = UUID() }, changed: { _ in })
                     .navigationTitle("Session")
@@ -72,13 +92,27 @@
             .flatMap(UUID.init(uuidString:)) ?? UUID()
         static var capabilities: Data { capabilities(browser: FixtureBrowser.enabled) }
 
+        static let turnModels = CommandLine.arguments.contains("--fixture-turns")
+            ? ["openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "google/gemini-3.5-flash"] : []
+
         static func capabilities(browser: Bool) -> Data {
-            let shellGrant = browser ? #","shell":true"# : ""
-            return Data("""
-            {"enabled":true,"version":1,"canCreate":true,"canReview":true,"sideChat":true,"routines":true,"workflows":true,
-             "interactive":true,"questions":true,"renameSessions":true,"draftScope":"fixture-documents-\(scope.uuidString)",
-             "targets":[{"id":"app","name":"Calendar","branch":"main","host":"QA","interactive":true\(shellGrant)}]}
-            """.utf8)
+            var target: [String: Any] = [
+                "id": "app", "name": "Calendar", "branch": "main", "host": "QA", "interactive": true
+            ]
+            var catalog: [String: Any] = [
+                "enabled": true, "version": 1, "canCreate": true, "canReview": true, "sideChat": true,
+                "routines": true, "workflows": true, "interactive": true, "questions": true,
+                "renameSessions": true, "draftScope": "fixture-documents-\(scope.uuidString)"
+            ]
+            if browser { target["shell"] = true }
+            if let model = turnModels.first {
+                target["agentDebug"] = true
+                catalog["model"] = model
+                catalog["models"] = turnModels
+                catalog["turnModels"] = true
+            }
+            catalog["targets"] = [target]
+            return try! JSONSerialization.data(withJSONObject: catalog)
         }
 
         private static let samples = SampleDocuments(browserEnabled: false)
@@ -86,7 +120,12 @@
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-        override func stopLoading() {}
+        private var delayedReply: Task<Void, Never>?
+
+        override func stopLoading() {
+            delayedReply?.cancel()
+        }
+
         override func startLoading() {
             do {
                 guard let url = request.url, url.host == "documents.invalid" || url.host == "browser.documents.invalid",
@@ -95,17 +134,42 @@
                 else { throw URLError(.badURL) }
                 let samples = url.host == "browser.documents.invalid" ? Self.interactive : Self.samples
                 let data = try samples.response(for: request, url: url)
-                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                client?.urlProtocol(self, didLoad: data)
-                client?.urlProtocolDidFinishLoading(self)
+                if url.lastPathComponent == "side", request.httpMethod == "POST",
+                    CommandLine.arguments.contains("--fixture-slow-answer") {
+                    delayedReply = Task { [weak self] in
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                        self?.deliver(data, response: response)
+                    }
+                } else {
+                    deliver(data, response: response)
+                }
             } catch {
                 client?.urlProtocol(self, didFailWithError: error)
             }
+        }
+
+        private func deliver(_ data: Data, response: URLResponse) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
         }
     }
 
     private final class SampleDocuments: @unchecked Sendable {
         private let lock = NSLock()
+        private struct Turn: Equatable {
+            let id: UUID
+            let version: Int
+            let prompt: String
+            let model: String
+            let allowDebug: Bool
+        }
+
+        private var attempt = UUID().uuidString
+        private var stopID: UUID?
+        private var stopped: [Turn] = []
+        private var active: Turn?
+        private var queued: Turn?
         private var version = 1
         private let withQuestion = CommandLine.arguments.contains("--fixture-question")
         private var answered = false
@@ -113,6 +177,7 @@
         private var project = "Schedule"
         private var assigned = false
         private var projectVersion = 0
+        private var discussions: [UUID: [(id: UUID, question: String)]] = [:]
         private var browser = FixtureBrowser()
         private var revisions: [String: Int] = [:]
         private var files = [
@@ -196,6 +261,7 @@
 
         init(browserEnabled: Bool) {
             self.browserEnabled = browserEnabled
+            if !DocumentsProtocol.turnModels.isEmpty { title = "Fix calendar dates" }
             if browserEnabled {
                 files["README.md"] = files["README.md"]?.replacingOccurrences(
                     of: "# Calendar notes\n", with: "# Calendar notes\n\n[Open layout report](./index.html)\n")
@@ -217,7 +283,18 @@
             let result: [String: Any]
             switch url.lastPathComponent {
             case "capabilities": return DocumentsProtocol.capabilities(browser: browserEnabled)
+            case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
             case "calendar": result = session
+            case "turns", "queue", "stop":
+                guard !DocumentsProtocol.turnModels.isEmpty, request.httpMethod == "POST",
+                    url.deletingLastPathComponent().path == "/api/v1/code/sessions/calendar"
+                else { throw URLError(.unsupportedURL) }
+                if url.lastPathComponent == "stop" {
+                    result = try stop(request)
+                } else {
+                    try submit(request, queue: url.lastPathComponent == "queue")
+                    result = session
+                }
             case "projects":
                 result = try projects(request)
             case "rename" where request.httpMethod == "POST":
@@ -253,15 +330,19 @@
             case "tree" where url.pathComponents.contains("debugger"):
                 result = ["files": ["index.html", "src/App.tsx", "tests/App.tsx", "src/Clock.tsx", "sample.csv"]]
             case "tree": result = ["files": files.keys.sorted()]
-            case "side":
-                result = ["messages": [
+            case "side" where url.path == "/api/v1/code/sessions/calendar/side":
+                let initial = [
                     ["question": "Why did Friday’s meeting move to Saturday?",
                      "answer": "The week view grouped meetings by UTC. Your Friday evening call started after midnight UTC."],
                     ["question": "Did the saved meeting time change?",
                      "answer": "No. We only changed how the view groups meetings.\n\n~~~swift\nlet day = Calendar.current.startOfDay(for: date)\n~~~"],
                     ["question": "What did the tests cover?",
                      "answer": "All 12 checks passed across the day, week and month views. See the [test results](report.csv) or [layout report](index.html)."],
-                ]]
+                ]
+                let replies = try discussion(request).map {
+                    ["question": $0.question, "answer": "Calendar checks passed. No files changed."]
+                }
+                result = ["messages": initial + replies]
             case "file" where request.httpMethod == "POST":
                 let saved = try save(request)
                 result = session
@@ -287,6 +368,52 @@
             return try JSONSerialization.data(withJSONObject: result)
         }
 
+        // Leave the attempt running so polling, returning to the session and queueing see the same snapshot.
+        private func submit(_ request: URLRequest, queue: Bool) throws {
+            let body = try Self.payload(request)
+            let defaultModel = queue ? active?.model : (stopped.last?.model ?? DocumentsProtocol.turnModels.first)
+            guard let requestID = body["requestId"] as? String, let id = UUID(uuidString: requestID),
+                let expected = body["version"] as? Int, let raw = body["prompt"] as? String, raw.utf16.count <= 4000,
+                let model = (body["model"] as? String) ?? defaultModel,
+                DocumentsProtocol.turnModels.contains(model)
+            else { throw URLError(.badServerResponse) }
+            let prompt = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !prompt.isEmpty else { throw URLError(.badServerResponse) }
+            let turn = Turn(id: id, version: expected, prompt: prompt, model: model, allowDebug: body["allowDebug"] as? Bool == true)
+            if queue {
+                guard let active, active.id != id, body["attempt"] as? String == attempt, body["allowDebug"] == nil
+                else { throw URLError(.badServerResponse) }
+                if queued == turn { return }
+                guard queued == nil else { throw URLError(.badServerResponse) }
+                queued = turn
+            } else {
+                if active == turn { return }
+                guard active == nil, expected == version else { throw URLError(.badServerResponse) }
+                attempt = UUID().uuidString
+                stopID = nil
+                active = turn
+            }
+            version += 1
+        }
+
+        private func stop(_ request: URLRequest) throws -> [String: Any] {
+            let body = try Self.payload(request)
+            guard let requestID = body["requestId"] as? String, let id = UUID(uuidString: requestID),
+                body["attempt"] as? String == attempt, body["version"] is Int
+            else { throw URLError(.badServerResponse) }
+            if stopID == id { return session }
+            guard let active, active.id != id, queued?.id != id else { throw URLError(.badServerResponse) }
+            stopID = id
+            version += 1
+            let stopping = session
+            // The host acknowledges the stop, then clears pending work before the next poll.
+            stopped.append(active)
+            self.active = nil
+            queued = nil
+            version += 1
+            return stopping
+        }
+
         private func projects(_ request: URLRequest) throws -> [String: Any] {
             if request.httpMethod == "POST" {
                 let update = try Self.payload(request)
@@ -308,6 +435,28 @@
                 "version": projectVersion, "items": assigned ? [assignment] : [],
                 "projects": [["id": "schedule", "name": project, "pinned": false] as [String: Any]]
             ]
+        }
+
+        // Scope replies to this synthetic workspace, even when tests share a process.
+        private func discussion(_ request: URLRequest) throws -> [(id: UUID, question: String)] {
+            let prefix = "Bearer fixture-"
+            guard let marker = request.value(forHTTPHeaderField: "Authorization"), marker.hasPrefix(prefix),
+                let key = UUID(uuidString: String(marker.dropFirst(prefix.count)))
+            else { throw URLError(.badServerResponse) }
+            var replies = discussions[key] ?? []
+            if request.httpMethod == "GET" { return replies }
+            let body = try Self.payload(request)
+            guard request.httpMethod == "POST", let value = body["requestId"] as? String,
+                let id = UUID(uuidString: value), let question = body["question"] as? String,
+                !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { throw URLError(.badServerResponse) }
+            if let prior = replies.first(where: { $0.id == id }) {
+                guard prior.question.utf8.elementsEqual(question.utf8) else { throw URLError(.badServerResponse) }
+            } else {
+                replies.append((id, question))
+                discussions[key] = replies
+            }
+            return replies
         }
 
         private static func payload(_ request: URLRequest) throws -> [String: Any] {
@@ -349,17 +498,37 @@
                  }
 
                 """
+            let initialModel = DocumentsProtocol.turnModels.first ?? "Standard"
+            var history = [["prompt": "Fix the week view.", "summary": "Grouped meetings by local day.", "model": initialModel]]
             var result: [String: Any] = [
                 "id": "calendar", "title": title, "repository": "Calendar",
-                "branch": "fix/local-time", "host": "QA", "model": "Standard", "state": "review",
+                "branch": "fix/local-time", "host": "QA", "model": initialModel, "state": "review",
                 "updatedAt": "2026-01-01T00:00:00Z", "version": version, "targetId": "app",
-                "history": [["prompt": "Fix the week view.", "summary": "Grouped meetings by local day.", "model": "Standard"]],
                 "review": [
                     "revision": "sample-\(version)", "diff": diff, "truncated": false,
                     "files": [["path": "Example.swift", "status": "modified"]],
                     "checks": [["name": "Calendar tests", "status": "passed", "output": "12 tests passed."]],
                 ] as [String: Any],
             ]
+            for turn in stopped {
+                history.append(["prompt": turn.prompt, "model": turn.model, "summary": "Task stopped."])
+            }
+            if let active {
+                history.append(["prompt": active.prompt, "model": active.model])
+                result["state"] = stopID == nil ? "running" : "stopping"
+                result["message"] = stopID == nil ? "Preparing checkout" : "Stopping"
+                result["model"] = active.model
+                result["review"] = nil
+                result["attempt"] = attempt
+                result["queuedPrompt"] = queued?.prompt
+                result["queuedModel"] = queued?.model
+            } else if let last = stopped.last {
+                result["state"] = "stopped"
+                result["message"] = "Task stopped."
+                result["model"] = last.model
+                result["attempt"] = attempt
+            }
+            result["history"] = history
             if withQuestion {
                 result["compaction"] = [
                     "state": answered ? "compacted" : "compacting", "at": "2026-01-01T00:00:00Z"

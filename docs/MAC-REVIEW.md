@@ -72,6 +72,7 @@ xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" \
 | `--ui-test-conversation` | Long history, Latest, rotation, copy and wrap |
 | `--ui-test-editor` | Editing and protected draft recovery |
 | `--ui-test-documents` | Follow the README.md links to report.csv and index.html. Switch Preview and Source, then edit a Markdown block in Page and save to the fixture. |
+| `--ui-test-documents --fixture-workspace --fixture-turns` | Open Fix calendar dates and choose Activity. Change the model, switch to Discuss and back, send a task, select another model and queue one follow-up. Confirm Up next and stop both. Try the debugging consent menu and change models before sending. |
 | `--ui-test-documents --fixture-browser` | Open launch.html for the JavaScript prompt. Try Run app from launch.html, index.html or App.tsx. Check the simulated counter, text and viewport. |
 | `--ui-test-documents --fixture-browser --fixture-shared-terminal` | Check that Stop browser leaves the simulated shared terminal open. |
 | `--ui-test-documents --fixture-next-revision` | Open README.md twice to verify the same tab reads the updated heading. |

@@ -19,8 +19,14 @@ final class SessionPanes {
     enum Pane { case changes, history, side }
     var tab = Pane.changes
     var inspecting = false
-    let discussion = SideDiscussionViewModel()
+    let discussion: SideDiscussionViewModel
+    let coding: CodingTurnModel
     var files = SessionFiles()
+
+    init(discussion: SideDiscussionViewModel? = nil, coding: CodingTurnModel? = nil) {
+        self.discussion = discussion ?? SideDiscussionViewModel()
+        self.coding = coding ?? CodingTurnModel()
+    }
 
     func showInspector(canDiscuss: Bool) {
         if tab == .changes { tab = canDiscuss ? .side : .history }
@@ -38,12 +44,38 @@ final class SessionBrowserViewModel {
     var catalog: CodeCapabilities? {
         didSet {
             guard let oldValue else { return }
-            guard let catalog, oldValue.draftScope.map({ Data($0.utf8) }) == catalog.draftScope.map({ Data($0.utf8) }),
-                  oldValue.interactive != true || catalog.interactive == true else {
+            guard let catalog else { clearDocuments(); return }
+            if oldValue.draftScope.map({ Data($0.utf8) }) != catalog.draftScope.map({ Data($0.utf8) }) {
+                // Clear both sides of the selection before its observer can
+                // save anything from the previous authority into the new one.
+                clearDocuments()
+                items = []
+                selected = nil
+                nextPage = nil
+                creating = false
+                filter = ""
+                return
+            }
+            // A review-only or legacy session need not have a matching target.
+            // Drop only grants actually removed from the previous catalog.
+            let removed = Set(oldValue.targets.map { Data($0.id.utf8) })
+                .subtracting(catalog.targets.map { Data($0.id.utf8) })
+            if !removed.isEmpty {
+                let activeTarget = selected.flatMap { item(for: $0)?.targetId }
+                items.removeAll { row in
+                    row.targetId.map { removed.contains(Data($0.utf8)) } == true
+                }
+                nextPage = nil
+                if let activeTarget, removed.contains(Data(activeTarget.utf8)) {
+                    panes.files.invalidate()
+                    selected = nil
+                }
+            }
+            guard oldValue.interactive != true || catalog.interactive == true else {
                 clearDocuments()
                 return
             }
-            let active = items.first { $0.id == selected }
+            let active = selected.flatMap { item(for: $0) }
             let revoked = !panes.files.tabs.isEmpty && active.map(catalog.allowsDocumentTarget) == false
             if revoked || panes.files.writes.invalidated || !panes.files.retainsAccess(catalog) {
                 panes.files.invalidate()
@@ -53,7 +85,17 @@ final class SessionBrowserViewModel {
                 files.invalidate()
                 suspended.removeValue(forKey: id)
             }
-            if oldValue.sideChat == true && catalog.sideChat != true {
+            // A refreshed grant takes effect before a second page request can
+            // finish. Never bring a draft back after its access was revoked.
+            let lostDiscussion = oldValue.sideChat == true && catalog.sideChat != true
+            let lostCoding = oldValue.canCreate && !catalog.canCreate
+            let lostReview = oldValue.canReview && !catalog.canReview
+            if lostDiscussion || lostCoding || lostReview {
+                drafts.removeAll()
+            } else {
+                drafts = drafts.filter { $0.value.allowed(in: catalog) }
+            }
+            if lostDiscussion || lostCoding || lostReview || active.map({ !Drafts.permitted($0.targetId, catalog) }) == true {
                 let files = panes.files
                 panes = SessionPanes()
                 panes.files = files
@@ -64,12 +106,23 @@ final class SessionBrowserViewModel {
     var nextPage: String?
     var selected: String? {
         didSet {
-            guard selected != oldValue else { return }
+            guard selected.map({ Data($0.utf8) }) != oldValue.map({ Data($0.utf8) }) else { return }
             if let oldValue {
+                if let item = item(for: oldValue), let catalog, Drafts.permitted(item.targetId, catalog),
+                   let draft = Drafts(panes, item: item) {
+                    drafts[Data(oldValue.utf8)] = draft
+                }
                 panes.files.suspend()
                 if panes.files.hasWork { suspended[Data(oldValue.utf8)] = panes.files }
             }
-            panes = SessionPanes()
+            if let selected, let draft = drafts.removeValue(forKey: Data(selected.utf8)),
+               let item = item(for: selected), let catalog, draft.allowed(in: catalog),
+               draft.target == item.targetId.map({ Data($0.utf8) }) {
+                panes = SessionPanes(discussion: draft.discussion, coding: draft.coding)
+                panes.select(draft.tab)
+            } else {
+                panes = SessionPanes()
+            }
             if let selected, let files = suspended.removeValue(forKey: Data(selected.utf8)), !files.writes.invalidated {
                 panes.files = files
             }
@@ -78,7 +131,45 @@ final class SessionBrowserViewModel {
     private(set) var panes = SessionPanes()
     private var suspended = [Data: SessionFiles]()
 
+    private func item(for id: String) -> CodeSession? {
+        items.first { $0.id.utf8.elementsEqual(id.utf8) }
+    }
+
+    // This cache lives only for the paired workspace. Preserve in-flight
+    // receipts and retry keys across Back without retaining view hierarchies.
+    private var drafts = [Data: Drafts]()
+
+    @MainActor private struct Drafts {
+        let coding: CodingTurnModel
+        let discussion: SideDiscussionViewModel
+        let target: Data?
+        let tab: SessionPanes.Pane
+
+        init?(_ panes: SessionPanes, item: CodeSession) {
+            let code = panes.coding
+            let ask = panes.discussion
+            guard !code.draft.isEmpty || code.busy || code.retry != nil || !ask.draft.isEmpty
+                || ask.sending || ask.unconfirmedDraft != nil else { return nil }
+            code.clearDebug()
+            coding = code
+            discussion = ask
+            target = item.targetId.map { Data($0.utf8) }
+            tab = panes.tab
+        }
+
+        static func permitted(_ id: String?, _ catalog: CodeCapabilities) -> Bool {
+            if let id { return !id.isEmpty && catalog.targets.contains { $0.id.utf8.elementsEqual(id.utf8) } }
+            return catalog.targets.isEmpty
+        }
+
+        func allowed(in catalog: CodeCapabilities) -> Bool {
+            if let target { return catalog.targets.contains { target.elementsEqual($0.id.utf8) } }
+            return catalog.targets.isEmpty
+        }
+    }
+
     func clearDocuments() {
+        drafts.removeAll()
         for files in suspended.values { files.invalidate() }
         suspended.removeAll()
         panes.files.invalidate()

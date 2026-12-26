@@ -11,9 +11,10 @@ final class SessionPermissionTests: XCTestCase {
             """.utf8))
     }
 
-    private func session(target: String = "docs", state: String = "review") throws -> CodeSession {
-        try JSONDecoder().decode(CodeSession.self, from: Data("""
-            {"id":"qa","targetId":"\(target)","title":"Documentation","repository":"Docs","branch":"main",
+    private func session(id: String = "qa", target: String? = "docs", state: String = "review") throws -> CodeSession {
+        let targetJSON = target.map { "\"\($0)\"" } ?? "null"
+        return try JSONDecoder().decode(CodeSession.self, from: Data("""
+            {"id":"\(id)","targetId":\(targetJSON),"title":"Documentation","repository":"Docs","branch":"main",
              "host":"QA","model":"fixture","state":"\(state)","version":1,"updatedAt":"2026-01-01T00:00:00Z",
              "review":{"revision":"one","diff":"+Text","truncated":false,"checks":[]}}
             """.utf8))
@@ -28,6 +29,8 @@ final class SessionPermissionTests: XCTestCase {
         previous.open("docs/README.md")
         // Only the capabilities request completes. The session page may fail.
         XCTAssertTrue(try browser.refreshAccess(catalog(editing: false), generation: browser.generation))
+        XCTAssertEqual(browser.selected, "qa")
+        XCTAssertEqual(browser.items.map(\.id), ["qa"])
         XCTAssertTrue(previous.writes.invalidated)
         XCTAssertTrue(previous.paths.isEmpty)
         XCTAssertNil(browser.panes.files.selected)
@@ -53,6 +56,83 @@ final class SessionPermissionTests: XCTestCase {
         XCTAssertTrue(try browser.refreshAccess(catalog(owner: "other"), generation: browser.generation))
         XCTAssertTrue(files.writes.invalidated)
         XCTAssertTrue(browser.panes.files.paths.isEmpty)
+    }
+
+    @MainActor
+    func testScopeChangeClearsSelectionAndCachedDraftsBeforeFetchingPage() throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        let previous = try session(id: "previous")
+        let current = try session()
+        browser.show(previous)
+        browser.panes.discussion.draft = "Previous question"
+        browser.show(current)
+        browser.panes.coding.draft = "Current task"
+        browser.nextPage = "old cursor"
+        browser.filter = "private search"
+        browser.creating = true
+        XCTAssertTrue(try browser.refreshAccess(catalog(owner: "other"), generation: browser.generation))
+        XCTAssertNil(browser.selected)
+        XCTAssertTrue(browser.items.isEmpty)
+        XCTAssertNil(browser.nextPage)
+        XCTAssertTrue(browser.filter.isEmpty)
+        XCTAssertFalse(browser.creating)
+        // The new authority can reuse both task IDs and the same target.
+        browser.show(current)
+        XCTAssertTrue(browser.panes.coding.draft.isEmpty)
+        browser.show(previous)
+        XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
+    }
+
+    @MainActor
+    func testRemovedTargetClearsActiveReviewWithoutDroppingLegacyOrReviewOnlyRows() throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog(target: "café")
+        let revoked = try session(target: "café")
+        browser.items = [try session(id: "legacy", target: nil), try session(id: "shared", target: "other")]
+        browser.show(revoked)
+        browser.panes.discussion.draft = "Private"
+        let files = browser.panes.files
+        files.open("README.md")
+        XCTAssertTrue(try browser.refreshAccess(catalog(target: "cafe\u{301}"), generation: browser.generation))
+        XCTAssertTrue(files.writes.invalidated)
+        XCTAssertNil(browser.selected)
+        XCTAssertEqual(browser.items.map(\.id), ["legacy", "shared"])
+        browser.selected = "shared"
+        XCTAssertTrue(try browser.refreshAccess(catalog(target: "café"), generation: browser.generation))
+        XCTAssertEqual(browser.selected, "shared")
+        browser.show(revoked)
+        XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
+    }
+
+    @MainActor
+    func testSeparateComposerDraftsSurviveBackButNeverRegrantOrExpiry() throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        browser.show(try session())
+        browser.panes.select(.history)
+        browser.panes.coding.draft = "Run the tests"
+        browser.panes.discussion.draft = "What is covered?"
+        browser.selected = nil
+        browser.selected = "other"
+        XCTAssertTrue(browser.panes.coding.draft.isEmpty)
+        XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
+        browser.selected = "qa"
+        XCTAssertEqual(browser.panes.tab, .history)
+        XCTAssertEqual(browser.panes.coding.draft, "Run the tests")
+        XCTAssertEqual(browser.panes.discussion.draft, "What is covered?")
+        browser.selected = nil
+        browser.catalog = try catalog(target: "other")
+        browser.catalog = try catalog()
+        browser.selected = "qa"
+        XCTAssertTrue(browser.panes.coding.draft.isEmpty)
+        XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
+        browser.panes.coding.draft = "Private"
+        browser.selected = nil
+        browser.expire()
+        browser.catalog = try catalog()
+        browser.show(try session())
+        XCTAssertTrue(browser.panes.coding.draft.isEmpty)
     }
 
     func testTargetPermissionUsesExactBytesAndIsIndependentOfCheckState() throws {

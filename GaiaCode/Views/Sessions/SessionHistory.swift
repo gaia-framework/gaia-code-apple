@@ -4,10 +4,11 @@ import SwiftUI
 
 struct SessionHistory: View {
     let item: CodeSession
+    var showsControls = false
 
     var body: some View {
         let turns = item.history ?? []
-        ReadingTimeline(revision: turns.count) {
+        ReadingTimeline(revision: item.version) {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(turns.indices, id: \.self) { index in
                     let turn = turns[index]
@@ -16,7 +17,7 @@ struct SessionHistory: View {
                             Label("Turn \(index + 1)", systemImage: "bubble.left.and.bubble.right")
                             if let model = turn.model, !model.isEmpty {
                                 Text("·").accessibilityHidden(true)
-                                Text(verbatim: model)
+                                Text(verbatim: CodingControls.shortName(model)).help(model)
                             }
                         }
                         .font(.caption.weight(.semibold))
@@ -28,6 +29,10 @@ struct SessionHistory: View {
                                 .padding(.horizontal, 14).padding(.vertical, 10)
                                 .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                                 .frame(maxWidth: .infinity, alignment: .trailing)
+                                #if os(macOS)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityAddTraits(.isStaticText)
+                                #endif
                                 .accessibilityLabel(Text("You: \(prompt)"))
                         }
                         CodeClarifications(turn: turn)
@@ -39,7 +44,7 @@ struct SessionHistory: View {
                         Divider()
                     }
                 }
-                CodeState(item: item)
+                if !showsControls || !item.isActive { CodeState(item: item) }
                 if let message = item.message, message != turns.last?.summary {
                     CodeMessage(message)
                 } else if turns.isEmpty {

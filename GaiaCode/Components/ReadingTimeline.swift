@@ -12,6 +12,10 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     var body: some View {
         ScrollViewReader { reader in
             GeometryReader { viewport in
+                #if os(macOS)
+                let threshold = viewport.size.height + 32
+                let coordinateSpace = space
+                #endif
                 ScrollView {
                     if #available(macOS 15, *) {
                         content()
@@ -21,20 +25,31 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     }
                     Color.clear.frame(height: 1)
                         .id(space)
-                        .background {
-                            GeometryReader { end in
-                                Color.clear.preference(
-                                    key: TimelineEnd.self,
-                                    value: end.frame(in: .named(space)).maxY)
-                            }
+                        #if os(macOS)
+                        .onGeometryChange(for: Bool.self) { end in
+                            end.frame(in: .named(coordinateSpace)).maxY <= threshold
+                        } action: { nearEnd in
+                            followsLatest = nearEnd
                         }
+                        #endif
                 }
                 .coordinateSpace(name: space)
                 .timelineAnchors()
                 .scrollDismissesKeyboard(.interactively)
-                .onPreferenceChange(TimelineEnd.self) { edge in
-                    followsLatest = edge <= viewport.size.height + 32
+                #if os(iOS)
+                // Measure the keyboard resize and distance to the end together.
+                // Separate callbacks can mistake a shorter viewport for a swipe.
+                .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
+                    TimelineViewport(height: geometry.containerSize.height,
+                                     nearEnd: geometry.contentSize.height <= geometry.visibleRect.maxY + 32)
+                } action: { previous, current in
+                    if followsLatest && !current.nearEnd && current.height > 0 && current.height < previous.height {
+                        reader.scrollTo(space, anchor: .bottom)
+                    } else {
+                        followsLatest = current.nearEnd
+                    }
                 }
+                #endif
                 .onChange(of: revision) {
                     if followsLatest { reader.scrollTo(space, anchor: .bottom) }
                 }
@@ -45,7 +60,10 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                                 reader.scrollTo(space, anchor: .bottom)
                             }
                         }
+                        .labelStyle(.iconOnly)
+                        .buttonBorderShape(.circle)
                         .accessibilityLabel("Go to latest")
+                        .help("Go to latest")
                         .buttonStyle(.borderedProminent)
                         .padding(8)
                     }
@@ -66,9 +84,9 @@ private extension View {
     }
 }
 
-private struct TimelineEnd: PreferenceKey {
-    static let defaultValue: CGFloat = .zero
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
+#if os(iOS)
+private struct TimelineViewport: Equatable {
+    let height: CGFloat
+    let nearEnd: Bool
 }
+#endif

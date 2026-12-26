@@ -80,7 +80,7 @@
             func detail() -> some View {
                 NavigationStack {
                     SessionDetail(workspace: workspace, id: session.id, catalog: catalog, panes: panes,
-                                  visibility: .constant(.detailOnly), toolPresented: .constant(false),
+                                  toolPresented: .constant(false),
                                   preferredWidth: .constant(0), refreshID: refreshID,
                                   refresh: {}, changed: { _ in })
                 }
@@ -134,7 +134,7 @@
             func detail() -> some View {
                 NavigationStack {
                     SessionDetail(workspace: workspace, id: session.id, catalog: catalog, panes: panes,
-                                  visibility: .constant(.detailOnly), toolPresented: .constant(false),
+                                  toolPresented: .constant(false),
                                   preferredWidth: .constant(0), refreshID: refreshID,
                                   refresh: {}, changed: { loaded = $0.id == session.id })
                 }

@@ -10,36 +10,19 @@ struct SideDiscussion: View {
     @FocusState.Binding var focused: Bool
     let focusMode: Bool
     var openFile: ((String) -> Void)?
+    var code: (() -> Void)? = nil
 
-    private var dismissKeyboard: some View {
-        Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.bordered)
+    private struct TimelineState: Equatable {
+        let count: Int
+        let waiting: Bool
     }
 
     var body: some View {
-        VStack(spacing: focusMode ? 4 : 12) {
-            if !focusMode {
-                HStack {
-                    Label("Read-only discussion", systemImage: "text.bubble")
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                    if model.busy { ProgressView().controlSize(.small) }
-                    #if os(iOS)
-                    if focused { dismissKeyboard }
-                    #endif
-                    Button("Refresh discussion", systemImage: "arrow.clockwise") {
-                        Task { await model.reload(api, id: id) }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .help("Refresh discussion")
-                    .disabled(model.busy)
-                }
-            }
-            if model.messages.isEmpty {
+        VStack(spacing: focusMode ? 4 : 10) {
+            if model.messages.isEmpty && !model.sending && model.unconfirmedDraft == nil {
                 if model.busy {
-                    Spacer()
+                    ProgressView("Loading discussion…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if model.failure == nil {
                     ContentUnavailableView("Ask about this session", systemImage: "bubble.left.and.text.bubble.right",
                         description: Text("Questions here won’t change files or interrupt the agent."))
@@ -47,11 +30,29 @@ struct SideDiscussion: View {
                     Spacer()
                 }
             } else {
-                ReadingTimeline(revision: model.messages.count) {
+                ReadingTimeline(revision: TimelineState(count: model.messages.count, waiting: model.sending)) {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(model.messages.indices, id: \.self) { index in
                             DiscussionExchange(question: model.messages[index].question, answer: model.messages[index].answer,
                                                openFile: openFile)
+                        }
+                        if let unconfirmed = model.unconfirmedDraft {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label("Unconfirmed text", systemImage: "exclamationmark.bubble")
+                                    .font(.headline)
+                                Text(verbatim: unconfirmed)
+                                HStack {
+                                    Button("Add to draft", action: model.appendUnconfirmedDraft)
+                                    Button("Dismiss", action: model.dismissUnconfirmedDraft)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .padding(12)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        if let pending = model.pendingQuestion {
+                            DiscussionQuestion(question: pending)
+                                .accessibilityHint("Waiting for an answer")
                         }
                     }
                     .textSelection(.enabled)
@@ -62,44 +63,65 @@ struct SideDiscussion: View {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                if focusMode { dismissKeyboard }
-                TextField("Ask about these changes", text: $model.draft, axis: .vertical)
-                    .lineLimit(1...(focusMode ? 2 : 6))
-                    #if os(iOS)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .frame(minHeight: 46)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-                    .contentShape(Rectangle())
-                    .onTapGesture { focused = true }
-                    #else
-                    .textFieldStyle(.roundedBorder)
-                    #endif
-                    .accessibilityIdentifier("session.question")
-                    .focused($focused)
-                    .disabled(model.sending)
-                Button("Ask", systemImage: "arrow.up") {
-                    Task { await model.ask(api, id: id) }
+            MessageComposer(draft: $model.draft, focused: $focused, active: active, compact: focusMode,
+                            intent: .ask, canSend: active && model.canAsk, submit: {
+                Task { await model.ask(api, id: id) }
+            }) {
+                if model.busy {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(model.sending ? "Asking…" : "Refreshing…").lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .font(.callout).foregroundStyle(.secondary).padding(.leading, 10)
+                } else {
+                    ComposerMode(asking: true, switchMode: code)
                 }
-                .labelStyle(.iconOnly)
-                .help("Ask about these changes")
-                .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                #if os(iOS)
-                .buttonBorderShape(.circle)
-                #endif
-                .disabled(model.busy || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer(minLength: 0)
+                Button {
+                    Task { await model.reload(api, id: id) }
+                } label: {
+                    Label("Refresh discussion", systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        #if os(iOS)
+                        .frame(width: 44, height: 44)
+                        #else
+                        .frame(width: 30, height: 30)
+                        #endif
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Refresh discussion")
+                .disabled(model.busy)
+                .accessibilityIdentifier("discussion.refresh")
             }
-            #if os(iOS)
-            .controlSize(.large)
-            #endif
         }
         .padding(.horizontal)
-        .padding(.vertical, focusMode ? 6 : nil)
+        .padding(.top, focusMode ? 2 : 8)
+        .padding(.bottom, focusMode ? 6 : 12)
         .frame(maxWidth: 820)
         .onChange(of: active) { if !active { focused = false } }
         .task(id: active) { if active { await model.reload(api, id: id) } }
+    }
+}
+
+private struct DiscussionQuestion: View {
+    let question: String
+
+    var body: some View {
+        Text(verbatim: question)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            #if os(macOS)
+            // Keep the sender label on its own element. AppKit can recurse
+            // resolving a custom label on a selectable text view after an append.
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            #endif
+            .accessibilityLabel(Text("You: \(question)"))
     }
 }
 
@@ -130,11 +152,7 @@ struct DiscussionExchange: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(verbatim: question)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel(Text("You: \(question)"))
+            DiscussionQuestion(question: question)
             CodeMessage(answer)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .contain)

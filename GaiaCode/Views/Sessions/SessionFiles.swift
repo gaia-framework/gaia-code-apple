@@ -114,7 +114,7 @@ struct FileTabStrip: View {
                     if path != nil || files.paths.isEmpty {
                         Text(verbatim: name)
                             .lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: textWidth)
+                            .frame(maxWidth: path == nil ? nil : textWidth)
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, path == nil ? 8 : 0)

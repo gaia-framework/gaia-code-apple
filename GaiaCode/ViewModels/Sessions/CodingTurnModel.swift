@@ -1,0 +1,249 @@
+import Foundation
+import GaiaSDK
+import Observation
+
+protocol CodingTurnClient: Sendable {
+    func turn(_ session: CodeSession, prompt: String, model: String?, capabilities: CodeCapabilities?,
+              allowDebug: Bool, requestId: UUID) async throws -> CodeSession
+    func queue(_ session: CodeSession, prompt: String, model: String?, capabilities: CodeCapabilities,
+               requestId: UUID) async throws -> CodeSession
+    func stop(_ session: CodeSession, requestId: UUID) async throws -> CodeSession
+}
+extension CodeSessionsClient: CodingTurnClient {}
+
+/// One instance per selected session, independent of its read-only discussion.
+@MainActor @Observable
+final class CodingTurnModel {
+    struct Request {
+        let session: CodeSession
+        let prompt: String
+        let model: String?
+        let debug: Bool
+        let id = UUID()
+        // Each explicit retry reuses the wire ID but authorizes only one new delivery.
+        fileprivate var delivery = UUID()
+        var queued: Bool { session.canQueue }
+    }
+
+    static let limit = 4_000
+    var draft = ""
+    private(set) var choice: String?
+    private(set) var busy = false
+    private(set) var failure: String?
+    private(set) var retry: Request?
+    private(set) var receipt: CodeSession?
+    private var pendingDelivery: UUID?
+    private var debugConsent: Snapshot?
+    private var blocked: (snapshot: Snapshot, deniedModel: String?)?
+    private var stopKey: (snapshot: Snapshot, id: UUID)?
+
+    private struct Snapshot: Equatable {
+        let id: Data
+        let target: Data?
+        let version: Int
+        let model: Data
+        let attempt: Data?
+
+        init(_ session: CodeSession) {
+            id = Data(session.id.utf8)
+            target = session.targetId.map { Data($0.utf8) }
+            version = session.version
+            model = Data(session.model.utf8)
+            attempt = session.attempt.map { Data($0.utf8) }
+        }
+    }
+
+    private static func sameTask(_ lhs: CodeSession, _ rhs: CodeSession) -> Bool {
+        lhs.id.utf8.elementsEqual(rhs.id.utf8)
+            && lhs.targetId.map { Data($0.utf8) } == rhs.targetId.map { Data($0.utf8) }
+    }
+
+    private func current(_ session: CodeSession) -> Bool {
+        guard let receipt else { return true }
+        return Self.sameTask(session, receipt) && session.version >= receipt.version
+    }
+
+    var prompt: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var length: Int { prompt.utf16.count }
+
+    static func allowed(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
+        guard catalog.available, catalog.canCreate, session.version > 0 else { return false }
+        guard let target = session.targetId else { return catalog.targets.isEmpty }
+        return !target.isEmpty && catalog.targets.contains { $0.id.utf8.elementsEqual(target.utf8) }
+    }
+
+    static func routeAvailable(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
+        allowed(session, catalog) && (catalog.allowsQueue(session)
+            || (session.canContinue && session.queuedPrompt?.isEmpty != false))
+    }
+
+    func choose(_ model: String?, for session: CodeSession, catalog: CodeCapabilities) {
+        guard !busy, retry == nil, Self.routeAvailable(session, catalog) else { return }
+        if let model, !catalog.selectableTurnModels.contains(where: { $0.utf8.elementsEqual(model.utf8) }) { return }
+        if let blocked, let denied = blocked.deniedModel, blocked.snapshot == Snapshot(session) {
+            let selected = model ?? session.model
+            guard !selected.utf8.elementsEqual(denied.utf8),
+                  catalog.selectableModels.contains(where: { $0.utf8.elementsEqual(selected.utf8) }) else { return }
+            self.blocked = nil
+            failure = nil
+        }
+        choice = model
+        clearDebug()
+    }
+
+    func reconcile(_ session: CodeSession, catalog: CodeCapabilities) {
+        if !debugEnabled(session, catalog) { clearDebug() }
+        if let blocked, blocked.snapshot.version != session.version {
+            self.blocked = nil
+            failure = nil
+        }
+    }
+
+    func canDebug(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
+        guard let target = session.targetId, session.routine == nil, current(session),
+              Self.allowed(session, catalog), catalog.allowsAgentDebug(targetId: target, task: session)
+        else { return false }
+        return catalog.targets.contains { $0.id.utf8.elementsEqual(target.utf8) && $0.agentDebug == true }
+    }
+
+    func debugEnabled(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
+        guard let debugConsent else { return false }
+        return debugConsent == Snapshot(session) && canDebug(session, catalog)
+    }
+
+    func setDebug(_ value: Bool, session: CodeSession, catalog: CodeCapabilities) {
+        guard !busy, retry == nil else { return }
+        debugConsent = value && canDebug(session, catalog) ? Snapshot(session) : nil
+    }
+
+    /// Also disarms debug retries. Keep an uncertain request until the user
+    /// explicitly keeps the draft, otherwise it could be submitted twice.
+    func clearDebug() {
+        debugConsent = nil
+    }
+
+    func modelUnavailable(_ catalog: CodeCapabilities) -> Bool {
+        guard let choice else { return false }
+        return !catalog.selectableTurnModels.contains { $0.utf8.elementsEqual(choice.utf8) }
+    }
+
+    func canSend(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool) -> Bool {
+        guard !busy, !hasEdits, retry == nil, blocked?.snapshot.version != session.version,
+              current(session), Self.routeAvailable(session, catalog), !modelUnavailable(catalog) else { return false }
+        return !prompt.isEmpty && length <= Self.limit
+    }
+
+    func canRetry(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool) -> Bool {
+        guard let retry, !busy, !hasEdits, Self.allowed(session, catalog),
+              current(session), Self.sameTask(retry.session, session), !modelUnavailable(catalog) else { return false }
+        return !retry.debug || debugEnabled(session, catalog)
+    }
+
+    func forgetRetry() {
+        guard !busy else { return }
+        retry = nil
+        clearDebug()
+        failure = nil
+    }
+
+    /// Capture the intent before leaving the button action. A follow-up must
+    /// never turn into a fresh run if polling advances the session mid-flight.
+    func begin(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool, replay: Bool = false) -> Request? {
+        var request: Request
+        if replay {
+            guard canRetry(session, catalog: catalog, hasEdits: hasEdits), let retry else { return nil }
+            request = retry
+            request.delivery = UUID()
+        } else {
+            guard canSend(session, catalog: catalog, hasEdits: hasEdits) else { return nil }
+            request = Request(session: session, prompt: prompt, model: choice, debug: debugEnabled(session, catalog))
+        }
+        pendingDelivery = request.delivery
+        busy = true
+        failure = nil
+        return request
+    }
+
+    func submit(_ request: Request, using api: any CodingTurnClient, catalog: CodeCapabilities) async {
+        guard pendingDelivery == request.delivery else { return }
+        pendingDelivery = nil
+        defer { busy = false }
+        // The view can reconcile a newer version or lose access before its Task runs.
+        guard Self.routeAvailable(request.session, catalog), !modelUnavailable(catalog),
+              !request.debug || debugEnabled(request.session, catalog) else {
+            clearDebug()
+            failure = "Task or permissions changed. Review the task before sending."
+            return
+        }
+        do {
+            let result: CodeSession
+            if request.queued {
+                result = try await api.queue(request.session, prompt: request.prompt, model: request.model,
+                                             capabilities: catalog, requestId: request.id)
+            } else {
+                result = try await api.turn(request.session, prompt: request.prompt, model: request.model,
+                                            capabilities: catalog, allowDebug: request.debug, requestId: request.id)
+            }
+            guard Self.sameTask(result, request.session), result.version > request.session.version, current(result) else {
+                throw NetworkError.invalidResponse
+            }
+            receipt = result
+            if prompt.utf8.elementsEqual(request.prompt.utf8) { draft = "" }
+            clearDebug()
+            choice = nil
+            retry = nil
+        } catch NetworkError.httpError(403, "Model unavailable"), NetworkError.apiError(403, "Model unavailable", _) {
+            // The host can remove a model without changing this task's version.
+            blocked = (Snapshot(request.session), request.model ?? request.session.model)
+            clearDebug()
+            retry = nil
+            failure = "This model is unavailable. Choose another model."
+        } catch NetworkError.httpError(409, _), NetworkError.apiError(409, _, _) {
+            blocked = (Snapshot(request.session), nil)
+            clearDebug()
+            retry = nil
+            failure = "The session changed. Refresh and review it before sending."
+        } catch {
+            if EditorTaskWrites.denied(error) {
+                clearDebug()
+                retry = nil
+                blocked = (Snapshot(request.session), nil)
+                failure = "Access changed. Refresh the session."
+            } else {
+                retry = request
+                failure = request.queued
+                    ? "Queueing wasn’t confirmed. Check Up next before retrying."
+                    : "Sending wasn’t confirmed. Check Activity before retrying."
+            }
+        }
+    }
+
+    func stop(_ session: CodeSession, using api: any CodingTurnClient, catalog: CodeCapabilities) async {
+        guard !busy, current(session), Self.allowed(session, catalog), session.canStop else { return }
+        busy = true
+        defer { busy = false }
+        let snapshot = Snapshot(session)
+        let prior = stopKey?.snapshot == snapshot ? stopKey?.id : nil
+        let key = prior ?? UUID()
+        stopKey = (snapshot, key)
+        do {
+            let result = try await api.stop(session, requestId: key)
+            guard Self.sameTask(result, session), result.version > session.version else {
+                throw NetworkError.invalidResponse
+            }
+            // A fresh stop acknowledges this attempt. A repeated key can return
+            // the latest snapshot even if another attempt has since started.
+            let sameAttempt = Snapshot(result).attempt == snapshot.attempt
+            let stopped = sameAttempt && (result.state == "stopping" || result.state == "stopped")
+            let advanced = prior != nil && !sameAttempt
+                && result.attempt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                && ["running", "review", "stopping", "stopped", "failed", "blocked"].contains(result.state)
+            guard stopped || advanced else { throw NetworkError.invalidResponse }
+            stopKey = nil
+            receipt = result
+            if retry == nil { failure = nil }
+        } catch {
+            failure = "Stopping wasn’t confirmed. Refresh to check the task."
+        }
+    }
+}

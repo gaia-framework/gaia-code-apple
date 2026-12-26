@@ -16,7 +16,9 @@ struct SessionBrowser: View {
     @SceneStorage("session.inspectorWidth") private var preferredWidth = 0.0
     @Environment(\.horizontalSizeClass) private var width
     @State private var visibility: NavigationSplitViewVisibility = .all
-    #if os(macOS)
+    #if os(iOS)
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #elseif os(macOS)
         @Environment(\.self) private var styles
     #endif
 
@@ -144,11 +146,37 @@ struct SessionBrowser: View {
         #endif
     }
 
+    #if os(iOS)
+    // Keep navigation with the split view even when the detail is empty,
+    // the editor is open or the inspector has replaced the Changes tab.
+    private var sidebarButton: some View {
+        let hidden = visibility == .detailOnly
+        return Button {
+            withAnimation(reduceMotion ? nil : .default) {
+                visibility = hidden ? .all : .detailOnly
+            }
+        } label: {
+            if hidden {
+                HStack(spacing: 6) {
+                    Image(systemName: "sidebar.left")
+                    Text("Sessions")
+                }
+            } else {
+                Image(systemName: "sidebar.left")
+            }
+        }
+        .keyboardShortcut("0")
+        .accessibilityIdentifier("sessions.sidebar")
+        .accessibilityLabel(hidden ? "Show sessions sidebar" : "Hide sessions sidebar")
+        .help(hidden ? "Show sessions sidebar" : "Hide sessions sidebar")
+    }
+    #endif
+
     private var detail: some View {
         Group {
             if let selected = model.selected, let catalog = model.catalog {
                 SessionDetail(
-                    workspace: workspace, id: selected, catalog: catalog, panes: model.panes, visibility: $visibility,
+                    workspace: workspace, id: selected, catalog: catalog, panes: model.panes,
                     toolPresented: $toolPresented,
                     preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load
                 ) { version in
@@ -199,6 +227,12 @@ struct SessionBrowser: View {
                     // mirror adjacent diff text beneath a translucent list.
                     sidebar
                         #if os(iOS)
+                            .toolbar(removing: .sidebarToggle)
+                            .toolbar {
+                                if visibility != .detailOnly {
+                                    ToolbarItem { sidebarButton }
+                                }
+                            }
                             .listStyle(.sidebar)
                             .scrollContentBackground(.hidden)
                             .background(Color(uiColor: .secondarySystemGroupedBackground).ignoresSafeArea())
@@ -218,15 +252,25 @@ struct SessionBrowser: View {
                             }
                         #endif
                 } detail: {
-                    if #available(iOS 26, macOS 26, *) {
-                        detail.backgroundExtensionEffect(isEnabled: false)
-                    } else {
-                        detail
+                    Group {
+                        if #available(iOS 26, macOS 26, *) {
+                            detail.backgroundExtensionEffect(isEnabled: false)
+                        } else {
+                            detail
+                        }
                     }
+                    #if os(iOS)
+                    .toolbar {
+                        if visibility == .detailOnly {
+                            ToolbarItem(placement: .topBarLeading) { sidebarButton }
+                        }
+                    }
+                    #endif
                 }
                 .navigationSplitViewStyle(.balanced)
                 #if os(macOS)
                 .toolbarBackground(.hidden, for: .windowToolbar)
+                .focusedSceneValue(\.sessionsSidebar, $visibility)
                 #endif
             }
         }
@@ -268,7 +312,10 @@ struct SessionBrowser: View {
                     models: catalog.selectableModels, catalog: catalog
                 ) { result in
                     model.creating = false
-                    if let result { model.show(result, first: true) }
+                    if let result {
+                        model.show(result, first: true)
+                        model.panes.select(.history)
+                    }
                     Task { await load() }
                 }
             }
