@@ -84,6 +84,21 @@ final class WorkingDocument: Identifiable {
 /// closing or loss of authority can remove a dirty buffer.
 @MainActor @Observable
 final class SessionFiles {
+    var preview: BrowserTab?
+    var viewingBrowser = false
+
+    func presentBrowser() {
+        guard preview != nil, !writes.invalidated else { return }
+        current?.deactivate()
+        viewingBrowser = true
+    }
+
+    func closeBrowser() {
+        preview?.model.invalidate()
+        preview = nil
+        viewingBrowser = false
+    }
+
     private(set) var tabs = [FilePath]()
     private(set) var recent = [FilePath]()
     private(set) var active: FilePath?
@@ -104,7 +119,7 @@ final class SessionFiles {
     var selected: String? { active?.value }
     var paths: [String] { tabs.map(\.value) }
     var current: WorkingDocument? { active.flatMap { buffers[$0] } }
-    var editing: Bool { current?.editing == true }
+    var editing: Bool { !viewingBrowser && current?.editing == true }
     var hasWork: Bool { !suspended.isEmpty || buffers.values.contains(where: \.retained) }
     func document(_ path: FilePath) -> WorkingDocument? { buffers[path] }
 
@@ -132,6 +147,10 @@ final class SessionFiles {
 
     func open(_ path: String?, explicit: Bool = false) {
         guard !writes.invalidated else { return }
+        if viewingBrowser {
+            viewingBrowser = false
+            preview?.model.setVisible(false)
+        }
         let next = path.map(FilePath.init)
         if next != active { current?.deactivate() }
         if let next {
@@ -158,7 +177,7 @@ final class SessionFiles {
         if let document = buffers[key] {
             guard !document.busy else { return }
             if document.retained || document.draft.warning != nil && document.draft.scope != nil {
-                if active != key { open(path) }
+                if active != key || viewingBrowser { open(path) }
                 document.closing = true
                 return
             }
@@ -261,6 +280,7 @@ final class SessionFiles {
     }
 
     func suspend() {
+        closeBrowser()
         requestedReload = nil
         loading = UUID()
         current?.deactivate()
@@ -299,6 +319,7 @@ final class SessionFiles {
     }
 
     func invalidate() {
+        closeBrowser()
         requestedReload = nil
         loading = UUID()
         writes.invalidate()

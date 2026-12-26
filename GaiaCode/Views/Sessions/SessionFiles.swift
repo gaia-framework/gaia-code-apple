@@ -39,6 +39,15 @@ struct FileTabStrip: View {
     let browse: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    @State private var availableWidth: CGFloat = 0
+
+    private var textWidth: CGFloat {
+        let ideal: CGFloat = typeSize.isAccessibilitySize ? 164 : 142
+        guard availableWidth > 0 else { return ideal }
+        let iconAllowance: CGFloat = typeSize.isAccessibilitySize ? 0 : 26
+        return min(ideal, max(56, availableWidth - hitSize - iconAllowance - 12))
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             tab(nil)
@@ -49,9 +58,24 @@ struct FileTabStrip: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
                 .onChange(of: files.active, initial: true) {
                     if let path = files.active { reader.scrollTo(path, anchor: .center) }
                 }
+            }
+            if files.preview != nil {
+                Button(action: files.presentBrowser) {
+                    Label("Browser", systemImage: "globe")
+                        .labelStyle(.iconOnly)
+                        .frame(width: hitSize, height: hitSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(files.viewingBrowser ? Color.accentColor.opacity(0.14) : .clear,
+                            in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityIdentifier("tabs.browser")
+                .accessibilityAddTraits(files.viewingBrowser ? .isSelected : [])
+                .help("Return to browser")
             }
             Button("Open file", systemImage: "plus", action: browse)
                 .labelStyle(.iconOnly)
@@ -72,7 +96,7 @@ struct FileTabStrip: View {
 
     private func tab(_ path: String?) -> some View {
         let key = path.map(FilePath.init)
-        let selected = files.active == key
+        let selected = !files.viewingBrowser && files.active == key
         let name = key.map(files.title) ?? "Changes"
         let document = key.flatMap(files.document)
         return HStack(spacing: 0) {
@@ -90,7 +114,7 @@ struct FileTabStrip: View {
                     if path != nil || files.paths.isEmpty {
                         Text(verbatim: name)
                             .lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: typeSize.isAccessibilitySize ? 164 : 142)
+                            .frame(maxWidth: textWidth)
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, path == nil ? 8 : 0)

@@ -191,6 +191,8 @@ to its working copy. Use **Reload file** on a clean reader to fetch the
 latest version.
 
 - **Markdown** opens as a document with headings, lists, tables and code.
+  Select a relative file link to open another tab in the same task.
+  External links and embedded images stay inert.
   Choose **Edit → Page** to edit one block at a time. **Done** returns to
   the page inside your draft. Only **Save** writes to the repository.
   Use **Source** for raw syntax and unsupported blocks. The preview
@@ -201,7 +203,9 @@ latest version.
   columns and 100,000 cells. Source retains the complete response.
 - **HTML** uses a private static WebKit preview. Inline styling and embedded
   images work. Scripts, navigation, external files and network access are
-  blocked. Use the existing debugger for running a web app on its host.
+  blocked. A page that needs JavaScript may offer **View source** and
+  [**Run app**](#run-an-app-in-the-browser-pane). Opening the file alone
+  never starts the app.
 
 Choose **Source** for plain text or **Edit** to change a file. The source
 editor numbers logical lines and leaves wrapped continuations unnumbered.
@@ -232,12 +236,40 @@ session gets one temporary isolated shell snapshot with no network access.
 The shell retains its working directory and environment across lines.
 Use **Ctrl+C** to interrupt, **Detach** to leave it running, or **End
 terminal** to discard the snapshot immediately. Reopen with the same
-paired credential within five minutes to reconnect. Nothing written in
-the terminal changes the reviewed checkout. Use **Files** for lasting edits.
+paired credential before the session expires. The terminal shows the
+idle timeout when supplied by the host. Terminal changes stay in the
+snapshot. Use **Files** for lasting edits.
 
 The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
+
+## Run an app in the browser pane
+
+In **Files**, open a saved HTML, JavaScript, JSX, TypeScript or TSX entry
+and choose **Run app**. This requires a shell grant and a browser adapter
+that accepts the entry. Resolve any unsaved changes to the entry first.
+Running uses the isolated task snapshot and never saves your draft.
+
+Use the globe in the tab strip to return to the browser. A running browser
+is reused. Stop it before starting a different entry. If a different
+debugger is running, you can cancel the replacement and leave it alone.
+
+- **Capture page** refreshes the image. **Browser options → Live** requests
+  repeated captures. With Live off, a visible pane still checks in on hosts
+  that report an idle timeout. **Page text** shows the host's text summary
+  when available.
+- On hosts with input support, tap a field, type test data into **Insert
+  test text**, then choose **Insert text**. Use **Send Enter** to submit
+  or **Send key** for Tab and other keys. Never enter credentials.
+  In compact layouts, find Back, Forward and Reload in **Browser options**.
+- **Fit pane** follows the available space on hosts with responsive previews.
+  Choose **Desktop** for a 1280 × 720 viewport. Zoom magnifies the capture
+  without resizing the page. Drag at normal size to scroll or zoom in to pan.
+- **Detach** leaves the guest running until the host expires it. **Stop
+  browser** ends the app and closes a dedicated preview session. A shared
+  terminal stays open. If a reply is lost, check the page before repeating
+  input. After expiry, choose **Run app** to start again.
 
 ## Managed workspace tools
 

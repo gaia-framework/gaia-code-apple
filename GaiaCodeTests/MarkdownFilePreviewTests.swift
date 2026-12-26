@@ -32,6 +32,39 @@ final class MarkdownFilePreviewTests: XCTestCase {
         XCTAssertEqual(blocks[5].raw, "~~~swift\nprint(\"test\")\n~~~")
     }
 
+    func testLocalLinksAreRelativeToTheDocumentAndKeepOriginalBytes() throws {
+        let source = """
+        [Weekly **report**](../reports/last%20week.csv#results) and [page](./layout/index.html)
+
+        | Notes |
+        | --- |
+        | [Details](Cafe%CC%81.md) |
+        """
+        let page = try XCTUnwrap(MarkdownPage(source, path: "Docs/Readme.md"))
+        let first = try XCTUnwrap(page.blocks.first)
+        let destinations = first.text.runs.compactMap(\.link)
+        XCTAssertEqual(Set(destinations.compactMap { page.links[$0] }), ["reports/last week.csv", "Docs/layout/index.html"])
+        XCTAssertTrue(destinations.allSatisfy { $0.scheme == "gaia-document" })
+        let cell = try XCTUnwrap(page.blocks.last?.table.last?.first)
+        let target = try XCTUnwrap(cell.runs.compactMap(\.link).first.flatMap { page.links[$0] })
+        XCTAssertEqual(Data(target.utf8), Data("Docs/Cafe\u{301}.md".utf8))
+        XCTAssertEqual(first.raw, Substring(source.prefix(while: { !$0.isNewline })))
+        XCTAssertTrue(try XCTUnwrap(MarkdownPage(source)).links.isEmpty)
+    }
+
+    func testPreviewKeepsExternalSensitiveAndAmbiguousPathsInert() throws {
+        let targets = [
+            "file:///tmp/one.md", "https://example.test", "gaia-document:/0", "//host/path", "/home/source",
+            "javascript:run", "../../escape.md", "../.env", "../.git/config", "sensitive.pem", "id_rsa",
+            "a%5Cb", "%2e%2e/hidden.txt", "a%2fb", "%252e%252e/hidden", "a%00b",
+            "app.html?x=1", "#heading", "./Readme.md", "dir//child", "../", "a/..", "..%20/private", ".git./config",
+        ]
+        let source = targets.map { "[File](\($0))" }.joined(separator: " ") + " ![Picture](image.png)"
+        let page = try XCTUnwrap(MarkdownPage(source, path: "Docs/Readme.md"))
+        XCTAssertTrue(page.links.isEmpty)
+        XCTAssertTrue(page.blocks.flatMap { $0.text.runs }.allSatisfy { $0.link == nil && $0.imageURL == nil })
+    }
+
     func testTableRetainsColumnPositionsAndOriginalMarkup() throws {
         let table = "| Area | Result |\n| --- | --- |\n| | **Pass** |\n| Code | |"
         let block = try XCTUnwrap(MarkdownPage(table)?.blocks.first)

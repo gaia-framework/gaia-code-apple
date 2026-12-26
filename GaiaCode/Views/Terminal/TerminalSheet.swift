@@ -18,6 +18,14 @@ struct TerminalSheet: View {
     @Environment(\.verticalSizeClass) private var height
     private var compactInput: Bool { focused && height == .compact }
 
+    private var lifetime: String {
+        guard let seconds = lease?.idleTimeoutSeconds, seconds > 0 else {
+            return "Temporary snapshot · No network"
+        }
+        let duration = Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated))
+        return "Expires after \(duration) idle · No network"
+    }
+
     private var ready: Bool { !busy && problem == nil && lease != nil && phase == .active }
 
     private var debugOnly: Bool { lease?.debugOnly == true }
@@ -28,13 +36,13 @@ struct TerminalSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: compactInput ? 4 : 10) {
                 if !compactInput {
-                    Label("Temporary snapshot · 5 minutes · No network", systemImage: "clock")
+                    Label(lifetime, systemImage: "clock")
                         .font(.callout.weight(.medium))
                 }
                 if !focused {
                     Text(
                         debugOnly
-                            ? "Debug an isolated copy. Shell access to the Local Agent is unavailable."
+                            ? "Debug an isolated copy. End the debugger session before opening a new terminal."
                             : "Changes are discarded. Output shows the most recent 32 KB. Detach to return before expiration."
                     )
                     .font(.caption).foregroundStyle(.secondary)

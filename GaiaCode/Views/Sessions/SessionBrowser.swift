@@ -84,12 +84,18 @@ struct SessionBrowser: View {
             // AppKit's outline list can reenter row measurement when a search
             // inserts sections of different heights. Keep the split view and
             // let SwiftUI lay out the variable-height rows directly.
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 9) {
-                    sidebarRows
+            // Bound the scroll viewport to the column's safe area. A root
+            // ScrollView can otherwise draw rows behind the clear title bar.
+            GeometryReader { column in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 9) {
+                        sidebarRows
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .frame(width: column.size.width, height: column.size.height)
+                .clipped()
             }
             #else
             List { sidebarRows.listRowSeparator(.hidden) }

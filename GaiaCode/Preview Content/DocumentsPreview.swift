@@ -17,11 +17,12 @@
             catalog = try! JSONDecoder().decode(CodeCapabilities.self, from: DocumentsProtocol.capabilities)
         }
 
-        static func fixtureWorkspace() -> CodeWorkspaceClient {
+        static func fixtureWorkspace(browser: Bool = FixtureBrowser.enabled) -> CodeWorkspaceClient {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [DocumentsProtocol.self]
+            let host = browser ? "browser.documents.invalid" : "documents.invalid"
             return try! CodeWorkspaceClient(
-                endpoint: URL(string: "https://documents.invalid/api/v1")!,
+                endpoint: URL(string: "https://\(host)/api/v1")!,
                 codeToken: "fixture", expiresAt: nil, session: URLSession(configuration: configuration))
         }
 
@@ -56,23 +57,31 @@
     private final class DocumentsProtocol: URLProtocol, @unchecked Sendable {
         private static let scope = ProcessInfo.processInfo.environment["GAIA_EDITOR_TEST_SCOPE"]
             .flatMap(UUID.init(uuidString:)) ?? UUID()
-        static let capabilities = Data("""
+        static var capabilities: Data { capabilities(browser: FixtureBrowser.enabled) }
+
+        static func capabilities(browser: Bool) -> Data {
+            let shellGrant = browser ? #","shell":true"# : ""
+            return Data("""
             {"enabled":true,"version":1,"canCreate":true,"canReview":true,"sideChat":true,"routines":true,"workflows":true,
              "interactive":true,"draftScope":"fixture-documents-\(scope.uuidString)",
-             "targets":[{"id":"app","name":"Calendar","branch":"main","host":"QA","interactive":true}]}
+             "targets":[{"id":"app","name":"Calendar","branch":"main","host":"QA","interactive":true\(shellGrant)}]}
             """.utf8)
-        private static let samples = SampleDocuments()
+        }
+
+        private static let samples = SampleDocuments(browserEnabled: false)
+        private static let interactive = SampleDocuments(browserEnabled: true)
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func stopLoading() {}
         override func startLoading() {
             do {
-                guard let url = request.url, url.host == "documents.invalid",
+                guard let url = request.url, url.host == "documents.invalid" || url.host == "browser.documents.invalid",
                     let response = HTTPURLResponse(
                         url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])
                 else { throw URLError(.badURL) }
-                let data = try Self.samples.response(for: request, url: url)
+                let samples = url.host == "browser.documents.invalid" ? Self.interactive : Self.samples
+                let data = try samples.response(for: request, url: url)
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data)
                 client?.urlProtocolDidFinishLoading(self)
@@ -85,6 +94,7 @@
     private final class SampleDocuments: @unchecked Sendable {
         private let lock = NSLock()
         private var version = 1
+        private var browser = FixtureBrowser()
         private var revisions: [String: Int] = [:]
         private var files = [
             "README.md": """
@@ -163,7 +173,16 @@
 
         private let changeSibling = CommandLine.arguments.contains("--fixture-changed-sibling")
 
-        init() {
+        private let browserEnabled: Bool
+
+        init(browserEnabled: Bool) {
+            self.browserEnabled = browserEnabled
+            if browserEnabled {
+                files["README.md"] = files["README.md"]?.replacingOccurrences(
+                    of: "# Calendar notes\n", with: "# Calendar notes\n\n[Open layout report](./index.html)\n")
+                files["launch.html"] = #"<div id="root"></div><script type="module" src="./App.tsx"></script>"#
+                files["App.tsx"] = "export default function App() { return <h1>Weekly planner</h1> }"
+            }
             guard changeSibling || CommandLine.arguments.contains("--fixture-multifile") else { return }
             files["Alpha.txt"] = ""
             files["Beta.txt"] = ""
@@ -178,8 +197,10 @@
             defer { lock.unlock() }
             let result: [String: Any]
             switch url.lastPathComponent {
-            case "capabilities": return DocumentsProtocol.capabilities
+            case "capabilities": return DocumentsProtocol.capabilities(browser: browserEnabled)
             case "calendar": result = session
+            case "shell" where browserEnabled && request.httpMethod == "POST":
+                result = try browser.respond(Self.payload(request), version: version)
             case "workflow" where request.httpMethod == "GET": result = ["workflow": NSNull()]
             case "routines" where request.httpMethod == "GET":
                 result = ["routines": [
@@ -226,7 +247,7 @@
             return try JSONSerialization.data(withJSONObject: result)
         }
 
-        private func save(_ request: URLRequest) throws -> String {
+        private static func payload(_ request: URLRequest) throws -> [String: Any] {
             let object: Any
             if let body = request.httpBody {
                 object = try JSONSerialization.jsonObject(with: body)
@@ -237,7 +258,13 @@
             } else {
                 throw URLError(.badServerResponse)
             }
-            guard let edit = object as? [String: Any], let path = edit["path"] as? String, files[path] != nil,
+            guard let body = object as? [String: Any] else { throw URLError(.badServerResponse) }
+            return body
+        }
+
+        private func save(_ request: URLRequest) throws -> String {
+            let edit = try Self.payload(request)
+            guard let path = edit["path"] as? String, files[path] != nil,
                 let content = edit["content"] as? String, edit["version"] as? Int == version,
                 edit["revision"] as? String == "file-\(revisions[path] ?? 1)"
             else { throw URLError(.badServerResponse) }

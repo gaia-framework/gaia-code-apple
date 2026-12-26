@@ -69,8 +69,32 @@ Changing a reviewed file invalidates the previous check evidence.
 
 Keep macOS local access behind the independent Agent. Phones and tablets
 edit the remote workspace. A shared link identifies a session and carries
-no grant. The static HTML renderer receives no base URL, tokens or
-workspace access.
+no grant.
+
+## Document previews
+
+[MarkdownFilePreview](GaiaCode/Views/Editor/MarkdownFilePreview.swift)
+maps validated relative links to opaque handles. Only an explicit tap
+opens a task file through the normal tab and authorization path.
+[HTMLFilePreview](GaiaCode/Views/Editor/HTMLFilePreview.swift) uses a
+private WebKit data store with JavaScript and external requests blocked.
+It receives no workspace URL or credentials. App shell detection only
+selects the prompt to display.
+
+[BrowserPreviewModel](GaiaCode/ViewModels/BrowserPreviewModel.swift)
+serializes the paired shell operations for one task and window. **Run app**
+rechecks the grant and saved revision, requests a debug-only lease and
+checks its browser adapter. The returned `debugOnly` flag determines
+whether Stop closes the lease. Recovery reads the current sequence and
+never replays uncertain input. Visible sessions with `idleTimeoutSeconds`
+use idle reads even with Live off. Hiding the pane stops polling.
+
+[BrowserPane](GaiaCode/Views/Terminal/BrowserPane.swift) measures its
+canvas for `browserViewport` hosts. [BrowserFrame](GaiaCode/Models/BrowserFrame.swift)
+decodes bounded JPEGs off the main actor and maps taps through the fitted,
+zoomed image into the guest's acknowledged CSS viewport. Absent dimensions
+use 1280 × 720 without resizing. Enhanced input requires `browserInput`
+on both the adapter and the running browser.
 
 ## Linked task comparison
 

@@ -3,6 +3,22 @@ import XCTest
 @testable import GaiaCode
 
 final class HTMLFilePreviewTests: XCTestCase {
+    func testDistinguishesAnAppShellFromAStaticPageWithScripts() {
+        let entry = """
+            <!doctype html><html><head>
+            <title>Sample</title><style>#app { height: 100% }</style>
+            <SCRIPT TYPE='module' src='/src/main.tsx'></SCRIPT>
+            </head><body><!-- root --><noscript>Enable JavaScript</noscript><div id="app"></div></body></html>
+            """
+        XCTAssertTrue(HTMLFilePreview.needsRuntime(entry))
+        XCTAssertTrue(HTMLFilePreview.needsRuntime("<div>Loading…</div><script>mount()</script>"))
+        XCTAssertFalse(HTMLFilePreview.needsRuntime("<script async src='stats.js'></script><main>Static text</main>"))
+        XCTAssertFalse(HTMLFilePreview.needsRuntime("<img alt='Image'><script>mount()</script>"))
+        XCTAssertFalse(HTMLFilePreview.needsRuntime("<script type='application/ld+json'>{}</script>"))
+        XCTAssertFalse(HTMLFilePreview.needsRuntime("<!-- <script src='app.js'></script> -->"))
+        XCTAssertFalse(HTMLFilePreview.needsRuntime("<div id='app'></div>"))
+    }
+
     @MainActor
     private func waitForPage(_ page: HTMLPreviewPage) async throws {
         for _ in 0..<150 where page.state == .loading {
@@ -18,9 +34,9 @@ final class HTMLFilePreviewTests: XCTestCase {
         XCTAssertFalse(page.webView.configuration.defaultWebpagePreferences.allowsContentJavaScript)
         page.open("""
             <!doctype html><title>Static preview</title>
-            <style>h1 { color: rgb(5, 25, 45) }</style>
-            <h1>Layout</h1>
-            <script>document.title = 'unexpected'</script>
+            <style>:root { --accent: rgb(5, 25, 45) } h1 { color: var(--accent) }</style>
+            <body onload="document.title = 'unexpected'"><h1>Layout</h1>
+            <script>document.title = 'unexpected'</script></body>
             """)
         try await waitForPage(page)
         // Test-only inspection. The preview itself never evaluates script.

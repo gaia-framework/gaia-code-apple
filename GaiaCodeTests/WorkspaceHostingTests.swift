@@ -62,6 +62,55 @@
         }
 
         #if DEBUG
+        func testBrowserPreservesStateAcrossWindowLayouts() async throws {
+            let workspace = DocumentsPreview.fixtureWorkspace(browser: true)
+            let catalog = try await workspace.sessions.capabilities()
+            let session = try await workspace.sessions.detail(id: "calendar")
+            let panes = SessionPanes()
+            let files = panes.files
+            defer { files.invalidate() }
+            let refreshID = UUID()
+            files.open("index.html")
+            await files.load(FilePath("index.html"), workspace: workspace, catalog: catalog,
+                             session: session, refreshID: refreshID)
+            let entry = try XCTUnwrap(files.current)
+            let tab = BrowserTab(entry: entry.model.file.path, saved: entry.model.snapshot)
+            files.preview = tab
+            files.presentBrowser()
+            func detail() -> some View {
+                NavigationStack {
+                    SessionDetail(workspace: workspace, id: session.id, catalog: catalog, panes: panes,
+                                  visibility: .constant(.detailOnly), toolPresented: .constant(false),
+                                  preferredWidth: .constant(0), refreshID: refreshID,
+                                  refresh: {}, changed: { _ in })
+                }
+                .environment(\.scenePhase, .active)
+            }
+            let model = tab.model
+            panes.showInspector(canDiscuss: true)
+            try await render("Browser beside discussion", content: detail(), width: 1160, height: 740, dark: true,
+                             ready: { model.canClick && model.snapshot?.viewport?.width == 568 })
+            let lease = try XCTUnwrap(model.lease?.id)
+            model.setVisible(true)
+            for _ in 0..<40 where !model.canClick { try await Task.sleep(for: .milliseconds(50)) }
+            model.click(x: 100, y: 100)
+            XCTAssertTrue(model.input(.text("Café 🌱")))
+            XCTAssertTrue(model.input(.key("Enter")))
+            for _ in 0..<40 where model.busy { try await Task.sleep(for: .milliseconds(50)) }
+            panes.select(.changes)
+            try await render("Browser full width", content: detail(), width: 780, height: 540, ready: {
+                model.canClick && model.snapshot?.viewport?.width == 780
+            })
+            XCTAssertEqual(model.lease?.id, lease)
+            XCTAssertTrue(model.snapshot?.page?.contains("Counter 1 · Text Café 🌱 · Enter") == true)
+            model.setVisible(true)
+            for _ in 0..<40 where !model.canClick { try await Task.sleep(for: .milliseconds(50)) }
+            model.stop()
+            for _ in 0..<40 where !model.didStop && files.preview != nil { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(model.didStop || files.preview == nil)
+            XCTAssertFalse(entry.model.dirty)
+        }
+
         func testWorkingFilesStayOpenWhenInspectorCollapses() async throws {
             let workspace = DocumentsPreview.fixtureWorkspace()
             let catalog = try await workspace.sessions.capabilities()

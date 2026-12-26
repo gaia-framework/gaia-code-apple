@@ -47,6 +47,15 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
 - **GAIA Code web**. Start a disposable session and inspect the existing app without editing. The configured check verifies only its entry file. Open **Terminal → Debugger** on the managed target. Select Chromium with entry `apps/code-frontend/index.html` and breakpoint source `apps/code-frontend/src/pages/Access.tsx`, line 36 in the demo snapshot. Check the entry and source remain distinct. Start and confirm, inspect the paused frame, continue, request a capture and stop. Test stale output clearing after a new launch. The isolated app has no live sign-in or unrestricted Internet access.
 - The preview has no hosted Git remote. Use synthetic tests for rebase and merge. Review and cancel destructive actions. Paired clients must never offer GitHub push or draft PR creation. Check these actions in the matching Assistant project with controlled responses.
 
+## Interactive browser checks
+
+Use disposable tasks and synthetic input on Mac, iPhone and iPad. Record the task revision before and after. Keep credentials out of the guest and all evidence.
+
+1. Open the **Layout demo** HTML and check static styling. Open `apps/code-frontend/index.html` in **GAIA Code web** and check the JavaScript prompt and **View source**. Verify neither file starts a guest on open. With a local edit pending, check **Run app** is unavailable and the draft stays intact.
+2. On a clean entry choose **Run app**. With a synthetic test page, tap a field, insert Unicode, send Enter, scroll and exercise Back, Forward and Reload. Check **Page text**, keyboard controls and VoiceOver. For a host without enhanced input, verify only supported actions are offered.
+3. With a counter and field populated, turn **Live** off. Rotate, show the keyboard, resize the Mac window and try iPad split view. Check that resizing preserves both values, zoom leaves the CSS viewport unchanged and taps in the margins do nothing. On an idle-timeout host, leave the pane visible and idle for at least 315 seconds, then confirm the values remain and input still works.
+4. Switch tabs and background the app. Check that polling pauses and returning reconnects without restarting. After actual expiry, verify a new run requires a tap. Test **Detach** and reuse, cancel replacing another debugger, then **Stop browser**. Verify a regular terminal can open afterward. Repeat with an existing terminal and check that stopping the browser preserves that terminal.
+
 ## Reproducible iOS fixtures
 
 After installing a Debug build on a disposable simulator, run the example below. Replace the launch arguments with the desired set. Remove all fixture flags before any live test.
@@ -62,7 +71,9 @@ xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" \
 | `--ui-test-workspace --guest --fits` | Same steps, successful fit |
 | `--ui-test-conversation` | Long history, Latest, rotation, copy and wrap |
 | `--ui-test-editor` | Editing and protected draft recovery |
-| `--ui-test-documents` | Open README.md, report.csv and index.html. Switch Preview and Source, then edit a Markdown block in Page and save to the fixture. |
+| `--ui-test-documents` | Follow the README.md links to report.csv and index.html. Switch Preview and Source, then edit a Markdown block in Page and save to the fixture. |
+| `--ui-test-documents --fixture-browser` | Open launch.html for the JavaScript prompt. Try Run app from launch.html, index.html or App.tsx. Check the simulated counter, text and viewport. |
+| `--ui-test-documents --fixture-browser --fixture-shared-terminal` | Check that Stop browser leaves the simulated shared terminal open. |
 | `--ui-test-documents --fixture-next-revision` | Open README.md twice to verify the same tab reads the updated heading. |
 | `--ui-test-documents --fixture-routines` | Build a workflow, refresh, and remove the last routine. |
 | `--ui-test-documents --fixture-routines --fixture-assistant` | Check the shared Assistant scheduling form with synthetic data. |
@@ -70,7 +81,7 @@ xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" \
 | `--ui-test-workspace` or add `--rebase` | Merge resolution or rebase decisions |
 | `--ui-test-workspace` with one of `--debugger`, `--project-launch`, `--browser-debugger` | Adapter controls, separate source, browser evidence |
 
-The document fixtures use a private in-memory session and intercept their own requests. The routine fixtures accept reads only. For a real Mac draft recovery check, run the signed editor tests, then use a disposable pairing to edit a sample file, quit and reopen it. Verify the draft can be recovered only in that scope. Disconnect the test pairing after use.
+The document fixtures use a private in-memory session and intercept their own requests. The browser fixture draws sample captures and echoes actions. It cannot verify actual JavaScript, field focus, browser history or lease expiry. The routine fixtures accept reads only. For a real Mac draft recovery check, run the signed editor tests, then use a disposable pairing to edit a sample file, quit and reopen it. Verify the draft can be recovered only in that scope. Disconnect the test pairing after use.
 
 ## Focus the second pass
 

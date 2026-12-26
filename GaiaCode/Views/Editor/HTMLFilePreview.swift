@@ -5,6 +5,64 @@ struct HTMLFilePreview: View {
     let source: String
     @StateObject private var page = HTMLPreviewPage()
 
+    /// A hint for the reader, never permission to run anything. Prefer the
+    /// static document when we find content or can't classify the markup.
+    nonisolated static func needsRuntime(_ html: String) -> Bool {
+        guard html.utf8.count <= 1_048_576, html.range(of: "<script", options: .caseInsensitive) != nil else {
+            return false
+        }
+        let scanner = Scanner(string: html)
+        scanner.charactersToBeSkipped = nil
+        scanner.caseSensitive = false
+        // Shells have very little markup. Bound synchronous work on long documents.
+        var remainingTags = 512
+        var script = false
+        while !scanner.isAtEnd {
+            guard remainingTags > 0 else { return false }
+            remainingTags -= 1
+            if let text = scanner.scanUpToString("<") {
+                let visible = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !visible.isEmpty && !["loading", "loading…", "loading..."].contains(visible.lowercased()) {
+                    return false
+                }
+            }
+            if scanner.isAtEnd { break }
+            if scanner.scanString("<!--") != nil {
+                _ = scanner.scanUpToString("-->")
+                guard scanner.scanString("-->") != nil else { return false }
+                continue
+            }
+            guard scanner.scanString("<") != nil, let tag = scanner.scanUpToString(">"),
+                  scanner.scanString(">") != nil else { return false }
+            let name = tag.prefix(while: { !$0.isWhitespace && $0 != "/" }).lowercased()
+            switch name {
+            case "img", "svg", "canvas", "video", "audio", "picture", "input", "textarea", "button", "select", "hr":
+                return false
+            case "script", "style", "title", "noscript", "template":
+                let content = scanner.scanUpToString("</\(name)")
+                if name == "script", !script, isJavaScript(tag) {
+                    script = content?.contains(where: { !$0.isWhitespace }) == true
+                        || tag.range(of: #"\ssrc\s*="#, options: [.regularExpression, .caseInsensitive]) != nil
+                }
+                guard scanner.scanString("</\(name)") != nil else { return false }
+                _ = scanner.scanUpToString(">")
+                guard scanner.scanString(">") != nil else { return false }
+            default: break
+            }
+        }
+        return script
+    }
+
+    private nonisolated static func isJavaScript(_ tag: String) -> Bool {
+        guard let type = tag.range(of: #"\stype\s*=\s*"#, options: [.regularExpression, .caseInsensitive]) else {
+            return true
+        }
+        let value = tag[type.upperBound...].drop(while: { $0 == "'" || $0 == "\"" })
+            .prefix(while: { !$0.isWhitespace && $0 != "'" && $0 != "\"" && $0 != ";" }).lowercased()
+        return ["", "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript"]
+            .contains(value)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ZStack {

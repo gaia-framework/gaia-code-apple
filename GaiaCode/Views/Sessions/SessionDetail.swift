@@ -45,11 +45,16 @@ struct SessionDetail: View {
     private var focusMode: Bool {
         #if os(iOS)
         height == .compact && ((questionFocused && panes.tab == .side)
-            || (panes.tab == .changes && canBrowse && panes.files.editing))
+            || (panes.tab == .changes && canBrowse && (panes.files.editing || browserFocusMode)))
         #else
         false
         #endif
     }
+    private var browserFocusMode: Bool {
+        guard panes.files.viewingBrowser, let tab = panes.files.preview else { return false }
+        return tab.enteringText || !tab.showsLandscapeTabs
+    }
+
     @GestureState private var drag: CGFloat = 0
     @Environment(\.layoutDirection) private var direction
     @Environment(\.horizontalSizeClass) private var width
@@ -151,7 +156,8 @@ struct SessionDetail: View {
             let split = canSplit && panes.inspecting && panes.tab != .changes
             let trailing = split ? layout.size(offset: drag) : 0
             let showsReview = split || panes.tab == .changes || session == nil
-            let activeFile = canBrowse ? panes.files.active : nil
+            let browser = panes.files.viewingBrowser && canBrowse ? panes.files.preview : nil
+            let activeFile = canBrowse && browser == nil ? panes.files.active : nil
             let editorFocused = !split && showsReview && panes.files.editing
             let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
             VStack(spacing: 0) {
@@ -172,7 +178,8 @@ struct SessionDetail: View {
                     .padding(.vertical, 9)
                     Divider()
                 }
-                if !split && showsReview && canBrowse && !panes.files.paths.isEmpty {
+                if !split && showsReview && canBrowse && !(focusMode && browserFocusMode)
+                    && (!panes.files.paths.isEmpty || panes.files.preview != nil) {
                     fileTabs.padding(.horizontal, 12).padding(.vertical, 4)
                     Divider()
                 }
@@ -200,8 +207,13 @@ struct SessionDetail: View {
                         }
                     )
                     .frame(width: split ? trailing : proxy.size.width)
-                    .paneVisible(showsReview && activeFile == nil)
-                    if showsReview, let activeFile, let session {
+                    .paneVisible(showsReview && activeFile == nil && browser == nil)
+                    if showsReview, let browser, let session, catalog.allowsShell(session) {
+                        BrowserPane(tab: browser, files: panes.files, workspace: workspace, session: session,
+                                    catalog: catalog, uncovered: tool == nil, debugger: { tool = .shell })
+                            .id(browser.id)
+                            .frame(width: split ? trailing : proxy.size.width)
+                    } else if showsReview, let activeFile, let session {
                         SessionDocument(
                             workspace: workspace, session: session, catalog: catalog, key: activeFile,
                             files: panes.files, refreshID: refreshID
@@ -213,6 +225,9 @@ struct SessionDetail: View {
                 }
             }
             .onChange(of: canSplit, initial: true) { canShowAlongside = canSplit }
+            .onChange(of: session.map(catalog.allowsShell)) { _, allowed in
+                if allowed == false { panes.files.closeBrowser() }
+            }
             .onChange(of: canBrowse) {
                 if !canBrowse, let session, !catalog.allowsDocumentTarget(session) {
                     panes.files.invalidate()

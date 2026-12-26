@@ -1,4 +1,5 @@
 import GaiaCodeReview
+import GaiaSDK
 import SwiftUI
 
 /// Foundation supplies block structure and source lines. Keep the original substrings
@@ -19,17 +20,29 @@ struct MarkdownPage: Sendable {
 
     let source: String
     var blocks: [Block] = []
+    private(set) var links: [URL: String] = [:]
 
-    init?(_ source: String) {
+    init?(_ source: String, path: String? = nil) {
         guard source.utf8.count <= 512 * 1024 else { return nil }
         self.source = source
         let lines = source.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }
         var options = AttributedString.MarkdownParsingOptions()
         options.appliesSourcePositionAttributes = true
         guard var parsed = try? AttributedString(markdown: source, options: options) else { return nil }
-        // A repository can contain arbitrary links and images. Preview only their text.
+        // Never put repository URLs into a system link or load an image. Display only
+        // opaque handles which this page maps to a checked path after a user tap.
+        let candidates = path == nil ? [] : Array(parsed.runs[\.link])
         parsed.link = nil
         parsed.imageURL = nil
+        if let path, CodeDebugger.validPath(path) {
+            for (url, range) in candidates {
+                guard !Task.isCancelled else { return nil }
+                guard let url, let file = Self.file(url, relativeTo: path),
+                      let handle = URL(string: "gaia-document:/\(links.count)") else { continue }
+                links[handle] = file
+                parsed[range].link = handle
+            }
+        }
         var tableID: Int?
         for (intent, range) in parsed.runs[\.presentationIntent] {
             guard !Task.isCancelled, blocks.count < 5_000 else { return nil }
@@ -83,6 +96,34 @@ struct MarkdownPage: Sendable {
             if !inTable { blocks.append(block) }
         }
     }
+
+    /// Resolve literal dot components before opening a tab. Never use the host
+    /// filesystem to resolve paths, or let encoded separators alter the tree.
+    private static func file(_ url: URL, relativeTo document: String) -> String? {
+        guard url.scheme == nil, url.host == nil, url.query == nil, url.baseURL == nil,
+              let encoded = url.relativeString.split(separator: "#", maxSplits: 1,
+                  omittingEmptySubsequences: false).first,
+              !encoded.isEmpty, encoded.utf8.count <= 6_144 else { return nil }
+        let slash = UInt8(ascii: "/")
+        var parts = document.utf8.split(separator: slash).dropLast().map { String(decoding: $0, as: UTF8.self) }
+        let components = encoded.utf8.split(separator: slash, omittingEmptySubsequences: false)
+        for (i, bytes) in components.enumerated() {
+            let part = String(decoding: bytes, as: UTF8.self)
+            if part == "." || part == ".." {
+                guard i < components.count - 1 else { return nil }
+                if part == "..", parts.popLast() == nil { return nil }
+                continue
+            }
+            // Windows worktrees can treat trailing dots and spaces as aliases.
+            guard let name = part.removingPercentEncoding, !name.isEmpty,
+                  name.utf8.last != UInt8(ascii: "."), name.utf8.last != UInt8(ascii: " "),
+                  !name.utf8.contains(where: { "/\\:%".utf8.contains($0) }) else { return nil }
+            parts.append(name)
+        }
+        let path = parts.joined(separator: "/")
+        guard !path.utf8.elementsEqual(document.utf8), CodeDebugger.validPath(path) else { return nil }
+        return path
+    }
 }
 
 struct MarkdownBlockEdit {
@@ -129,6 +170,8 @@ struct MarkdownBlockEdit {
 struct MarkdownFilePreview: View {
     let source: String
     var editing: Binding<String>? = nil
+    var path: String? = nil
+    var openFile: ((String) -> Void)? = nil
     @State private var page: MarkdownPage?
     @State private var unavailable = false
     @State private var active: MarkdownBlockEdit?
@@ -181,13 +224,20 @@ struct MarkdownFilePreview: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("markdown.preview")
+        .environment(\.openURL, OpenURLAction { url in
+            guard editing == nil, let openFile, let page, page.source.utf8.elementsEqual(source.utf8),
+                  let destination = page.links[url] else { return .discarded }
+            openFile(destination)
+            return .handled
+        })
         .onChange(of: source) {
             if let active, !active.document.utf8.elementsEqual(source.utf8) { self.active = nil }
         }
         .onChange(of: editing != nil) { active = nil }
         .task(id: active == nil ? source : nil) {
             guard active == nil, page?.source.utf8.elementsEqual(source.utf8) != true else { return }
-            let job = Task.detached(priority: .userInitiated) { [source] in MarkdownPage(source) }
+            let base = editing == nil && openFile != nil ? path : nil
+            let job = Task.detached(priority: .userInitiated) { [source] in MarkdownPage(source, path: base) }
             let result = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
             guard !Task.isCancelled else { return }
             page = result

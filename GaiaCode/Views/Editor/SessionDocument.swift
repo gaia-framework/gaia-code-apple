@@ -19,7 +19,7 @@ struct SessionDocument: View {
     var body: some View {
         Group {
             if let document = files.document(key), !document.invalidated, !document.model.accessLost {
-                DocumentSurface(document: document, files: files, workspace: workspace)
+                DocumentSurface(document: document, files: files, workspace: workspace, session: session, catalog: catalog)
                     .id(document.id)
             } else if files.failed {
                 ContentUnavailableView {
@@ -45,8 +45,11 @@ private struct DocumentSurface: View {
     @Bindable var document: WorkingDocument
     let files: SessionFiles
     let workspace: CodeWorkspaceClient
+    let session: CodeSession
+    let catalog: CodeCapabilities
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var height
+    @State private var narrowToolbar = false
     @State private var comparing = false
     @State private var copied = false
 
@@ -66,6 +69,7 @@ private struct DocumentSurface: View {
     var body: some View {
         VStack(spacing: 0) {
             controls
+                .onGeometryChange(for: Bool.self) { $0.size.width < 440 } action: { narrowToolbar = $0 }
             Divider()
             if !inlineStatus { status }
             content
@@ -125,7 +129,38 @@ private struct DocumentSurface: View {
                     .accessibilityIdentifier("document.source")
             }
         } else {
-            format.preview(model.text).id(model.file.revision)
+            if format == .markdown {
+                MarkdownFilePreview(source: model.text, path: path) { target in files.open(target, explicit: true) }
+            } else if format == .html && HTMLFilePreview.needsRuntime(model.text) {
+                ScrollView {
+                    ContentUnavailableView {
+                        Label("This page needs JavaScript", systemImage: "globe")
+                    } description: {
+                        if let preview = files.preview {
+                            if (preview.model.snapshot?.path ?? preview.entry) == path {
+                                Text("View this app in the browser. Reading keeps scripts off.")
+                            } else {
+                                Text("Stop the current browser before running this page. Reading keeps scripts off.")
+                            }
+                        } else if !canOfferRun {
+                            Text("Reading keeps scripts off. This page needs an interactive task with browser access.")
+                        } else if !canLaunch {
+                            Text("Save or review your changes before running. Only the saved app can run.")
+                        } else {
+                            Text("Reading keeps scripts off. Run the saved app in an isolated browser to see this page.")
+                        }
+                    } actions: {
+                        if files.preview != nil {
+                            Button("View browser", systemImage: "globe", action: files.presentBrowser)
+                        } else if canOfferRun {
+                            runButton.buttonStyle(.borderedProminent)
+                        }
+                        Button("View source") { files.showSource(true, for: path) }
+                    }
+                }
+            } else {
+                format.preview(model.text).id(model.file.revision)
+            }
         }
     }
 
@@ -140,6 +175,27 @@ private struct DocumentSurface: View {
     private func read() {
         document.deactivate()
         document.editing = false
+    }
+
+    private var canOfferRun: Bool {
+        catalog.allowsShell(session) && BrowserTab.supports(path)
+    }
+
+    private var canLaunch: Bool {
+        !document.busy && !document.hasEdits && !model.needsRefresh && document.cleanup == nil
+            && !model.accessLost && model.snapshot.version == session.version
+            && model.snapshot.review?.revision == session.review?.revision
+    }
+
+    private var runButton: some View {
+        Button("Run app", systemImage: "play.fill") {
+            guard canLaunch else { return }
+            if files.preview == nil { files.preview = BrowserTab(entry: path, saved: model.snapshot) }
+            files.presentBrowser()
+        }
+        .disabled(!canLaunch)
+        .accessibilityIdentifier("browser.run")
+        .help(canLaunch ? "Run the saved app in an isolated browser" : "Save or review your changes before running")
     }
 
     private var controls: some View {
@@ -162,7 +218,7 @@ private struct DocumentSurface: View {
                         Text("Source").tag(true)
                     }
                     .labelsHidden()
-                    .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize))
+                    .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize || (canOfferRun && files.preview == nil && narrowToolbar)))
                     .frame(maxWidth: 210)
                 }
             } else {
@@ -187,6 +243,13 @@ private struct DocumentSurface: View {
                 }
             }
             Spacer(minLength: 0)
+            if canOfferRun && files.preview == nil && !document.editing
+                && (format != .html || isSource || !HTMLFilePreview.needsRuntime(model.text)) {
+                ViewThatFits(in: .horizontal) {
+                    runButton.fixedSize()
+                    runButton.labelStyle(.iconOnly)
+                }
+            }
             options
             if document.editing {
                 Button("Save") { save(closing: false) }
@@ -217,6 +280,10 @@ private struct DocumentSurface: View {
             Text(verbatim: path)
             if document.editing {
                 Button("Return to reader", systemImage: "doc.text", action: read)
+            }
+            if canOfferRun && files.preview == nil {
+                runButton
+                if !canLaunch { Text("Save or review your changes before running.") }
             }
             Button("Copy contents", systemImage: "doc.on.doc", action: copy)
             if !document.editing && format != .source && isSource {
