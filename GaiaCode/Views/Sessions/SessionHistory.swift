@@ -124,7 +124,10 @@ struct SessionHistory: View {
         } else if page.turns.isEmpty && !item.isActive {
             Text("No messages yet.").foregroundStyle(.secondary)
         }
-        if !showsControls || !item.isActive { CodeState(item: item) }
+        // A terminal activity already names the outcome and elapsed time.
+        let outcomeShown = (item.state == "stopped" || item.state == "failed")
+            && page.turns.last?.activity?.status == item.state
+        if !outcomeShown && (!showsControls || !item.isActive) { CodeState(item: item) }
         if let call, let speech {
             VoiceTranscript(call: call, speech: speech, insert: insert)
         }

@@ -11,6 +11,7 @@ protocol CodingTurnClient: Sendable {
               capabilities: CodeCapabilities,
                requestId: UUID) async throws -> CodeSession
     func stop(_ session: CodeSession, requestId: UUID) async throws -> CodeSession
+    func detail(id: String) async throws -> CodeSession
 }
 extension CodeSessionsClient: CodingTurnClient {}
 
@@ -35,7 +36,12 @@ final class CodingTurnModel {
     var reasoning = CodeReasoningPreferences()
     private(set) var choice: String?
     private(set) var busy = false
-    private(set) var failure: String?
+    private(set) var stopping = false
+    private(set) var stopFailure: String?
+    private var submissionFailure: String?
+
+    var failure: String? { stopFailure ?? submissionFailure }
+
     private(set) var retry: Request?
     private(set) var receipt: CodeSession?
     private var pendingDelivery: UUID?
@@ -93,13 +99,19 @@ final class CodingTurnModel {
             guard !selected.utf8.elementsEqual(denied.utf8),
                   catalog.selectableModels.contains(where: { $0.utf8.elementsEqual(selected.utf8) }) else { return }
             self.blocked = nil
-            failure = nil
+            submissionFailure = nil
         }
         choice = model
         clearDebug()
     }
 
     func reconcile(_ session: CodeSession, catalog: CodeCapabilities) {
+        // Polling can confirm a lost reply before or after the detail read.
+        // Retire only this stop warning, never an unrelated pending delivery.
+        if let stopKey, resolvesStop(session, for: stopKey.snapshot) {
+            self.stopKey = nil
+            stopFailure = nil
+        }
         if !debugEnabled(session, catalog) { clearDebug() }
         if let selection, selection.snapshot != Snapshot(session) || selection.value != permissions(session, catalog) {
             self.selection = nil
@@ -107,7 +119,7 @@ final class CodingTurnModel {
         if session.permissions?.active != true { revocationError = nil }
         if let blocked, blocked.snapshot.version != session.version {
             self.blocked = nil
-            failure = nil
+            submissionFailure = nil
         }
     }
 
@@ -194,7 +206,7 @@ final class CodingTurnModel {
         guard !busy else { return }
         retry = nil
         clearDebug()
-        failure = nil
+        submissionFailure = nil
     }
 
     /// Capture the intent before leaving the button action. A follow-up must
@@ -214,7 +226,7 @@ final class CodingTurnModel {
         }
         pendingDelivery = request.delivery
         busy = true
-        failure = nil
+        submissionFailure = nil
         return request
     }
 
@@ -227,7 +239,7 @@ final class CodingTurnModel {
               !request.debug || debugEnabled(request.session, catalog),
               request.permissions?.active != true || request.permissions == permissions(request.session, catalog) else {
             clearDebug()
-            failure = "Task or permissions changed. Review the task before sending."
+            submissionFailure = "Task or permissions changed. Review the task before sending."
             return
         }
         do {
@@ -256,53 +268,87 @@ final class CodingTurnModel {
             blocked = (Snapshot(request.session), request.model ?? request.session.model)
             clearDebug()
             retry = nil
-            failure = "This model is unavailable. Choose another model."
+            submissionFailure = "This model is unavailable. Choose another model."
         } catch NetworkError.httpError(409, _), NetworkError.apiError(409, _, _) {
             blocked = (Snapshot(request.session), nil)
             clearDebug()
             retry = nil
-            failure = "The session changed. Refresh and review it before sending."
+            submissionFailure = "The session changed. Refresh and review it before sending."
         } catch {
             if EditorTaskWrites.denied(error) {
                 clearDebug()
                 retry = nil
                 blocked = (Snapshot(request.session), nil)
-                failure = "Access changed. Refresh the session."
+                submissionFailure = "Access changed. Refresh the session."
             } else {
                 retry = request
-                failure = request.queued
+                submissionFailure = request.queued
                     ? "Queueing wasn’t confirmed. Check Up next before retrying."
                     : "Sending wasn’t confirmed. Check Activity before retrying."
             }
         }
     }
 
+    /// A different attempt or a natural completion makes the old stop request
+    /// obsolete. Show the observed state without claiming that we stopped it.
+    private func resolvesStop(_ result: CodeSession, for snapshot: Snapshot) -> Bool {
+        let next = Snapshot(result)
+        guard next.id == snapshot.id, next.target == snapshot.target,
+              next.version > snapshot.version else { return false }
+        if next.attempt != snapshot.attempt {
+            return result.attempt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                && ["queued", "running", "review", "stopping", "stopped", "failed", "blocked"].contains(result.state)
+        }
+        return ["stopping", "stopped", "review", "failed", "blocked"].contains(result.state)
+    }
+
     func stop(_ session: CodeSession, using api: any CodingTurnClient, catalog: CodeCapabilities) async {
         guard !busy, current(session), Self.allowed(session, catalog), session.canStop else { return }
         busy = true
-        defer { busy = false }
+        stopping = true
+        stopFailure = nil
+        defer {
+            stopping = false
+            busy = false
+        }
+
         let snapshot = Snapshot(session)
         let prior = stopKey?.snapshot == snapshot ? stopKey?.id : nil
         let key = prior ?? UUID()
         stopKey = (snapshot, key)
+
         do {
             let result = try await api.stop(session, requestId: key)
-            guard Self.sameTask(result, session), result.version > session.version else {
+            guard stopKey?.id == key else { return }
+
+            // A fresh stop acknowledges only this attempt. A replayed key can
+            // return the current task after another attempt has already begun.
+            let sameAttempt = Snapshot(result).attempt == snapshot.attempt
+            let acknowledged = sameAttempt && ["stopping", "stopped"].contains(result.state)
+            guard resolvesStop(result, for: snapshot),
+                  acknowledged || (prior != nil && !sameAttempt) else {
                 throw NetworkError.invalidResponse
             }
-            // A fresh stop acknowledges this attempt. A repeated key can return
-            // the latest snapshot even if another attempt has since started.
-            let sameAttempt = Snapshot(result).attempt == snapshot.attempt
-            let stopped = sameAttempt && (result.state == "stopping" || result.state == "stopped")
-            let advanced = prior != nil && !sameAttempt
-                && result.attempt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                && ["running", "review", "stopping", "stopped", "failed", "blocked"].contains(result.state)
-            guard stopped || advanced else { throw NetworkError.invalidResponse }
+
             stopKey = nil
             receipt = result
-            if retry == nil { failure = nil }
         } catch {
-            failure = "Stopping wasn’t confirmed. Refresh to check the task."
+            guard stopKey?.id == key else { return }
+            guard !EditorTaskWrites.denied(error) else {
+                stopFailure = "Access changed. Refresh the session."
+                return
+            }
+
+            // Never repeat a write to resolve an uncertain network result.
+            // The user can explicitly retry if the same run is still active.
+            let latest = Task.isCancelled ? nil : try? await api.detail(id: session.id)
+            guard stopKey?.id == key else { return }
+            if let latest, resolvesStop(latest, for: snapshot) {
+                stopKey = nil
+                receipt = latest
+            } else {
+                stopFailure = "Couldn’t verify the stop request. Check the task before trying again."
+            }
         }
     }
 }

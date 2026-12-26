@@ -3,13 +3,15 @@ import XCTest
 
 @MainActor
 final class ConversationUITests: XCTestCase {
-    private func launchActivity(running: Bool, tools: Bool = false, effort: Bool = false) -> XCUIApplication {
+    private func launchActivity(running: Bool, tools: Bool = false, effort: Bool = false,
+                                lostStop: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-documents", "--fixture-activity"]
         if running { app.launchArguments += ["--fixture-running", "--fixture-question"] }
         if tools { app.launchArguments.append("--fixture-tools") }
         if effort { app.launchArguments.append("--fixture-effort") }
+        if lostStop { app.launchArguments.append("--fixture-lost-stop") }
         app.launch()
         XCTAssertTrue(app.buttons["code.run.work"].waitForExistence(timeout: 15))
         return app
@@ -529,6 +531,7 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["turn.queued"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["turn.send"].exists)
         capture(app, "Queued")
+        stopActivity(app, queued: true, captureName: "StoppedBoth")
     }
 
     func testMultilineReplySurvivesSelectingASuggestion() async throws {
@@ -679,6 +682,11 @@ final class ConversationUITests: XCTestCase {
         XCTAssertEqual(summaries.firstMatch.label, "Show reasoning")
         XCTAssertEqual(summaries.firstMatch.value as? String, "Collapsed")
         XCTAssertGreaterThanOrEqual(summaries.firstMatch.frame.height, 44)
+        let preceding = app.staticTexts["Read Calendar/WeekView.swift"]
+        let following = app.staticTexts["Testing meetings that cross midnight."]
+        XCTAssertTrue(preceding.exists && following.exists)
+        XCTAssertGreaterThanOrEqual(summaries.firstMatch.frame.minY - preceding.frame.maxY, 15)
+        XCTAssertGreaterThanOrEqual(following.frame.minY - summaries.firstMatch.frame.maxY, 15)
         // Exercise the trailing chevron, then the label and center of the same row.
         func tapSummary(_ fraction: CGFloat) {
             let frame = summaries.element(boundBy: 0).frame
@@ -693,6 +701,12 @@ final class ConversationUITests: XCTestCase {
         XCTAssertEqual(summaries.element(boundBy: 1).label, "Show reasoning")
         XCTAssertTrue(app.staticTexts["code.run.compaction"].exists)
         capture(app, "Reasoning")
+        // Use the edge of the visible card. The accessibility frame of a
+        // selectable multiline text view includes the selection handles.
+        let card = app.descendants(matching: .any).matching(identifier: "code.run.reasoning.group").firstMatch
+        XCTAssertTrue(card.exists)
+        XCTAssertGreaterThanOrEqual(following.frame.minY - card.frame.maxY, 15)
+        XCTAssertGreaterThan(card.frame.height, summaries.firstMatch.frame.height)
         app.buttons["code.run.options"].tap()
         app.buttons["Inspect run details"].firstMatch.tap()
         let effort = app.descendants(matching: .any).matching(identifier: "code.run.effort").firstMatch
@@ -723,12 +737,35 @@ final class ConversationUITests: XCTestCase {
         let stop = app.buttons["turn.stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["code.run.context"].exists)
+        stopActivity(app, captureName: "Stopped")
+    }
+
+    func testActivityStopRecoversAfterReceiptIsLost() {
+        let app = launchActivity(running: true, lostStop: true)
+        stopActivity(app, captureName: "LostStop")
+        XCTAssertFalse(app.buttons["code.question"].exists)
+    }
+
+    private func stopActivity(_ app: XCUIApplication, queued: Bool = false, captureName: String) {
+        let stop = app.buttons["turn.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 8))
         stop.tap()
-        let confirm = app.buttons["Stop task"].firstMatch
+        let confirm = app.buttons[queued ? "Stop both" : "Stop task"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
         confirm.tap()
+
+        // The stop button disappears as soon as the server says "stopping".
+        // Wait for the actual terminal activity and a usable composer as well.
+        let stopped = app.buttons.matching(identifier: "code.run.work")
+            .matching(NSPredicate(format: "label CONTAINS[c] 'Stopped'")).firstMatch
+        let terminal = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Stopped'")).firstMatch
+        XCTAssertTrue(stopped.waitForExistence(timeout: 2) || terminal.waitForExistence(timeout: 6))
         XCTAssertTrue(stop.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["turn.send"].exists)
+        XCTAssertTrue(app.buttons["turn.send"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.descendants(matching: .any)["turn.queued"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["turn.stop.failure"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'wasn’t confirmed'")).firstMatch.exists)
+        capture(app, captureName)
     }
 
     func testRenameAndMoveSessionFromContextMenus() {

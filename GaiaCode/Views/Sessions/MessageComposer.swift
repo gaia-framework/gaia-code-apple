@@ -21,6 +21,14 @@ enum ComposerIntent {
         }
     }
 
+    var shortPrompt: String {
+        switch self {
+        case .ask: "Ask a question"
+        case .code: "Describe a task"
+        case .queue: "Add to queue"
+        }
+    }
+
     var hint: String {
         switch self {
         case .ask: "Asking a question won’t change files or interrupt the agent."
@@ -109,8 +117,11 @@ struct MessageComposer<Options: View>: View {
                 .lineLimit(1...lineLimit)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
+            // Keep the full spoken label when the call and context controls
+            // leave little room for a single-line placeholder at large sizes.
+            let brief = typeSize.isAccessibilitySize || compact
             TextField(intent.prompt, text: $draft,
-                      prompt: Text(intent.prompt), axis: .vertical)
+                      prompt: Text(brief ? intent.shortPrompt : intent.prompt), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
                 .lineLimit(1...lineLimit)

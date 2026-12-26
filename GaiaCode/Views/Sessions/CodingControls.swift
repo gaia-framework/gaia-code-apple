@@ -17,7 +17,7 @@ struct CodingControls: View {
     var voice: (() -> Void)? = nil
 
     @State private var consent: Int?
-    @State private var stopVersion: Int?
+    @State private var confirmingStop: CodeSession?
     @State private var readingQueue = false
     @State private var keepFailed = false
 
@@ -51,6 +51,7 @@ struct CodingControls: View {
         VStack(alignment: .leading, spacing: compact ? 4 : 8) {
             if let failure = model.failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
+                    .accessibilityIdentifier(model.stopFailure == nil ? "turn.failure" : "turn.stop.failure")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -111,7 +112,9 @@ struct CodingControls: View {
         .padding(.bottom, compact ? 6 : 12)
         .onChange(of: session.version, initial: true) {
             consent = nil
-            stopVersion = nil
+            if let confirmingStop, !session.permitsStopConfirmed(for: confirmingStop) {
+                self.confirmingStop = nil
+            }
             model.reconcile(session, catalog: catalog)
         }
         // A routine progress update can advance the version while the user reads.
@@ -212,7 +215,14 @@ struct CodingControls: View {
     @ViewBuilder private var running: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                CodeState(item: session)
+                if model.stopping {
+                    Label("Stopping…", systemImage: "hourglass")
+                        .font(.caption.weight(.medium))
+                        .accessibilityIdentifier("turn.stop.pending")
+                } else {
+                    CodeState(item: session)
+                        .accessibilityIdentifier("turn.status")
+                }
                 Text(verbatim: displayName(session.model))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(session.model)
@@ -224,7 +234,7 @@ struct CodingControls: View {
                 }
                 if session.canStop {
                     Button(role: .destructive) {
-                        stopVersion = session.version
+                        confirmingStop = session
                     } label: {
                         Label("Stop", systemImage: "stop.circle.fill")
                             .labelStyle(.iconOnly)
@@ -243,13 +253,14 @@ struct CodingControls: View {
                     .disabled(model.busy)
                     .accessibilityIdentifier("turn.stop")
                     .confirmationDialog("Stop the current task?", isPresented: Binding(
-                        get: { stopVersion != nil }, set: { if !$0 { stopVersion = nil } }
-                    ), titleVisibility: .visible, presenting: stopVersion) { version in
+                        get: { confirmingStop != nil }, set: { if !$0 { confirmingStop = nil } }
+                    ), titleVisibility: .visible, presenting: confirmingStop) { requested in
                         Button(session.queuedPrompt?.isEmpty == false ? "Stop both" : "Stop task", role: .destructive) {
-                            guard version == session.version else { return }
+                            guard session.permitsStopConfirmed(for: requested) else { return }
+                            let confirmed = session
                             Task {
-                                await model.stop(session, using: api, catalog: catalog)
-                                if model.failure != nil { await refresh() }
+                                await model.stop(confirmed, using: api, catalog: catalog)
+                                if model.stopFailure != nil { await refresh() }
                             }
                         }
                     } message: { _ in

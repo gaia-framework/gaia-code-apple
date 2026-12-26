@@ -222,7 +222,9 @@
         private var waitingForApproval = CommandLine.arguments.contains("--fixture-approval")
         private let startedAt = Date().addingTimeInterval(-42)
         private var followUp: String?
-        private var stoppedActivity = false
+        private var followUpStartedAt: Date?
+        private var activityStoppedAt: Date?
+        private var stoppedActivity: Bool { activityStoppedAt != nil }
         private var title = "Keep meeting dates in local time"
         private var project = "Schedule"
         private var assigned = false
@@ -391,27 +393,39 @@
                     policy = body["permissions"] as? [String: Bool]
                 }
                 followUp = prompt
+                followUpStartedAt = Date()
                 if effortEnabled {
                     selectedModel = body["model"] as? String ?? "Standard"
                     reasoningEffort = body["reasoningEffort"] as? String
                 }
                 version += 1
                 result = session
-            case "stop" where running && queuedActivity != nil && request.httpMethod == "POST":
+            case "stop" where CommandLine.arguments.contains("--fixture-activity") && request.httpMethod == "POST":
                 let body = try Self.payload(request)
-                guard body["version"] as? Int == version, body["attempt"] as? String == "calendar-run" else {
+                let expected = running ? "calendar-run" : "follow-up"
+                guard running || followUp != nil, !stoppedActivity,
+                      body["version"] as? Int == version, body["attempt"] as? String == expected,
+                      let key = body["requestId"] as? String, UUID(uuidString: key) != nil else {
                     throw URLError(.badServerResponse)
                 }
-                stoppedActivity = true
+
+                // A stop returns a pending receipt. The subsequent session read
+                // retains the attempt and reports the final state of that run.
+                version += 1
+                var pending = session
+                pending["state"] = "stopping"
+                pending["question"] = nil
+                pending["approval"] = nil
+                pending["queuedPrompt"] = nil
+                pending["queuedModel"] = nil
+                pending["queuedReasoningEffort"] = nil
                 queuedActivity = nil
+                activityStoppedAt = Date()
                 version += 1
-                result = session
-            case "stop" where followUp != nil && !stoppedActivity && request.httpMethod == "POST":
-                let body = try Self.payload(request)
-                guard body["attempt"] as? String == "follow-up" else { throw URLError(.badServerResponse) }
-                stoppedActivity = true
-                version += 1
-                result = session
+                if CommandLine.arguments.contains("--fixture-lost-stop") {
+                    throw URLError(.networkConnectionLost)
+                }
+                result = pending
             case "queue" where running && request.httpMethod == "POST":
                 let body = try Self.payload(request)
                 guard body["allowDebug"] == nil, queuedActivity == nil, body["attempt"] as? String == "calendar-run",
@@ -643,7 +657,8 @@
                      "at": start.addingTimeInterval(7).ISO8601Format(), "path": "Example.swift",
                      "id": "00000000-0000-4000-8000-000000000001", "hasDetail": true, "additions": 1, "deletions": 1],
                     ["kind": "tool", "text": "Calendar tests", "operation": "check",
-                     "state": running ? "running" : "completed", "command": "swift test --filter CalendarTests",
+                     "state": running ? (stoppedActivity ? "stopped" : "running") : "completed",
+                     "command": "swift test --filter CalendarTests",
                      "at": start.addingTimeInterval(10).ISO8601Format(), "hasDetail": !running,
                      "id": "00000000-0000-4000-8000-000000000002"]
                 ], at: 1)
@@ -666,7 +681,10 @@
                     "at": start.addingTimeInterval(running ? 20 : 66).ISO8601Format()
                 ] as [String: Any]
             }
-            if !running {
+            if running, let activityStoppedAt {
+                result["status"] = "stopped"
+                result["finishedAt"] = activityStoppedAt.ISO8601Format()
+            } else if !running {
                 result["inputTokens"] = 1840
                 result["outputTokens"] = 328
                 result["finishedAt"] = start.addingTimeInterval(82).ISO8601Format()
@@ -740,6 +758,7 @@
                     turn["reasoningEffort"] = "low"
                 }
                 if running && stoppedActivity {
+                    result["attempt"] = "calendar-run"
                     result["state"] = "stopped"
                     result["review"] = nil
                 } else if running {
@@ -768,9 +787,9 @@
                 if let followUp {
                     var next: [String: Any] = [
                         "id": "follow-up", "status": stoppedActivity ? "stopped" : "running",
-                        "startedAt": startedAt.ISO8601Format(), "entries": []
+                        "startedAt": (followUpStartedAt ?? startedAt).ISO8601Format(), "entries": []
                     ]
-                    if stoppedActivity { next["finishedAt"] = Date().ISO8601Format() }
+                    if let activityStoppedAt { next["finishedAt"] = activityStoppedAt.ISO8601Format() }
                     var response: [String: Any] = ["prompt": followUp, "model": selectedModel, "activity": next]
                     if effortEnabled {
                         response["reasoningEffort"] = reasoningEffort
@@ -779,7 +798,7 @@
                     }
                     history.append(response)
                     result["state"] = stoppedActivity ? "stopped" : "running"
-                    if !stoppedActivity { result["attempt"] = "follow-up" }
+                    result["attempt"] = "follow-up"
                     result["permissions"] = policy
                     result["review"] = nil
                 }
@@ -789,7 +808,7 @@
                 result.merge(historyPage(at: 99_960)) { _, value in value }
                 result["message"] = nil
             }
-            if withQuestion {
+            if withQuestion && !stoppedActivity {
                 result["compaction"] = [
                     "state": answered ? "compacted" : "compacting", "at": "2026-01-01T00:00:00Z"
                 ]

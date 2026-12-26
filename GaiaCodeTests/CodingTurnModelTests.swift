@@ -7,6 +7,9 @@ import XCTest
 @MainActor
 private final class TurnFixture: CodingTurnClient {
     var result: Result<CodeSession, Error> = .failure(URLError(.networkConnectionLost))
+    var latest: CodeSession?
+    var reads = [String]()
+    var onStop: (() -> Void)?
     var calls: [(route: String, session: CodeSession, prompt: String?, model: String?, debug: Bool, id: UUID)] = []
 
     func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
@@ -25,7 +28,14 @@ private final class TurnFixture: CodingTurnClient {
 
     func stop(_ session: CodeSession, requestId: UUID) async throws -> CodeSession {
         calls.append(("stop", session, nil, nil, false, requestId))
+        onStop?()
         return try result.get()
+    }
+
+    func detail(id: String) async throws -> CodeSession {
+        reads.append(id)
+        guard let latest else { throw URLError(.networkConnectionLost) }
+        return latest
     }
 }
 
@@ -432,5 +442,79 @@ final class CodingTurnModelTests: XCTestCase {
         XCTAssertEqual(model.receipt?.state, "stopping")
         XCTAssertNil(model.failure)
         XCTAssertEqual(model.draft, "Keep my draft")
+    }
+
+    func testLostStopReplyRecoversByReadingOnceWithoutResending() async throws {
+        let running = try session("running", version: 3, attempt: "one", pending: "Next")
+        let catalog = try grants()
+        for state in ["stopping", "stopped", "review", "failed"] {
+            let model = CodingTurnModel()
+            let api = TurnFixture()
+            model.draft = "Keep me"
+            api.latest = try session(state, version: 5, attempt: "one")
+            await model.stop(running, using: api, catalog: catalog)
+
+            XCTAssertEqual(model.receipt?.state, state)
+            XCTAssertNil(model.failure)
+            XCTAssertEqual(api.calls.map(\.route), ["stop"])
+            XCTAssertEqual(api.reads, ["task"])
+            XCTAssertFalse(model.stopping)
+            XCTAssertEqual(model.draft, "Keep me")
+        }
+    }
+
+    func testDelayedStopObservationAndRetryPreserveTheNextRun() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let running = try session("running", version: 3, attempt: "one")
+        api.latest = try session("running", version: 4, attempt: "one")
+        await model.stop(running, using: api, catalog: catalog)
+        XCTAssertNotNil(model.stopFailure)
+
+        model.reconcile(try session("stopped", version: 3, attempt: "one"), catalog: catalog)
+        model.reconcile(try session("stopped", version: 5, attempt: "one", id: "other"), catalog: catalog)
+        XCTAssertNotNil(model.stopFailure)
+        model.reconcile(try session("stopped", version: 5, attempt: "one"), catalog: catalog)
+        XCTAssertNil(model.stopFailure)
+
+        api.latest = try session("running", version: 8, attempt: "next")
+        let newer = try session("running", version: 6, attempt: "newer")
+        await model.stop(newer, using: api, catalog: catalog)
+        XCTAssertEqual(api.calls.map(\.session.attempt), ["one", "newer"])
+        XCTAssertEqual(model.receipt?.attempt, "next")
+        XCTAssertEqual(model.receipt?.state, "running")
+        XCTAssertNil(model.failure)
+    }
+
+    func testPollCanSettleStopWhileTheResponseIsInFlight() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let stopped = try session("stopped", version: 5, attempt: "one")
+        api.onStop = {
+            XCTAssertTrue(model.stopping)
+            model.reconcile(stopped, catalog: catalog)
+        }
+
+        await model.stop(try session("running", version: 3, attempt: "one"), using: api, catalog: catalog)
+        XCTAssertNil(model.failure)
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(api.reads.isEmpty)
+        XCTAssertEqual(api.calls.count, 1)
+    }
+
+    func testStopConfirmationExpiresForANewAttemptOrQueuedWork() throws {
+        let running = try session("running", version: 2, attempt: "café")
+        XCTAssertTrue(try session("running", version: 4, attempt: "café").permitsStopConfirmed(for: running))
+
+        for changed in [
+            try session("running", version: 4, attempt: "cafe\u{301}"),
+            try session("running", version: 4, attempt: "café", pending: "Other work"),
+            try session("running", version: 4, attempt: "café", target: "other"),
+            try session("stopping", version: 4, attempt: "café")
+        ] {
+            XCTAssertFalse(changed.permitsStopConfirmed(for: running))
+        }
+
+        let older = try session("running", version: 2)
+        XCTAssertTrue(older.permitsStopConfirmed(for: older))
+        XCTAssertFalse(try session("running", version: 3).permitsStopConfirmed(for: older))
     }
 }
