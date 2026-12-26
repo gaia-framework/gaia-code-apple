@@ -151,8 +151,21 @@ Larger reviews include **Filter changed paths**, which searches the new
 and previous names of renamed files. Reviews with more than 30 files
 start folded. Use **Show more files** or filter to find a specific edit.
 
-Use **+** beside **Projects** to create a Code project. Use the session menu
-to pin a task or move it into a project. **Changes** opens the branch diff. Select a comparison, then expand a file for original
+Use **+** beside **Projects** to create a Code project. Long-press a project
+or session, right-click on Mac, or open its **…** menu. Rename a project,
+pin a session or choose **Move to project**. Servers that advertise session
+renaming also let you edit a session title while the agent is working.
+
+When the agent asks a **Question**, tap the banner to choose a suggestion,
+write a reply, or skip. Choosing a suggestion fills the reply field so you
+can edit it before sending. You can also close the sheet and keep working.
+A reply after the turn finishes may start a follow-up. Skipping never starts
+one. **Activity** shows answered and skipped questions. If sending loses
+its connection, the app checks the latest question before offering to retry.
+During long sessions the status area shows the latest context compaction
+reported by the server.
+
+**Changes** opens the branch diff. Select a comparison, then expand a file for original
 and current line numbers. Use the comment button on a current branch line
 to start a review note. **Unstaged** and **Staged** offer per-file actions
 when allowed. For a modified text file in a complete comparison, the paired

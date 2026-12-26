@@ -30,6 +30,7 @@ struct SessionHistory: View {
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .accessibilityLabel(Text("You: \(prompt)"))
                         }
+                        CodeClarifications(turn: turn)
                         if let summary = turn.summary {
                             CodeMessage(summary)
                                 .accessibilityElement(children: .contain)

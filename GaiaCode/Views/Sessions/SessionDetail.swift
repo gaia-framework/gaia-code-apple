@@ -270,6 +270,17 @@ struct SessionDetail: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let session {
+                CodeSessionActivity(api: workspace.sessions, session: session, catalog: catalog) { result in
+                    if let result, let current = self.session, result.supersedes(current) {
+                        self.session = result
+                        changed(result)
+                    }
+                    Task { await refresh() }
+                }
+            }
+        }
         .accessibilityHidden(tool != nil)
         .onChange(of: tool?.id) {
             if tool != nil {

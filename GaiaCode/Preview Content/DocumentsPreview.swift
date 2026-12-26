@@ -9,6 +9,7 @@
         @State private var toolPresented = false
         @State private var preferredWidth = 0.0
         @State private var refreshID = UUID()
+        @State private var items: [CodeSession] = []
         private let workspace: CodeWorkspaceClient
         private let catalog: CodeCapabilities
 
@@ -27,7 +28,19 @@
         }
 
         var body: some View {
-            if CommandLine.arguments.contains("--fixture-routines") {
+            if CommandLine.arguments.contains("--fixture-organizer") {
+                List {
+                    SessionOrganizer(
+                        api: workspace.sessions, items: items, projects: true, archive: true,
+                        refreshID: refreshID, catalog: catalog, renamed: { items = [$0] }
+                    ) { _ in }
+                }
+                .task {
+                    if let item = try? await workspace.sessions.detail(id: "calendar") {
+                        items = [item]
+                    }
+                }
+            } else if CommandLine.arguments.contains("--fixture-routines") {
                 let assistant = CommandLine.arguments.contains("--fixture-assistant")
                 CodeRoutinesButton(
                     api: assistant ? CodeSessionsClient(api: workspace.api) : workspace.sessions,
@@ -63,7 +76,7 @@
             let shellGrant = browser ? #","shell":true"# : ""
             return Data("""
             {"enabled":true,"version":1,"canCreate":true,"canReview":true,"sideChat":true,"routines":true,"workflows":true,
-             "interactive":true,"draftScope":"fixture-documents-\(scope.uuidString)",
+             "interactive":true,"questions":true,"renameSessions":true,"draftScope":"fixture-documents-\(scope.uuidString)",
              "targets":[{"id":"app","name":"Calendar","branch":"main","host":"QA","interactive":true\(shellGrant)}]}
             """.utf8)
         }
@@ -94,6 +107,12 @@
     private final class SampleDocuments: @unchecked Sendable {
         private let lock = NSLock()
         private var version = 1
+        private let withQuestion = CommandLine.arguments.contains("--fixture-question")
+        private var answered = false
+        private var title = "Keep meeting dates in local time"
+        private var project = "Schedule"
+        private var assigned = false
+        private var projectVersion = 0
         private var browser = FixtureBrowser()
         private var revisions: [String: Int] = [:]
         private var files = [
@@ -199,6 +218,27 @@
             switch url.lastPathComponent {
             case "capabilities": return DocumentsProtocol.capabilities(browser: browserEnabled)
             case "calendar": result = session
+            case "projects":
+                result = try projects(request)
+            case "rename" where request.httpMethod == "POST":
+                let update = try Self.payload(request)
+                guard update["previousTitle"] as? String == title, let newTitle = update["title"] as? String
+                else { throw URLError(.badServerResponse) }
+                version += 1
+                title = newTitle
+                result = session
+            case "answer" where withQuestion && !answered && request.httpMethod == "POST":
+                let reply = try Self.payload(request)
+                let expectSkip = CommandLine.arguments.contains("--fixture-skip")
+                guard reply["questionId"] as? String == "zone", reply.count == 2,
+                      expectSkip ? (reply["skip"] as? Bool == true) : (reply["answer"] as? String == "Local time")
+                else { throw URLError(.badServerResponse) }
+                version += 1
+                answered = true
+                if CommandLine.arguments.contains("--fixture-lost-answer") {
+                    throw URLError(.networkConnectionLost)
+                }
+                result = session
             case "shell" where browserEnabled && request.httpMethod == "POST":
                 result = try browser.respond(Self.payload(request), version: version)
             case "workflow" where request.httpMethod == "GET": result = ["workflow": NSNull()]
@@ -247,6 +287,29 @@
             return try JSONSerialization.data(withJSONObject: result)
         }
 
+        private func projects(_ request: URLRequest) throws -> [String: Any] {
+            if request.httpMethod == "POST" {
+                let update = try Self.payload(request)
+                guard update["version"] as? Int == projectVersion, update["projectId"] as? String == "schedule"
+                else { throw URLError(.badServerResponse) }
+                switch update["action"] as? String {
+                case "rename":
+                    guard let newName = update["name"] as? String else { throw URLError(.badServerResponse) }
+                    project = newName
+                case "assign" where update["sessionId"] as? String == "calendar":
+                    assigned = true
+                default:
+                    throw URLError(.badServerResponse)
+                }
+                projectVersion += 1
+            }
+            let assignment: [String: Any] = ["projectId": "schedule", "sessionId": "calendar", "pinned": false]
+            return [
+                "version": projectVersion, "items": assigned ? [assignment] : [],
+                "projects": [["id": "schedule", "name": project, "pinned": false] as [String: Any]]
+            ]
+        }
+
         private static func payload(_ request: URLRequest) throws -> [String: Any] {
             let object: Any
             if let body = request.httpBody {
@@ -286,8 +349,8 @@
                  }
 
                 """
-            return [
-                "id": "calendar", "title": "Keep meeting dates in local time", "repository": "Calendar",
+            var result: [String: Any] = [
+                "id": "calendar", "title": title, "repository": "Calendar",
                 "branch": "fix/local-time", "host": "QA", "model": "Standard", "state": "review",
                 "updatedAt": "2026-01-01T00:00:00Z", "version": version, "targetId": "app",
                 "history": [["prompt": "Fix the week view.", "summary": "Grouped meetings by local day.", "model": "Standard"]],
@@ -297,6 +360,18 @@
                     "checks": [["name": "Calendar tests", "status": "passed", "output": "12 tests passed."]],
                 ] as [String: Any],
             ]
+            if withQuestion {
+                result["compaction"] = [
+                    "state": answered ? "compacted" : "compacting", "at": "2026-01-01T00:00:00Z"
+                ]
+                if !answered {
+                    result["question"] = [
+                        "id": "zone", "text": "Which time zone should the calendar use?",
+                        "options": ["Universal time", "Local time"]
+                    ] as [String: Any]
+                }
+            }
+            return result
         }
     }
 #endif

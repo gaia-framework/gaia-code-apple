@@ -3,6 +3,82 @@ import XCTest
 
 @MainActor
 final class ConversationUITests: XCTestCase {
+    func testRenameAndMoveSessionFromContextMenus() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-organizer"]
+        app.launch()
+
+        func rename(_ row: XCUIElement, to name: String) {
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            row.press(forDuration: 0.8)
+            app.buttons["Rename"].firstMatch.tap()
+            let alert = app.alerts.firstMatch
+            let field = alert.textFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+            let length = (field.value as? String)?.count ?? 0
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: length) + name)
+            let edited = alert.textFields.matching(NSPredicate(format: "value == %@", name)).firstMatch
+            XCTAssertTrue(edited.waitForExistence(timeout: 5))
+            let save = alert.buttons["Save"]
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            save.tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        }
+
+        func row(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        }
+
+        rename(row("Keep meeting dates"), to: "Daylight")
+        XCTAssertTrue(row("Daylight").waitForExistence(timeout: 5))
+        rename(row("Schedule"), to: "Winter")
+        XCTAssertTrue(row("Winter").waitForExistence(timeout: 5))
+        row("Daylight").press(forDuration: 0.8)
+        app.buttons["Move to project"].firstMatch.tap()
+        app.buttons["Winter"].firstMatch.tap()
+        let moved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Daylight' AND label CONTAINS 'Winter'"))
+        XCTAssertTrue(moved.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testChooseAndSendSessionAnswer() {
+        checkSessionReply(skip: false)
+    }
+
+    func testLostResponseRefreshesQuestionAfterSubmission() {
+        checkSessionReply(skip: false, lostResponse: true)
+    }
+
+    func testSkipSessionQuestion() {
+        checkSessionReply(skip: true)
+    }
+
+    private func checkSessionReply(skip: Bool, lostResponse: Bool = false) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-question"]
+        if skip { app.launchArguments.append("--fixture-skip") }
+        if lostResponse { app.launchArguments.append("--fixture-lost-answer") }
+        app.launch()
+        let question = app.buttons["code.question"]
+        XCTAssertTrue(question.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Compacting context…"].exists)
+        question.tap()
+        let send = app.buttons["code.question.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertFalse(send.isEnabled)
+        if skip {
+            app.buttons["code.question.skip"].tap()
+        } else {
+            app.buttons["Local time"].tap()
+            XCTAssertTrue(send.isEnabled)
+            send.tap()
+        }
+        XCTAssertTrue(question.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Context automatically compacted"].waitForExistence(timeout: 5))
+    }
+
     func testShortDiscussionStartsAtTopWithoutLatestButton() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-conversation", "--short-thread"]
