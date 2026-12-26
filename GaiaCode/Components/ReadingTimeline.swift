@@ -1,3 +1,4 @@
+import GaiaCodeReview
 import SwiftUI
 
 /// An update follows the tail only if the reader is already there. A single
@@ -7,6 +8,7 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     var keepPositionOnResize = false
     @ViewBuilder let content: () -> Content
     @State private var followsLatest = true
+    @State private var pendingAnchor: Namespace.ID?
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -35,6 +37,13 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                         #endif
                 }
                 .coordinateSpace(name: space)
+                .environment(\.pendingCodeActivityAnchor, $pendingAnchor)
+                .onChange(of: pendingAnchor) {
+                    guard let anchor = pendingAnchor else { return }
+                    pendingAnchor = nil
+                    // Let the disclosure and the first lines of a late-arriving diff stay together.
+                    reader.scrollTo(anchor, anchor: UnitPoint(x: 0.5, y: 0.28))
+                }
                 .timelineAnchors(keepPositionOnResize: keepPositionOnResize)
                 .scrollDismissesKeyboard(.interactively)
                 #if os(iOS)
@@ -44,7 +53,7 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     TimelineViewport(height: geometry.containerSize.height,
                                      nearEnd: geometry.contentSize.height <= geometry.visibleRect.maxY + 32)
                 } action: { previous, current in
-                    if followsLatest && !current.nearEnd && current.height > 0 && current.height < previous.height {
+                    if followsLatest && !current.nearEnd && current.height > 0 && current.height + 32 < previous.height {
                         reader.scrollTo(space, anchor: .bottom)
                     } else {
                         followsLatest = current.nearEnd
@@ -78,7 +87,7 @@ private extension View {
     // Open at the newest output, but don't push a short thread down to the composer.
     @ViewBuilder func timelineAnchors(keepPositionOnResize: Bool) -> some View {
         if #available(macOS 15, *) {
-            defaultScrollAnchor(.bottom)
+            defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.top, for: .alignment)
                 .defaultScrollAnchor(keepPositionOnResize ? .top : .bottom, for: .sizeChanges)
         } else {

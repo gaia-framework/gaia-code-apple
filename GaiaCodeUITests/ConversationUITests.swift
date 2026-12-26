@@ -22,6 +22,48 @@ final class ConversationUITests: XCTestCase {
         add(image)
     }
 
+    func testModelSearchAndSessionPermissions() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-effort",
+                               "--fixture-policy", "--fixture-tools"]
+        app.launch()
+        let models = app.buttons["code.followup.model"]
+        XCTAssertTrue(models.waitForExistence(timeout: 15))
+        models.tap()
+        let search = app.textFields["code.model.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
+        search.tap()
+        search.typeText("ocus")
+        XCTAssertTrue(app.buttons["Fast"].firstMatch.waitForNonExistence(timeout: 5))
+        capture(app, "ModelSearch")
+        app.buttons["Focused"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Extra high"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Extra high"].firstMatch.tap()
+        app.buttons["code.model.done"].tap()
+        app.buttons["code.permissions"].tap()
+        let session = app.segmentedControls["code.debugScope"].buttons["Session"]
+        XCTAssertTrue(session.waitForExistence(timeout: 6))
+        session.tap()
+        app.segmentedControls["code.approvalMode"].buttons["Auto"].tap()
+        XCTAssertTrue(app.staticTexts["code_workspace"].exists)
+        XCTAssertTrue(app.staticTexts["Workspace access includes file edits and checks in this task’s checkout."].exists)
+        capture(app, "Policy")
+        app.buttons["code.permissions.done"].tap()
+        let draft = app.descendants(matching: .any)["turn.prompt"].firstMatch
+        draft.tap()
+        draft.typeText("Run checks with debugging.")
+        capture(app, "PolicyDraft")
+        app.buttons["turn.send"].tap()
+        let revoke = app.buttons["turn.revoke"]
+        XCTAssertTrue(revoke.waitForExistence(timeout: 10))
+        capture(app, "Revoke")
+        revoke.tap()
+        XCTAssertTrue(revoke.waitForNonExistence(timeout: 7))
+        XCTAssertTrue(app.buttons["turn.stop"].exists)
+        capture(app, "Revoked")
+    }
+
     func testNewSessionEffort() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -45,7 +87,8 @@ final class ConversationUITests: XCTestCase {
         let debug = app.switches["code.allowDebug"].firstMatch
         XCTAssertTrue(debug.waitForExistence(timeout: 5))
         XCTAssertEqual(debug.value as? String, "0")
-        debug.tap()
+        debug.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(debug.value as? String, "1")
         capture(app, "Permissions")
         app.buttons["code.permissions.done"].tap()
         XCTAssertEqual(permissions.value as? String, "Debugging on for this turn")
@@ -78,8 +121,8 @@ final class ConversationUITests: XCTestCase {
         draft.tap()
         draft.typeText("Check local time.")
         app.buttons["turn.send"].tap()
-        XCTAssertTrue(app.buttons["turn.queued"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["turn.queued"].label.contains("Focused · Extra high"))
+        XCTAssertTrue(app.descendants(matching: .any)["turn.queued"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["turn.queued"].firstMatch.label.contains("Focused · Extra high"))
         capture(app, "QueuedEffort")
     }
 
@@ -147,17 +190,25 @@ final class ConversationUITests: XCTestCase {
         draft.tap()
         draft.typeText("Check daylight saving time as well.")
         app.buttons["turn.send"].tap()
-        XCTAssertTrue(app.buttons["turn.queued"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["turn.queued"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["turn.send"].exists)
         capture(app, "Queued")
     }
 
     func testActivityToolsAndContext() {
+        let app = launchActivity(running: false, tools: true)
+
         // XCUI can otherwise choose an edge of these full-width disclosures next to selectable text.
         func toggle(_ element: XCUIElement) {
-            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(element.waitForExistence(timeout: 5))
+            let bounds = element.frame
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            XCTAssertTrue(app.frame.contains(center))
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: center.x - app.frame.minX, dy: center.y - app.frame.minY))
+                .tap()
         }
-        let app = launchActivity(running: false, tools: true)
+
         let group = app.buttons["code.run.tools"]
         XCTAssertTrue(group.waitForExistence(timeout: 5))
         let patch = app.buttons["code.run.patch"]
@@ -201,10 +252,23 @@ final class ConversationUITests: XCTestCase {
         work.tap()
         XCTAssertTrue(app.staticTexts["Ran 12 calendar tests"].waitForExistence(timeout: 5))
         capture(app, "Updates")
-        work.tap()
-        XCTAssertEqual(app.buttons["code.run.reasoning"].label, "Show reasoning (2)")
-        app.buttons["code.run.reasoning"].tap()
+        let summaries = app.buttons.matching(identifier: "code.run.reasoning")
+        XCTAssertEqual(summaries.count, 2)
+        XCTAssertEqual(summaries.firstMatch.label, "Show reasoning")
+        XCTAssertEqual(summaries.firstMatch.value as? String, "Collapsed")
+        XCTAssertGreaterThanOrEqual(summaries.firstMatch.frame.height, 44)
+        // Exercise the trailing chevron, then the label and center of the same row.
+        func tapSummary(_ fraction: CGFloat) {
+            let frame = summaries.element(boundBy: 0).frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.minX + frame.width * fraction - app.frame.minX,
+                                     dy: frame.midY - app.frame.minY))
+                .tap()
+        }
+        tapSummary(0.98)
         XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertEqual(summaries.element(boundBy: 0).value as? String, "Expanded")
+        XCTAssertEqual(summaries.element(boundBy: 1).label, "Show reasoning")
         XCTAssertTrue(app.staticTexts["code.run.compaction"].exists)
         capture(app, "Reasoning")
         app.buttons["code.run.options"].tap()
@@ -215,6 +279,13 @@ final class ConversationUITests: XCTestCase {
         capture(app, "Inspector")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 5))
+        for _ in 0..<3 {
+            tapSummary(0.1)
+            XCTAssertTrue(first.waitForNonExistence(timeout: 3))
+            tapSummary(0.5)
+            XCTAssertTrue(first.waitForExistence(timeout: 3))
+        }
+        XCTAssertEqual(summaries.element(boundBy: 1).value as? String, "Collapsed")
     }
 
     func testActivitySendAndStopFollowUp() {

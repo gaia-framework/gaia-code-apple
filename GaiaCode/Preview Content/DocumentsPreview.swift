@@ -129,6 +129,10 @@
                 catalog["turnModels"] = true
                 catalog["reasoningEfforts"] = ["Standard": ["none", "low", "high"], "Focused": ["medium", "xhigh"]]
             }
+            if CommandLine.arguments.contains("--fixture-policy") {
+                catalog["sessionPermissions"] = true
+                target["autoApproveTools"] = ["code_workspace", "workspace_debug_start"]
+            }
             catalog["targets"] = [target]
             return try! JSONSerialization.data(withJSONObject: catalog)
         }
@@ -192,6 +196,7 @@
         private let withQuestion = CommandLine.arguments.contains("--fixture-question")
         private var answered = false
         private var queuedActivity: String?
+        private var policy: [String: Bool]?
         private let running = CommandLine.arguments.contains("--fixture-running")
         private let tools = CommandLine.arguments.contains("--fixture-tools")
         private let effortEnabled = CommandLine.arguments.contains("--fixture-effort")
@@ -318,6 +323,14 @@
             case "capabilities": return DocumentsProtocol.capabilities(browser: browserEnabled)
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
             case "calendar": result = session
+            case "permissions" where policy != nil && request.httpMethod == "POST":
+                let body = try Self.payload(request)
+                guard body.count == 2, body["version"] as? Int == version,
+                      body["permissions"] as? [String: Bool] == ["debug": false, "autoApprove": false]
+                else { throw URLError(.badServerResponse) }
+                policy = nil
+                version += 1
+                result = session
             case "approval" where waitingForApproval && request.httpMethod == "POST":
                 let body = try Self.payload(request)
                 let expected = CommandLine.arguments.contains("--fixture-reject") ? "reject" : "approve"
@@ -333,6 +346,12 @@
                 let body = try Self.payload(request)
                 guard body["version"] as? Int == version, let prompt = body["prompt"] as? String,
                       !prompt.isEmpty else { throw URLError(.badServerResponse) }
+                if CommandLine.arguments.contains("--fixture-policy") {
+                    guard body["allowDebug"] == nil,
+                          body["permissions"] as? [String: Bool] == ["debug": true, "autoApprove": true]
+                    else { throw URLError(.badServerResponse) }
+                    policy = body["permissions"] as? [String: Bool]
+                }
                 followUp = prompt
                 if effortEnabled {
                     selectedModel = body["model"] as? String ?? "Standard"
@@ -597,7 +616,7 @@
                 result["context"] = [
                     "inputTokens": 1480, "usableTokens": 4000, "reservedOutputTokens": 1000,
                     "windowTokens": 5000, "accuracy": running ? "estimated" : "measured",
-                    "at": start.addingTimeInterval(20).ISO8601Format()
+                    "at": start.addingTimeInterval(running ? 20 : 66).ISO8601Format()
                 ] as [String: Any]
             }
             if !running {
@@ -698,6 +717,7 @@
                     history.append(response)
                     result["state"] = stoppedActivity ? "stopped" : "running"
                     if !stoppedActivity { result["attempt"] = "follow-up" }
+                    result["permissions"] = policy
                     result["review"] = nil
                 }
                 result["history"] = history

@@ -13,12 +13,22 @@ struct SessionHistory: View {
         let turns = item.history ?? []
         // Opening a long operation should keep its heading visible. New versions still follow the tail.
         ReadingTimeline(revision: item.version, keepPositionOnResize: true) {
-            LazyVStack(alignment: .leading, spacing: 26) {
-                ForEach(turns.indices, id: \.self) { index in
-                    let turn = turns[index]
-                    CodeTurnView(turn: turn, api: api, sessionID: item.id,
-                                 latest: index == turns.indices.last, openFile: openFile)
-                        .id(turn.activity?.id ?? "legacy-\(index)")
+            VStack(alignment: .leading, spacing: 26) {
+                // Don't estimate the active turn's height. A diff arriving after the spinner
+                // changes the estimate and can move the disclosure behind the navigation bar.
+                if turns.count > 1 {
+                    LazyVStack(alignment: .leading, spacing: 26) {
+                        ForEach(turns.indices.dropLast(), id: \.self) { index in
+                            let turn = turns[index]
+                            CodeTurnView(turn: turn, api: api, sessionID: item.id,
+                                         latest: false, openFile: openFile)
+                                .id(turn.activity?.id ?? "legacy-\(index)")
+                        }
+                    }
+                }
+                if let latest = turns.last {
+                    CodeTurnView(turn: latest, api: api, sessionID: item.id, openFile: openFile)
+                        .id(latest.activity?.id ?? "latest")
                 }
                 if (!showsControls || !item.isActive) && !turns.isEmpty { CodeState(item: item) }
                 if let message = item.message, !message.isEmpty, message != turns.last?.summary,

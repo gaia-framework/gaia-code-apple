@@ -77,7 +77,9 @@ If the server offers multiple coding models, select one when creating the
 session. If the server also permits changing models on a follow-up,
 **Request changes** lets you choose another model. The current model is
 preselected when it remains available. Open **Model settings** to choose
-the model and its **Reasoning** level together. Only levels advertised for
+the model and its **Reasoning** level together. Search by provider or
+model name. Expand any reasoning summary in Activity to review it
+alongside the related update or tool action. Only levels advertised for
 that model are shown. **Automatic** restores the default,
 including when the previous turn used an explicit level. An unsent choice
 stays with its model. You can also choose a level for a queued follow-up or
@@ -93,8 +95,13 @@ first if you want the agent to use them.
 While the agent is running, **Queue** can hold one follow-up with its own
 model. Choose **Up next** to read the full accepted prompt. The follow-up runs
 after the current turn succeeds. Stopping also cancels queued work.
-Debugging requires consent for a single turn on supported targets.
-Changing models clears that consent. A queued task cannot enable debugging.
+Open **Permissions** on supported targets to allow debugging for a single
+turn or the session. The default is off. **Auto** appears only for the
+listed operator-approved tools. A queued task uses the session’s existing
+permissions and cannot request additional access. **Revoke** disables
+both session grants. Pending approval requests still need a decision.
+Changing models clears one-turn consent. Switching away clears unsent
+permission changes.
 If a request is unconfirmed, check the task before choosing **Retry**.
 Retry uses the original request, including its model and attempt.
 
@@ -195,7 +202,7 @@ its connection, the app checks the latest question before offering to retry.
 with a pending question. Expand **Working for** or **Worked for** to see
 progress and tool updates. The latest update stays visible during a run.
 **Show reasoning** appears only for public summaries provided by the server.
-The number in parentheses counts summaries in that turn when there are several.
+Each summary expands independently at the point where it arrived.
 Compaction markers remain in the turn history. Use **… → Inspect run details**
 to see status, times, model, run ID and any reported token counts.
 
@@ -208,7 +215,9 @@ using the button beside it.
 When the latest turn reports context use, the ring by the composer shows
 how much usable input space the last model request used. **≈** marks an
 estimate. Tap the ring for the context window, output reserve, snapshot
-time and measurement details. Run totals remain in **Inspect run details**.
+time and measurement details. Missing samples and samples older than the
+last compaction show as unavailable in **Inspect run details**. Run totals
+are cumulative and never used to estimate context.
 
 **Approval requested** opens the proposed tool actions for this task.
 Review the repository, branch and host along with each action before

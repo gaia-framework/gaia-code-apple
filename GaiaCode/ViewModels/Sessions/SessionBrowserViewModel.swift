@@ -154,7 +154,7 @@ final class SessionBrowserViewModel {
             let ask = panes.discussion
             guard !code.draft.isEmpty || code.busy || code.retry != nil || !ask.draft.isEmpty
                 || ask.sending || ask.unconfirmedDraft != nil else { return nil }
-            code.clearDebug()
+            code.clearUnsubmittedPermissions()
             coding = code
             discussion = ask
             target = item.targetId.map { Data($0.utf8) }

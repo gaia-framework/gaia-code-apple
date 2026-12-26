@@ -17,7 +17,7 @@ final class CodingTurnUITests: XCTestCase {
     }
 
     private var send: XCUIElement { app.buttons["turn.send"] }
-    private var picker: XCUIElement { app.descendants(matching: .any)["turn.model"].firstMatch }
+    private var picker: XCUIElement { app.descendants(matching: .any)["code.followup.model"].firstMatch }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 8), file: file, line: line)
@@ -108,14 +108,11 @@ final class CodingTurnUITests: XCTestCase {
 
     private func choose(_ model: String, title: String, screenshot: Bool = false) {
         tap(picker)
-        #if os(macOS)
-        let choice = app.menuItems[title]
-        #else
         let choice = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
-        #endif
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         if screenshot { capture("Models") }
         tap(choice)
+        tap(app.buttons["code.model.done"])
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, model)
     }

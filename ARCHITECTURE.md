@@ -10,6 +10,23 @@ One SwiftUI application target supports macOS, iPhone and iPad. [GaiaCodeApp](Ga
 | [Models](GaiaCode/Models) | Values for revisions, file identity, selection and snapshots |
 | [Services](GaiaCode/Services) | File access, storage, Keychain and live workspace operations |
 
+## Conversation lifecycle
+
+[CodingTurnModel](GaiaCode/ViewModels/Sessions/CodingTurnModel.swift)
+owns the draft, model, reasoning and explicit permission choices for
+the selected session. A submission captures the target, version, model,
+effort and grants before the first asynchronous call. A queued follow-up
+also binds to the active attempt and cannot grant new permissions.
+Revocation uses a separate versioned request. It never submits a pending
+approval or resends the draft.
+
+[SessionHistory](GaiaCode/Views/Sessions/SessionHistory.swift) keeps
+earlier turns lazy and renders the active turn at its measured height.
+The shared review package displays provider summaries where they arrived,
+loads each operation's saved evidence on demand and reveals its header in
+the timeline. Context information refers only to the latest valid input
+sample after compaction.
+
 ## Editor lifecycle
 
 [SessionPanes](GaiaCode/ViewModels/Sessions/SessionBrowserViewModel.swift)

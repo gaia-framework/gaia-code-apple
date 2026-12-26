@@ -1,3 +1,5 @@
+import GaiaCodeReview
+import GaiaSDK
 import SwiftUI
 
 enum ComposerIntent {
@@ -39,6 +41,7 @@ struct MessageComposer<Options: View>: View {
     var locked = false
     var modelName: String? = nil
     var debugging = false
+    var context: CodeSession? = nil
     let submit: () -> Void
     @ViewBuilder let options: () -> Options
 
@@ -129,6 +132,9 @@ struct MessageComposer<Options: View>: View {
                     .contentShape(Rectangle())
                     .onTapGesture { if !locked { focused = true } }
                 #if os(iOS)
+                if width == .compact, let context {
+                    CodeContextIndicator(session: context) { focused = false }.padding(.horizontal, 4)
+                }
                 if !compact && focused && width == .compact && intent != .ask { hideKeyboard }
                 #endif
                 if compact {
@@ -140,6 +146,9 @@ struct MessageComposer<Options: View>: View {
             if !compact {
                 HStack(spacing: 2) {
                     options()
+                    if width != .compact, let context {
+                        CodeContextIndicator(session: context) { focused = false }.padding(.leading, 6)
+                    }
                     Spacer(minLength: 0)
                     #if os(iOS)
                     if focused && (width != .compact || intent == .ask) { hideKeyboard }
@@ -319,7 +328,7 @@ struct ComposerMode: View {
 
     private var label: some View {
         HStack(spacing: 4) {
-            if width != .compact || asking || debugging {
+            if width != .compact || asking {
                 Image(systemName: asking ? "lock" : debugging ? "ladybug.fill" : queued ? "clock" : "chevron.left.forwardslash.chevron.right")
             }
             Text(asking ? "Ask only" : debugging ? "Debug" : queued ? "Queue" : "Code").fontWeight(.medium)

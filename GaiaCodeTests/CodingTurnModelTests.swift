@@ -10,7 +10,7 @@ private final class TurnFixture: CodingTurnClient {
 
     func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
               capabilities: CodeCapabilities?,
-              allowDebug: Bool, requestId: UUID) async throws -> CodeSession {
+              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID) async throws -> CodeSession {
         calls.append(("turn", session, prompt, model, allowDebug, requestId))
         return try result.get()
     }
@@ -55,11 +55,20 @@ final class CodingTurnModelTests: XCTestCase {
     func testMenuTitlesDistinguishProviderAliases() {
         let sol = "openai/gpt-6.2-sol"
         let flash = "google/gemini-3.5-flash"
-        XCTAssertEqual(CodingControls.menuTitle(sol, choices: [sol, flash]), "GPT-6.2 Sol")
-        XCTAssertEqual(CodingControls.menuTitle(flash, choices: [sol, flash]), "Gemini 3.5 Flash")
+        let titles = CodingControls.menuTitles(for: [sol, flash])
+        XCTAssertEqual(titles[sol], "GPT-6.2 Sol")
+        XCTAssertEqual(titles[flash], "Gemini 3.5 Flash")
         let alias = "other/gpt-6.2-sol"
-        XCTAssertEqual(CodingControls.menuTitle(sol, choices: [sol, alias]), sol)
-        XCTAssertEqual(CodingControls.menuTitle(alias, choices: [sol, alias]), alias)
+        let aliases = CodingControls.menuTitles(for: [sol, alias, sol])
+        XCTAssertEqual(aliases[sol], sol)
+        XCTAssertEqual(aliases[alias], alias)
+    }
+
+    func testLargeCatalogKeepsAllDistinctProviderChoices() {
+        let models = (0..<5000).map { "provider-\($0)/gpt-6.2-sol" }
+        let titles = CodingControls.menuTitles(for: models)
+        XCTAssertEqual(titles.count, models.count)
+        XCTAssertTrue(models.allSatisfy { titles[$0] == $0 })
     }
 
     func testSwitchModelsAndQueueOneFollowUpWithoutSharingDebugConsent() async throws {
@@ -226,6 +235,41 @@ final class CodingTurnModelTests: XCTestCase {
         XCTAssertTrue(model.canSend(review, catalog: catalog, hasEdits: false))
         model.draft = model.prompt + "!"
         XCTAssertNil(model.begin(review, catalog: catalog, hasEdits: false))
+    }
+
+    func testPermissionDraftBoundToTargetAndVersionAndNeverGrantedByQueue() async throws {
+        let catalog = try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
+        {"enabled":true,"version":1,"canCreate":true,"canReview":true,"interactive":true,
+         "sessionPermissions":true,"targets":[{"id":"app","name":"Calendar","branch":"main","host":"QA",
+         "agentDebug":true,"autoApproveTools":["code_workspace"]}]}
+        """.utf8))
+        let task = try session()
+        let running = try session("running", version: 2, attempt: "one")
+        let grant = CodeSession.Permissions(debug: true, autoApprove: true)
+        let model = CodingTurnModel()
+        model.draft = "Check the calendar"
+        XCTAssertFalse(model.permissions(task, catalog).active)
+        model.setDebug(true, session: task, catalog: catalog)
+        model.select(grant, session: task, catalog: catalog)
+        XCTAssertFalse(model.debugEnabled(task, catalog))
+        XCTAssertEqual(model.permissions(task, catalog), grant)
+        XCTAssertFalse(model.permissions(try session(version: 2), catalog).active)
+        XCTAssertFalse(model.permissions(try session(target: "docs"), catalog).active)
+        model.clearUnsubmittedPermissions()
+        XCTAssertFalse(model.permissions(task, catalog).active)
+        model.select(grant, session: task, catalog: catalog)
+        let request = try XCTUnwrap(model.begin(task, catalog: catalog, hasEdits: false))
+        XCTAssertEqual(request.permissions, grant)
+        XCTAssertFalse(request.debug)
+        let api = TurnFixture()
+        api.result = .success(running)
+        await model.submit(request, using: api, catalog: catalog)
+        model.draft = "Check time zones"
+        model.select(grant, session: running, catalog: catalog)
+        let next = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false))
+        XCTAssertTrue(next.queued)
+        XCTAssertFalse(next.debug)
+        XCTAssertNil(next.permissions)
     }
 
     func testDebugConsentResetsWithChoiceVersionOrRevokedAccess() throws {

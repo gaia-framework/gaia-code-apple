@@ -6,7 +6,7 @@ import Observation
 protocol CodingTurnClient: Sendable {
     func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
               capabilities: CodeCapabilities?,
-              allowDebug: Bool, requestId: UUID) async throws -> CodeSession
+              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID) async throws -> CodeSession
     func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
               capabilities: CodeCapabilities,
                requestId: UUID) async throws -> CodeSession
@@ -22,6 +22,7 @@ final class CodingTurnModel {
         let prompt: String
         let model: String?
         let effort: CodeReasoning?
+        let permissions: CodeSession.Permissions?
         let debug: Bool
         let id = UUID()
         // Each explicit retry reuses the wire ID but authorizes only one new delivery.
@@ -39,6 +40,8 @@ final class CodingTurnModel {
     private(set) var receipt: CodeSession?
     private var pendingDelivery: UUID?
     private var debugConsent: Snapshot?
+    private var selection: (snapshot: Snapshot, value: CodeSession.Permissions)?
+    private(set) var revocationError: String?
     private var blocked: (snapshot: Snapshot, deniedModel: String?)?
     private var stopKey: (snapshot: Snapshot, id: UUID)?
 
@@ -98,6 +101,10 @@ final class CodingTurnModel {
 
     func reconcile(_ session: CodeSession, catalog: CodeCapabilities) {
         if !debugEnabled(session, catalog) { clearDebug() }
+        if let selection, selection.snapshot != Snapshot(session) || selection.value != permissions(session, catalog) {
+            self.selection = nil
+        }
+        if session.permissions?.active != true { revocationError = nil }
         if let blocked, blocked.snapshot.version != session.version {
             self.blocked = nil
             failure = nil
@@ -127,6 +134,42 @@ final class CodingTurnModel {
         debugConsent = nil
     }
 
+    func clearUnsubmittedPermissions() {
+        clearDebug()
+        selection = nil
+    }
+
+    func permissions(_ session: CodeSession, _ catalog: CodeCapabilities) -> CodeSession.Permissions {
+        guard catalog.sessionPermissions == true, session.routine == nil else { return .init() }
+        var value = (selection?.snapshot == Snapshot(session) ? selection?.value : nil) ?? session.permissions ?? .init()
+        if !canDebug(session, catalog) { value.debug = false }
+        if catalog.approvalTools(for: session.targetId).isEmpty { value.autoApprove = false }
+        return value
+    }
+
+    func select(_ value: CodeSession.Permissions, session: CodeSession, catalog: CodeCapabilities) {
+        guard !busy, retry == nil, session.canContinue, current(session), catalog.sessionPermissions == true else { return }
+        selection = (Snapshot(session), value)
+        if value.debug { clearDebug() }
+    }
+
+    /// Revoking never resends a previous request or decides a pending tool proposal.
+    func revoke(_ session: CodeSession, using api: CodeSessionsClient, catalog: CodeCapabilities) async {
+        guard !busy, current(session), session.permissions?.active == true else { return }
+        busy = true
+        defer { busy = false }
+        clearDebug()
+        selection = nil
+        revocationError = nil
+        do {
+            let updated = try await api.revokePermissions(session, capabilities: catalog)
+            guard current(updated) else { throw NetworkError.invalidResponse }
+            receipt = updated
+        } catch {
+            revocationError = "Couldn’t confirm revocation. Check the refreshed session before trying again."
+        }
+    }
+
     func modelUnavailable(_ catalog: CodeCapabilities) -> Bool {
         guard let choice else { return false }
         return !catalog.selectableTurnModels.contains { $0.utf8.elementsEqual(choice.utf8) }
@@ -141,6 +184,9 @@ final class CodingTurnModel {
     func canRetry(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool) -> Bool {
         guard let retry, !busy, !hasEdits, Self.allowed(session, catalog),
               current(session), Self.sameTask(retry.session, session), !modelUnavailable(catalog) else { return false }
+        if let previous = retry.permissions, previous.active {
+            guard Snapshot(retry.session) == Snapshot(session), permissions(session, catalog) == previous else { return false }
+        }
         return !retry.debug || debugEnabled(session, catalog)
     }
 
@@ -162,8 +208,9 @@ final class CodingTurnModel {
         } else {
             guard canSend(session, catalog: catalog, hasEdits: hasEdits) else { return nil }
             let effort = reasoning.parameter(for: choice ?? session.model, in: catalog, previous: session)
-            request = Request(session: session, prompt: prompt, model: choice,
-                              effort: effort, debug: debugEnabled(session, catalog))
+            let policy = session.canContinue && catalog.sessionPermissions == true ? permissions(session, catalog) : nil
+            request = Request(session: session, prompt: prompt, model: choice, effort: effort,
+                              permissions: policy, debug: policy?.debug != true && debugEnabled(session, catalog))
         }
         pendingDelivery = request.delivery
         busy = true
@@ -177,7 +224,8 @@ final class CodingTurnModel {
         defer { busy = false }
         // The view can reconcile a newer version or lose access before its Task runs.
         guard Self.routeAvailable(request.session, catalog), !modelUnavailable(catalog),
-              !request.debug || debugEnabled(request.session, catalog) else {
+              !request.debug || debugEnabled(request.session, catalog),
+              request.permissions?.active != true || request.permissions == permissions(request.session, catalog) else {
             clearDebug()
             failure = "Task or permissions changed. Review the task before sending."
             return
@@ -190,7 +238,8 @@ final class CodingTurnModel {
             } else {
                 result = try await api.turn(request.session, prompt: request.prompt, model: request.model,
                                             reasoningEffort: request.effort, capabilities: catalog,
-                                            allowDebug: request.debug, requestId: request.id)
+                                            allowDebug: request.debug, permissions: request.permissions,
+                                            requestId: request.id)
             }
             guard Self.sameTask(result, request.session), result.version > request.session.version, current(result) else {
                 throw NetworkError.invalidResponse
@@ -200,6 +249,7 @@ final class CodingTurnModel {
             clearDebug()
             choice = nil
             reasoning = CodeReasoningPreferences()
+            selection = nil
             retry = nil
         } catch NetworkError.httpError(403, "Model unavailable"), NetworkError.apiError(403, "Model unavailable", _) {
             // The host can remove a model without changing this task's version.

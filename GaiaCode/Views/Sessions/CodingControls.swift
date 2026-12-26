@@ -22,7 +22,15 @@ struct CodingControls: View {
 
     private var selection: String { model.choice ?? session.model }
     private var hasEdits: Bool { files.hasWork || files.writes.invalidated }
-    private var debugging: Bool { model.debugEnabled(session, catalog) }
+    private var supportsPolicy: Bool {
+        api.isPaired && session.routine == nil && catalog.sessionPermissions == true
+    }
+    private var tools: [String] {
+        supportsPolicy ? catalog.approvalTools(for: session.targetId) : []
+    }
+    private var debugging: Bool {
+        model.debugEnabled(session, catalog) || model.permissions(session, catalog).debug
+    }
     private var queue: Bool { session.canQueue }
     private var choices: [String] { catalog.selectableTurnModels }
     private var canDebug: Bool { api.isPaired && model.canDebug(session, catalog) }
@@ -44,9 +52,10 @@ struct CodingControls: View {
                 .buttonStyle(.bordered)
                 .disabled(model.busy)
             }
-            if session.isActive {
-                running
+            if supportsPolicy, let permissions = session.permissions, permissions.active {
+                sessionPolicy(permissions)
             }
+            if session.isActive { running }
             if CodingTurnModel.routeAvailable(session, catalog) {
                 if hasEdits {
                     pendingEdits
@@ -64,18 +73,21 @@ struct CodingControls: View {
                                 intent: queue ? .queue : .code,
                                 canSend: model.canSend(session, catalog: catalog, hasEdits: hasEdits),
                                 locked: model.busy || model.retry != nil, modelName: selection, debugging: debugging,
+                                context: session.isActive ? nil : session,
                                 submit: { send() }) {
                     if model.busy {
                         ProgressView().controlSize(.small).padding(.leading, 10)
                     } else {
                         if !compact || debugging {
                             ComposerMode(asking: false, switchMode: discuss, queued: queue, debugging: debugging,
-                                         toggleDebug: canDebug ? toggleDebug : nil)
+                                         toggleDebug: canDebug && !supportsPolicy ? toggleDebug : nil)
                                 .disabled(model.retry != nil)
                             Divider().frame(height: 15).padding(.horizontal, 3)
                         }
-                        modelPicker
-                        CodeContextIndicator(session: session) { focused = false }
+                        modelPicker.layoutPriority(1)
+                        if supportsPolicy && !queue && (canDebug || !tools.isEmpty) {
+                            permissionPicker.padding(.leading, 4)
+                        }
                     }
                 }
             } else if !session.isActive && model.failure == nil {
@@ -108,6 +120,48 @@ struct CodingControls: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("The agent can run an isolated copy and share variables, output and page text with \(selection). Changing models turns this off.")
+        }
+    }
+
+    private var permissionPicker: some View {
+        CodeDebugPermissions(
+            allowed: Binding(
+                get: { model.debugEnabled(session, catalog) },
+                set: { model.setDebug($0, session: session, catalog: catalog) }
+            ),
+            permissions: Binding(
+                get: { model.permissions(session, catalog) },
+                set: { model.select($0, session: session, catalog: catalog) }
+            ),
+            sessionSupported: true, canDebug: canDebug, tools: tools, compact: true,
+            onPresent: { focused = false }
+        )
+        .disabled(model.retry != nil)
+    }
+
+    private func sessionPolicy(_ permissions: CodeSession.Permissions) -> some View {
+        let scope = permissions.debug
+            ? (permissions.autoApprove ? "Debugging and Auto" : "Debugging")
+            : "Auto approvals"
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("\(scope) · Session", systemImage: "checkmark.shield.fill")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("turn.sessionScope")
+                Spacer(minLength: 4)
+                Button("Revoke", role: .destructive) {
+                    Task {
+                        await model.revoke(session, using: api, catalog: catalog)
+                        await refresh()
+                    }
+                }
+                .disabled(model.busy)
+                .accessibilityIdentifier("turn.revoke")
+                .help("Turn off all session permissions, including queued work")
+            }
+            if let error = model.revocationError {
+                Text(error).font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -151,6 +205,7 @@ struct CodingControls: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(session.model)
                 Spacer(minLength: 0)
+                CodeContextIndicator(session: session) { focused = false }
                 if session.canStop {
                     Button("Stop", systemImage: "stop.circle") { stopVersion = session.version }
                         .buttonStyle(.borderless)
@@ -223,76 +278,21 @@ struct CodingControls: View {
         }
     }
 
-    @ViewBuilder private var modelPicker: some View {
-        if catalog.reasoningEfforts != nil {
-            let models = choices.contains(session.model) ? choices : [session.model] + choices
-            CodeModelPicker(
-                model: Binding(get: { selection }, set: {
-                    model.choose($0 == session.model ? nil : $0, for: session, catalog: catalog)
-                }),
-                models: models, choices: $model.reasoning, catalog: catalog, previous: session,
-                identifier: "code.followup.model", compact: true, onPresent: { focused = false }
-            )
-            .disabled(model.retry != nil)
-            .onChange(of: model.reasoning.parameter(for: selection, in: catalog, previous: session)) {
-                model.clearDebug()
-            }
-        } else if !choices.isEmpty || model.modelUnavailable(catalog) {
-            Menu {
-                Section(queue ? "Model for the follow-up" : "Model for the next turn") {
-                    if !choices.contains(session.model) {
-                        Button("Keep current · \(session.model)") {
-                            model.choose(nil, for: session, catalog: catalog)
-                        }
-                    }
-                    ForEach(choices, id: \.self) { name in
-                        let title = Self.menuTitle(name, choices: choices)
-                        Button {
-                            model.choose(name == session.model ? nil : name, for: session, catalog: catalog)
-                        } label: {
-                            if selection == name {
-                                Label { Text(verbatim: title) } icon: { Image(systemName: "checkmark") }
-                            } else {
-                                Text(verbatim: title)
-                            }
-                        }
-                        .accessibilityIdentifier(name)
-                        .accessibilityAddTraits(selection == name ? .isSelected : [])
-                        .help(name)
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(verbatim: Self.shortName(selection))
-                        .lineLimit(1).truncationMode(.middle)
-                    Image(systemName: "chevron.down").font(.caption2.bold())
-                }
-                .font(.subheadline.weight(.medium))
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                #if os(iOS)
-                .frame(minHeight: 44)
-                #else
-                .frame(minHeight: 28)
-                #endif
-                .contentShape(Rectangle())
-            }
-            #if os(macOS)
-            .menuStyle(.borderlessButton)
-            #else
-            .buttonStyle(.plain)
-            #endif
-            .menuIndicator(.hidden)
-            .disabled(model.retry != nil)
-            .accessibilityIdentifier("turn.model")
-            .accessibilityLabel(queue ? "Follow-up model" : "Task model")
-            .accessibilityValue(Text(verbatim: selection))
-            .help(selection)
-        } else {
-            Text(verbatim: Self.shortName(selection))
-                .lineLimit(1).truncationMode(.middle)
-                .font(.callout).foregroundStyle(.secondary)
-                .accessibilityLabel(queue ? "Follow-up model, \(selection)" : "Task model, \(selection)")
-                .help(selection)
+    private var modelPicker: some View {
+        let available = choices
+        let models = available.contains(session.model) ? available : [session.model] + available
+        let titles = Self.menuTitles(for: models)
+        return CodeModelPicker(
+            model: Binding(get: { selection }, set: {
+                model.choose($0 == session.model ? nil : $0, for: session, catalog: catalog)
+            }),
+            models: models, choices: $model.reasoning, catalog: catalog, previous: session,
+            identifier: "code.followup.model", compact: true,
+            nameForModel: { titles[$0] ?? $0 }, onPresent: { focused = false }
+        )
+        .disabled(model.retry != nil)
+        .onChange(of: model.reasoning.parameter(for: selection, in: catalog, previous: session)) {
+            model.clearDebug()
         }
     }
 
@@ -314,9 +314,20 @@ struct CodingControls: View {
     }
 
     /// Preserve exact IDs when a provider prefix or alias distinguishes two options.
-    static func menuTitle(_ value: String, choices: [String]) -> String {
-        let title = shortName(value)
-        return choices.contains { $0 != value && shortName($0) == title } ? value : title
+    static func menuTitles(for models: [String]) -> [String: String] {
+        var titles: [String: String] = [:]
+        var firstByTitle: [String: String] = [:]
+        for model in models {
+            let title = shortName(model)
+            if let first = firstByTitle[title], first != model {
+                titles[first] = first
+                titles[model] = model
+            } else if titles[model] == nil {
+                firstByTitle[title] = model
+                titles[model] = title
+            }
+        }
+        return titles
     }
 
     static func shortName(_ value: String) -> String {
