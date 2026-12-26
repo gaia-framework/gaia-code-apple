@@ -29,10 +29,7 @@
 
         var body: some View {
             if CommandLine.arguments.contains("--fixture-create") {
-                CodePrompt(api: workspace.sessions, targets: catalog.targets, item: nil, model: catalog.model,
-                           models: catalog.selectableModels, catalog: catalog) { result in
-                    if let result { items = [result] }
-                }
+                SessionBrowser(workspace: workspace, renew: {}, disconnected: { _ in }, createOnLoad: true)
             } else if CommandLine.arguments.contains("--fixture-assistant-review") {
                 NavigationStack {
                     CodeReviewView(api: CodeSessionsClient(api: workspace.api), id: "calendar", catalog: catalog)

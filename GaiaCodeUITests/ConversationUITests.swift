@@ -113,6 +113,44 @@ final class ConversationUITests: XCTestCase {
         capture(app, "AssistantStopped")
     }
 
+    func testStandaloneNewSessionEffort() {
+        continueAfterFailure = false
+        #if targetEnvironment(simulator)
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        if tablet { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { if tablet { XCUIDevice.shared.orientation = .portrait } }
+        #endif
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-create", "--fixture-effort"]
+        app.launch()
+        let picker = app.buttons["code.model"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Base branch"].exists)
+        XCTAssertTrue(app.staticTexts["Host"].exists)
+        let prompt = app.descendants(matching: .any).matching(identifier: "code.prompt").firstMatch
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+        }
+        capture(app, "NewSessionDirect")
+        prompt.tap()
+        prompt.typeText("Check the entry file.")
+        XCTAssertTrue(app.buttons["Send"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(picker.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        capture(app, "NewSessionTyping")
+        picker.tap()
+        XCTAssertTrue(app.buttons["code.model.done"].waitForExistence(timeout: 5))
+        let reason = app.buttons["High"].firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 6))
+        reason.tap()
+        app.buttons["code.model.done"].tap()
+        XCTAssertEqual(picker.value as? String, "Standard · High")
+        XCTAssertEqual(prompt.value as? String, "Check the entry file.")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New session"].waitForExistence(timeout: 6))
+    }
+
     func testNewSessionEffort() {
         continueAfterFailure = false
         let app = XCUIApplication()

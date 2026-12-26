@@ -6,6 +6,9 @@ struct SessionBrowser: View {
     let workspace: CodeWorkspaceClient
     let renew: () -> Void
     let disconnected: (Bool) -> Void
+    #if DEBUG
+        @State var createOnLoad = false
+    #endif
 
     @Environment(\.scenePhase) private var phase
     @State private var linked = false
@@ -302,6 +305,14 @@ struct SessionBrowser: View {
             guard phase == .active else { return }
             model.recordInteraction()
             if !toolPresented { await load() }
+            #if DEBUG
+                // The direct preview uses the same sheet and catalog as New session.
+                if createOnLoad, !Task.isCancelled, let catalog = model.catalog,
+                   catalog.canCreate, !catalog.targets.isEmpty {
+                    createOnLoad = false
+                    model.creating = true
+                }
+            #endif
         }
         .task(id: phase == .active && !signingOut ? model.accessTimer : nil) {
             guard phase == .active, !signingOut else { return }
