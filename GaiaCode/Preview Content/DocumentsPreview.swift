@@ -33,6 +33,10 @@
                            models: catalog.selectableModels, catalog: catalog) { result in
                     if let result { items = [result] }
                 }
+            } else if CommandLine.arguments.contains("--fixture-assistant-review") {
+                NavigationStack {
+                    CodeReviewView(api: CodeSessionsClient(api: workspace.api), id: "calendar", catalog: catalog)
+                }
             } else if CommandLine.arguments.contains("--fixture-organizer") {
                 List {
                     SessionOrganizer(
@@ -61,7 +65,14 @@
                         guard wideFixture else { return }
                         // An enlarged window can otherwise retain its old origin
                         // with the composer underneath the Dock.
-                        DispatchQueue.main.async { NSApp.windows.first(where: \.canBecomeMain)?.center() }
+                        DispatchQueue.main.async {
+                            guard let window = NSApp.windows.first(where: \.canBecomeMain),
+                                  let available = window.screen?.visibleFrame else { return }
+                            window.setFrame(NSRect(origin: available.origin, size: NSSize(
+                                width: min(available.width, 1280), height: min(available.height, 780)
+                            )), display: true)
+                            window.center()
+                        }
                     }
                     #endif
             } else {
@@ -359,6 +370,15 @@
                 }
                 version += 1
                 result = session
+            case "stop" where running && queuedActivity != nil && request.httpMethod == "POST":
+                let body = try Self.payload(request)
+                guard body["version"] as? Int == version, body["attempt"] as? String == "calendar-run" else {
+                    throw URLError(.badServerResponse)
+                }
+                stoppedActivity = true
+                queuedActivity = nil
+                version += 1
+                result = session
             case "stop" where followUp != nil && !stoppedActivity && request.httpMethod == "POST":
                 let body = try Self.payload(request)
                 guard body["attempt"] as? String == "follow-up" else { throw URLError(.badServerResponse) }
@@ -641,6 +661,19 @@
         private var session: [String: Any] {
             let initialModel = DocumentsProtocol.turnModels.first ?? "Standard"
             var history = [["prompt": "Fix the week view.", "summary": "Grouped meetings by local day.", "model": initialModel]]
+            if CommandLine.arguments.contains("--fixture-history") {
+                history = [
+                    ["prompt": "Why do some meetings appear a day early?",
+                     "summary": "The week view groups meetings by UTC. A Friday evening call can fall on Saturday in UTC.",
+                     "model": "openai/gpt-6.2-sol"],
+                    ["prompt": "Group meetings by local date. Keep the saved times unchanged.",
+                     "summary": "I updated the week view to use the calendar’s local start of day.\n\n~~~swift\nreturn Calendar.current.startOfDay(for: date)\n~~~\n\nThe stored timestamps are unchanged.",
+                     "model": initialModel],
+                    ["prompt": "Did the daylight saving tests pass?",
+                     "summary": "All 12 checks passed, including both clock changes.",
+                     "model": initialModel],
+                ]
+            }
             var result: [String: Any] = [
                 "id": "calendar", "title": title, "repository": "Calendar",
                 "branch": "fix/local-time", "host": "QA", "model": initialModel, "state": "review",
@@ -679,7 +712,10 @@
                     result["reasoningEffort"] = "low"
                     turn["reasoningEffort"] = "low"
                 }
-                if running {
+                if running && stoppedActivity {
+                    result["state"] = "stopped"
+                    result["review"] = nil
+                } else if running {
                     result["state"] = "running"
                     if waitingForApproval {
                         result["approval"] = [

@@ -133,7 +133,7 @@ struct MessageComposer<Options: View>: View {
                     .onTapGesture { if !locked { focused = true } }
                 #if os(iOS)
                 if width == .compact, let context {
-                    CodeContextIndicator(session: context) { focused = false }.padding(.horizontal, 4)
+                    CodeContextIndicator(session: context) { if !compact { focused = false } }.padding(.horizontal, 4)
                 }
                 if !compact && focused && width == .compact && intent != .ask { hideKeyboard }
                 #endif
@@ -147,7 +147,7 @@ struct MessageComposer<Options: View>: View {
                 HStack(spacing: 2) {
                     options()
                     if width != .compact, let context {
-                        CodeContextIndicator(session: context) { focused = false }.padding(.leading, 6)
+                        CodeContextIndicator(session: context) { if !compact { focused = false } }.padding(.leading, 6)
                     }
                     Spacer(minLength: 0)
                     #if os(iOS)

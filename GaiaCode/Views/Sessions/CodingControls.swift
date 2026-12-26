@@ -32,7 +32,18 @@ struct CodingControls: View {
         model.debugEnabled(session, catalog) || model.permissions(session, catalog).debug
     }
     private var queue: Bool { session.canQueue }
-    private var choices: [String] { catalog.selectableTurnModels }
+    @State private var modelTitles = CodeModelTitles()
+
+    private var choices: [String] {
+        let available = catalog.selectableTurnModels
+        return available.contains(session.model) ? available : [session.model] + available
+    }
+
+    private func displayName(_ id: String) -> String {
+        let models = choices
+        return modelTitles.titles(for: models)[id] ?? CodeModelName.menuTitle(id, choices: models)
+    }
+
     private var canDebug: Bool { api.isPaired && model.canDebug(session, catalog) }
 
     var body: some View {
@@ -72,7 +83,7 @@ struct CodingControls: View {
                 MessageComposer(draft: $model.draft, focused: $focused, active: true, compact: compact,
                                 intent: queue ? .queue : .code,
                                 canSend: model.canSend(session, catalog: catalog, hasEdits: hasEdits),
-                                locked: model.busy || model.retry != nil, modelName: selection, debugging: debugging,
+                                locked: model.busy || model.retry != nil, modelName: displayName(selection), debugging: debugging,
                                 context: session.isActive ? nil : session,
                                 submit: { send() }) {
                     if model.busy {
@@ -134,7 +145,7 @@ struct CodingControls: View {
                 set: { model.select($0, session: session, catalog: catalog) }
             ),
             sessionSupported: true, canDebug: canDebug, tools: tools, compact: true,
-            onPresent: { focused = false }
+            onPresent: { if !compact { focused = false } }
         )
         .disabled(model.retry != nil)
     }
@@ -201,11 +212,11 @@ struct CodingControls: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 CodeState(item: session)
-                Text(verbatim: Self.shortName(session.model))
+                Text(verbatim: displayName(session.model))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(session.model)
                 Spacer(minLength: 0)
-                CodeContextIndicator(session: session) { focused = false }
+                CodeContextIndicator(session: session) { if !compact { focused = false } }
                 if session.canStop {
                     Button("Stop", systemImage: "stop.circle") { stopVersion = session.version }
                         .buttonStyle(.borderless)
@@ -230,11 +241,12 @@ struct CodingControls: View {
             }
             if let next = session.queuedPrompt, !next.isEmpty {
                 let queuedModel = session.queuedModel ?? session.model
-                let name = queuedModel + (session.queuedReasoningEffort.map { " · " + CodeReasoning.level($0).title } ?? "")
+                let effort = session.queuedReasoningEffort.map { " · " + CodeReasoning.level($0).title } ?? ""
+                let name = queuedModel + effort
                 Button { readingQueue = true } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Label("Up next · \(Self.shortName(name))", systemImage: "clock")
+                            Label("Up next · \(displayName(queuedModel))\(effort)", systemImage: "clock")
                                 .font(.subheadline.weight(.medium))
                             Spacer(minLength: 4)
                             Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
@@ -270,7 +282,6 @@ struct CodingControls: View {
                     .presentationDetents([.medium, .large])
                     #endif
                 }
-                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("Up next, \(name), \(next)"))
                 .accessibilityHint("Read the full queued follow-up")
                 .accessibilityIdentifier("turn.queued")
@@ -279,16 +290,15 @@ struct CodingControls: View {
     }
 
     private var modelPicker: some View {
-        let available = choices
-        let models = available.contains(session.model) ? available : [session.model] + available
-        let titles = Self.menuTitles(for: models)
+        let models = choices
+        let titles = modelTitles.titles(for: models)
         return CodeModelPicker(
             model: Binding(get: { selection }, set: {
                 model.choose($0 == session.model ? nil : $0, for: session, catalog: catalog)
             }),
             models: models, choices: $model.reasoning, catalog: catalog, previous: session,
             identifier: "code.followup.model", compact: true,
-            nameForModel: { titles[$0] ?? $0 }, onPresent: { focused = false }
+            nameForModel: { titles[$0] ?? $0 }, onPresent: { if !compact { focused = false } }
         )
         .disabled(model.retry != nil)
         .onChange(of: model.reasoning.parameter(for: selection, in: catalog, previous: session)) {
@@ -311,34 +321,5 @@ struct CodingControls: View {
             await model.submit(request, using: api, catalog: catalog)
             if model.failure != nil { await refresh() }
         }
-    }
-
-    /// Preserve exact IDs when a provider prefix or alias distinguishes two options.
-    static func menuTitles(for models: [String]) -> [String: String] {
-        var titles: [String: String] = [:]
-        var firstByTitle: [String: String] = [:]
-        for model in models {
-            let title = shortName(model)
-            if let first = firstByTitle[title], first != model {
-                titles[first] = first
-                titles[model] = model
-            } else if titles[model] == nil {
-                firstByTitle[title] = model
-                titles[model] = title
-            }
-        }
-        return titles
-    }
-
-    static func shortName(_ value: String) -> String {
-        let name = value.split(separator: "/").last.map(String.init) ?? value
-        guard !name.isEmpty else { return "Default" }
-        let parts = name.split(separator: "-")
-        guard let family = parts.first, ["gpt", "claude", "gemini"].contains(family),
-              parts.count > 1 else { return name }
-        if family == "gpt" {
-            return (["GPT-" + parts[1]] + parts.dropFirst(2).map { $0.capitalized }).joined(separator: " ")
-        }
-        return parts.map { $0.capitalized }.joined(separator: " ")
     }
 }

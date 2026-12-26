@@ -158,7 +158,10 @@ final class FileEditorViewModel {
     private(set) var snapshot: CodeSession
     private(set) var file: CodeFile
     private let writes: EditorTaskWrites
-    var text: String
+    var text: String {
+        didSet { refreshDirty() }
+    }
+    private(set) var dirty = false
     private(set) var busy = false
     private(set) var problem: String?
     private(set) var needsRefresh = false
@@ -175,7 +178,12 @@ final class FileEditorViewModel {
         text = file.content
     }
 
-    var dirty: Bool { !identical(confirmedText ?? file.content, text) }
+    // Tabs and the composer observe this flag across all open files. Compare
+    // bytes only when the buffer or its saved baseline changes.
+    private func refreshDirty() {
+        let changed = !identical(confirmedText ?? file.content, text)
+        if dirty != changed { dirty = changed }
+    }
 
     func expire() {
         problem = "Pairing expired. Pair again before reopening this file."
@@ -187,8 +195,8 @@ final class FileEditorViewModel {
     /// The owning window must also release this editor and its original snapshot.
     func purge() {
         expire()
-        text = ""
         confirmedText = nil
+        text = ""
         receipt = nil
     }
 
@@ -211,6 +219,7 @@ final class FileEditorViewModel {
         problem = nil
         comparison = nil
         confirmedText = nil
+        refreshDirty()
         uncertainWrite = false
     }
 
@@ -290,6 +299,7 @@ final class FileEditorViewModel {
             // The receipt carries no new file digest. Keep this editor read-only
             // during cleanup until its owner reloads the authoritative file.
             confirmedText = submitted
+            refreshDirty()
             needsRefresh = true
             return true
         } catch {

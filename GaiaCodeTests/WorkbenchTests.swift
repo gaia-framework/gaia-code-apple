@@ -59,6 +59,11 @@ final class WorkbenchTests: XCTestCase {
         let browser = SessionBrowserViewModel()
         browser.selected = "one"
         let panes = browser.panes
+        XCTAssertEqual(panes.tab, .history)
+        panes.showInspector(canDiscuss: true)
+        XCTAssertEqual(panes.tab, .history)
+        panes.select(.side)
+        panes.select(.changes)
         panes.showInspector(canDiscuss: true)
         XCTAssertEqual(panes.tab, .side)
         XCTAssertTrue(panes.inspecting)
@@ -74,7 +79,7 @@ final class WorkbenchTests: XCTestCase {
         browser.selected = "two"
         XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
         XCTAssertTrue(browser.panes.coding.draft.isEmpty)
-        XCTAssertEqual(browser.panes.tab, .changes)
+        XCTAssertEqual(browser.panes.tab, .history)
         browser.panes.showInspector(canDiscuss: false)
         XCTAssertEqual(browser.panes.tab, .history)
         browser.expire()
@@ -381,6 +386,19 @@ final class WorkbenchTests: XCTestCase {
         XCTAssertEqual(restored.size(offset: -10), 510)
     }
 
+    func testOfflineSearchKeepsOriginalLineOffsetsAndFileOrder() throws {
+        let fixture = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: #"+One\r\n+Two"#,
+                with: #"diff --git a/a.swift b/a.swift\n--- a/a.swift\n+++ b/a.swift\n@@ -1 +1 @@\n-before\n+after\ndiff --git a/b.swift b/b.swift\n--- a/b.swift\n+++ b/b.swift\n@@ -1 +1 @@\n-original\n+After"#)
+        let snapshot = try ReviewSnapshot(data: Data(fixture.utf8))
+        let result = try ReviewMatches(in: snapshot.patch, query: "after")
+        XCTAssertEqual(result.files.map(\.path), ["a.swift", "b.swift"])
+        let rows = result.files.flatMap { result.lines[$0.id] ?? [] }
+        XCTAssertEqual(rows.map(\.id), [5, 11])
+        XCTAssertEqual(rows.map { snapshot.lines[$0.id] }, ["+after", "+After"])
+        XCTAssertTrue(try ReviewMatches(in: snapshot.patch, query: "missing").files.isEmpty)
+    }
+
     func testSnapshotGuards() throws {
         XCTAssertEqual(try ReviewSnapshot(data: data).lines, ["+One", "+Two"])
         let oversized = Data(repeating: 0, count: ReviewSnapshot.sizeLimit + 1)
@@ -397,10 +415,15 @@ final class WorkbenchTests: XCTestCase {
         try data.write(to: url, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: url) }
         let model = WorkbenchViewModel()
-        try model.open(url)
+        try await model.open(url)
+        XCTAssertFalse(model.opening)
         let id = try XCTUnwrap(model.selected)
         model.notes[id] = [0: "check"]
-        XCTAssertThrowsError(try model.open(url.deletingLastPathComponent()))
+        do {
+            try await model.open(url.deletingLastPathComponent())
+            XCTFail("A directory is not a review")
+        } catch ReviewSnapshot.LoadError.invalid {}
+        XCTAssertFalse(model.opening)
         XCTAssertEqual(model.current?.id, id)
         XCTAssertEqual(model.notes[id]?[0], "check")
     }

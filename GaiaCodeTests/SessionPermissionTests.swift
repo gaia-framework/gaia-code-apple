@@ -3,9 +3,10 @@ import XCTest
 @testable import GaiaCode
 
 final class SessionPermissionTests: XCTestCase {
-    private func catalog(owner: String = "one", target: String = "docs", editing: Bool = true) throws -> CodeCapabilities {
+    private func catalog(owner: String = "one", target: String = "docs", editing: Bool = true,
+                         sideChat: Bool = true) throws -> CodeCapabilities {
         try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
-            {"enabled":true,"version":1,"canCreate":true,"canReview":true,"interactive":true,
+            {"enabled":true,"version":1,"canCreate":true,"canReview":true,"interactive":true,"sideChat":\(sideChat),
              "draftScope":"\(owner)","targets":[{"id":"\(target)","name":"Docs","branch":"main",
              "host":"QA","interactive":\(editing)}]}
             """.utf8))
@@ -18,6 +19,20 @@ final class SessionPermissionTests: XCTestCase {
              "host":"QA","model":"fixture","state":"\(state)","version":1,"updatedAt":"2026-01-01T00:00:00Z",
              "review":{"revision":"one","diff":"+Text","truncated":false,"checks":[]}}
             """.utf8))
+    }
+
+    @MainActor
+    func testReturningToRunningSessionRestoresUnsentQuestion() throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        browser.show(try session(state: "running"))
+        XCTAssertEqual(browser.panes.tab, .history)
+        browser.panes.select(.side)
+        browser.panes.discussion.draft = "Check the time"
+        browser.selected = nil
+        browser.selected = "qa"
+        XCTAssertEqual(browser.panes.tab, .side)
+        XCTAssertEqual(browser.panes.discussion.draft, "Check the time")
     }
 
     @MainActor
@@ -102,6 +117,30 @@ final class SessionPermissionTests: XCTestCase {
         XCTAssertTrue(try browser.refreshAccess(catalog(target: "café"), generation: browser.generation))
         XCTAssertEqual(browser.selected, "shared")
         browser.show(revoked)
+        XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
+    }
+
+    @MainActor
+    func testReopenResumesOnlyAnUnfinishedDiscussion() throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        browser.show(try session())
+        browser.panes.select(.side)
+        browser.panes.discussion.draft = "Which check ran?"
+        browser.selected = nil
+        browser.selected = "qa"
+        XCTAssertEqual(browser.panes.tab, .side)
+        XCTAssertEqual(browser.panes.discussion.draft, "Which check ran?")
+        browser.panes.select(.changes)
+        browser.selected = nil
+        browser.selected = "qa"
+        XCTAssertEqual(browser.panes.tab, .history)
+        XCTAssertEqual(browser.panes.discussion.draft, "Which check ran?")
+        browser.panes.select(.side)
+        browser.selected = nil
+        browser.catalog = try catalog(sideChat: false)
+        browser.selected = "qa"
+        XCTAssertEqual(browser.panes.tab, .history)
         XCTAssertTrue(browser.panes.discussion.draft.isEmpty)
     }
 

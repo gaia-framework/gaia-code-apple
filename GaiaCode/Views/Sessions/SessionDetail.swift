@@ -63,28 +63,42 @@ struct SessionDetail: View {
 
     private typealias Pane = SessionPanes.Pane
 
+    @ScaledMetric(relativeTo: .body) private var pickerWidth: CGFloat = 420
+
     private func paneBar(canSplit: Bool, split: Bool) -> some View {
-        HStack(spacing: 10) {
-            if split && catalog.sideChat != true {
-                Label("Activity", systemImage: "clock").font(.headline).accessibilityAddTraits(.isHeader)
-            } else {
-                Picker("Session pane", selection: Binding(get: { panes.tab }, set: panes.select)) {
-                    if !split { Label(panes.files.selected == nil ? "Changes" : "Files", systemImage: "doc.on.doc").tag(Pane.changes) }
-                    Label("Activity", systemImage: "clock").tag(Pane.history)
-                    if catalog.sideChat == true {
-                        Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
+        // During a task the files are retained but the review is what actually opens.
+        let browser = canBrowse && panes.files.viewingBrowser && panes.files.preview != nil
+        let file = canBrowse && panes.files.active != nil
+        let paneName = browser ? "Browser" : (file ? "Files" : "Changes")
+        let action = browser ? "Show browser alongside" : (file ? "Show file alongside" : "Show changes alongside")
+        let canOpen = canSplit && !split
+        return ZStack(alignment: .trailing) {
+            Group {
+                if split && catalog.sideChat != true {
+                    Label("Activity", systemImage: "clock").font(.headline).accessibilityAddTraits(.isHeader)
+                } else {
+                    Picker("Session pane", selection: Binding(get: { panes.tab }, set: panes.select)) {
+                        Label("Activity", systemImage: "clock").tag(Pane.history)
+                        if !split { Label(paneName, systemImage: "doc.on.doc").tag(Pane.changes) }
+                        if catalog.sideChat == true {
+                            Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
+                        }
                     }
+                    .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize || (width == .compact && typeSize >= .xxLarge)))
+                    .labelsHidden()
+                    .disabled(session == nil)
                 }
-                .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize || (width == .compact && typeSize >= .xxLarge)))
-                .labelsHidden()
-                .disabled(session == nil)
             }
-            if canSplit && !split {
-                Button(panes.files.selected == nil ? "Show changes alongside" : "Show file alongside", systemImage: "sidebar.right") {
+            .frame(maxWidth: pickerWidth)
+            .padding(.horizontal, canOpen ? 64 : 0)
+            .frame(maxWidth: .infinity)
+            if canOpen {
+                Button(action, systemImage: "sidebar.trailing") {
                     panes.showInspector(canDiscuss: catalog.sideChat == true)
                 }
                 .labelStyle(.iconOnly)
-                .help(panes.files.selected == nil ? "Show changes alongside" : "Show file alongside")
+                .help(action)
+                .accessibilityHint("Opens the inspector beside the conversation.")
                 .keyboardShortcut("i", modifiers: [.command, .option])
             }
         }
@@ -179,7 +193,7 @@ struct SessionDetail: View {
             let showsReview = split || panes.tab == .changes || session == nil
             let browser = panes.files.viewingBrowser && canBrowse ? panes.files.preview : nil
             let activeFile = canBrowse && browser == nil ? panes.files.active : nil
-            let editorFocused = canBrowse && !split && showsReview && panes.files.editing
+            let editorFocused = canBrowse && !canSplit && showsReview && panes.files.editing
             let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
             VStack(spacing: 0) {
                 if !focusMode && !editorFocused {
@@ -220,7 +234,9 @@ struct SessionDetail: View {
                     .padding(.trailing, trailing)
                     CodeReviewView(
                         api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID,
-                        isInspector: split, submittedTurn: panes.coding.receipt,
+                        isInspector: split,
+                        reviewPresented: (split || panes.tab == .changes) && activeFile == nil && browser == nil,
+                        submittedTurn: panes.coding.receipt,
                         requestChanges: showCoding,
                         // A hidden iOS list can leave a recycled action in the accessibility tree.
                         showsTaskControls: showsReview && activeFile == nil && browser == nil

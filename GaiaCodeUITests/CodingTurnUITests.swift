@@ -53,9 +53,10 @@ final class CodingTurnUITests: XCTestCase {
         #endif
     }
 
-    private func open(large: Bool = false) {
+    private func launch(large: Bool = false, history: Bool = false) {
         continueAfterFailure = false
         app.launchArguments = ["--ui-test-documents", "--fixture-workspace", "--fixture-turns"]
+        if history { app.launchArguments.append("--fixture-history") }
         #if os(macOS)
         app.launchArguments.append("--fixture-wide")
         #else
@@ -66,26 +67,161 @@ final class CodingTurnUITests: XCTestCase {
         }
         #endif
         app.launch()
+    }
+
+    private func open(large: Bool = false, history: Bool = false) {
+        launch(large: large, history: history)
         tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fix calendar dates'")).firstMatch)
-        let alongside = app.buttons["Show changes alongside"]
-        #if os(iOS)
-        if large {
-            tap(app.buttons["Session pane"])
-        } else if tablet {
-            tap(alongside)
-            XCTAssertTrue(app.buttons["Close inspector"].waitForExistence(timeout: 6))
-        }
-        #else
-        XCTAssertTrue(pane("Activity").wait(for: \.isEnabled, toEqual: true, timeout: 8))
-        if alongside.exists {
-            tap(alongside)
-            XCTAssertTrue(app.buttons["Close inspector"].waitForExistence(timeout: 6))
-        }
-        #endif
-        tap(pane("Activity"))
+        // The composer must be immediately available, including at accessibility sizes.
         XCTAssertTrue(send.wait(for: \.label, toEqual: "Send task", timeout: 8))
         XCTAssertFalse(send.isEnabled)
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        if !history && !large { showInspectorIfAvailable() }
+    }
+
+    private func showInspectorIfAvailable() {
+        let alongside = app.buttons["Show changes alongside"]
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .pad { XCTAssertTrue(alongside.exists) }
+        #endif
+        if alongside.exists {
+            let openX = alongside.frame.midX
+            XCTAssertGreaterThan(alongside.frame.minX - pane("Discuss").frame.maxX, 40)
+            tap(alongside)
+            let close = app.buttons["Close inspector"]
+            XCTAssertTrue(close.waitForExistence(timeout: 6))
+            XCTAssertEqual(close.frame.midX, openX, accuracy: 8)
+            XCTAssertTrue(prompt.exists)
+        }
+    }
+
+    func testActivityOpensFirstAndChangesRetainsTheSession() {
+        open(history: true)
+        let headings = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Turn ' OR value BEGINSWITH 'Turn '"))
+        XCTAssertEqual(headings.count, 0)
+        XCTAssertTrue(app.buttons["Copy code"].waitForExistence(timeout: 6))
+        capture("Activity")
+        tap(pane("Changes"))
+        XCTAssertTrue(app.buttons["Fold all"].waitForExistence(timeout: 8))
+        XCTAssertFalse(prompt.exists)
+        capture("Changes")
+        tap(pane("Discuss"))
+        XCTAssertTrue(app.buttons["discussion.file.report.csv"].waitForExistence(timeout: 8))
+        capture("Discuss")
+        tap(pane("Activity"))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        showInspectorIfAvailable()
+        if app.buttons["Close inspector"].exists {
+            XCTAssertTrue(app.buttons["Fold all"].waitForExistence(timeout: 8))
+            #if os(iOS)
+            XCTAssertTrue(app.buttons["Show full lines"].waitForExistence(timeout: 6))
+            #endif
+            capture("Activity alongside changes")
+        }
+    }
+
+    func testRecordedModelIsSeparateFromSessionModel() {
+        open(history: true)
+        XCTAssertEqual(picker.value as? String, astra)
+        tap(pane("Changes"))
+        XCTAssertTrue(app.buttons["Fold all"].waitForExistence(timeout: 8))
+        #if os(macOS)
+        let disclosures = app.disclosureTriangles
+        #else
+        let disclosures = app.buttons
+        #endif
+        tap(disclosures.matching(NSPredicate(format: "label CONTAINS 'Calendar / fix/local-time'")).firstMatch)
+        let predicate = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "GPT-6.3 Astra", "GPT-6.3 Astra")
+        XCTAssertTrue(app.descendants(matching: .any).matching(predicate).firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(disclosures["Model history"].exists)
+        capture("Session model")
+        tap(pane("Activity"))
+        // Lazy history and the eagerly laid out current turn need not be
+        // enumerated in display order. Target the question sent to Sol.
+        let first = app.descendants(matching: .any)
+            .matching(identifier: "activity.prompt")
+            .matching(NSPredicate(format: "label CONTAINS 'Why do some meetings' OR value CONTAINS 'Why do some meetings'"))
+            .firstMatch
+        #if os(iOS)
+        if !first.exists { app.swipeDown() }
+        #endif
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        #if os(macOS)
+        first.rightClick()
+        let copy = app.menuItems["Copy model ID"]
+        #else
+        // Activity opens at the latest message. A partly clipped first
+        // bubble can exist in the tree while its center is under the picker.
+        if first.frame.minY < pane("Activity").frame.maxY {
+            app.swipeDown()
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 4))
+            capture("Earlier messages")
+        }
+        first.press(forDuration: 0.8)
+        let copy = app.buttons["Copy model ID"]
+        #endif
+        XCTAssertTrue(copy.waitForExistence(timeout: 6))
+        capture("Message menu")
+        #if os(macOS)
+        tap(app.menuItems["Select text…"])
+        let selectable = app.popovers.firstMatch
+        XCTAssertTrue(selectable.waitForExistence(timeout: 5))
+        XCTAssertTrue(selectable.descendants(matching: .any)
+            .matching(NSPredicate(format: "value CONTAINS 'Why do some meetings'")).firstMatch.exists)
+        #endif
+    }
+
+    func testReasoningChoiceKeepsFocusedDraft() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-effort", "--fixture-tools"]
+        #if os(iOS)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        #endif
+        app.launch()
+        let settings = app.buttons["code.followup.model"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        XCTAssertEqual(settings.value as? String, "Standard · Low")
+        capture("Activity with tools")
+        let text = "Review the calendar tests."
+        write(text)
+        tap(settings)
+        let done = app.buttons["code.model.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        let high = app.buttons["High"].firstMatch
+        #if os(iOS)
+        if !high.isHittable { app.swipeUp() }
+        #endif
+        tap(high)
+        capture("Reasoning choice")
+        tap(done)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(settings.value as? String, "Standard · High")
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertTrue(send.isEnabled)
+        capture("Draft after reasoning change")
+    }
+
+    func testNewSessionTaskField() {
+        launch()
+        tap(app.buttons["New session"])
+        let task = app.descendants(matching: .any)["code.prompt"].firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 8))
+        let request = "Review the week view and run the calendar tests."
+        #if os(macOS)
+        // AppKit may report a focused TextEditor as disabled to XCTest.
+        // Verify the actual editing result and the form's submission state.
+        task.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)).click()
+        app.typeText(request)
+        #else
+        tap(task)
+        task.typeText(request)
+        #endif
+        XCTAssertEqual(task.value as? String, request)
+        XCTAssertTrue(app.buttons["Send"].wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        capture("New session")
+        tap(app.buttons["Cancel"])
+        XCTAssertTrue(task.waitForNonExistence(timeout: 6))
     }
 
     private func write(_ text: String) {

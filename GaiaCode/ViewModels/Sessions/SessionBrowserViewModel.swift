@@ -3,6 +3,15 @@ import GaiaCodeReview
 import GaiaSDK
 import Observation
 
+@MainActor
+protocol SessionAccess: Sendable {
+    var expiration: Date? { get }
+    var renewalDate: Date? { get }
+    func renewIfDue() async throws
+}
+
+extension CodeWorkspaceClient: SessionAccess {}
+
 extension CodeCapabilities {
     /// A running check temporarily prevents editing without revoking the
     /// target. Do not drop dirty buffers just because the task left review.
@@ -18,7 +27,8 @@ extension CodeCapabilities {
 @MainActor @Observable
 final class SessionPanes {
     enum Pane { case changes, history, side }
-    var tab = Pane.changes
+    private(set) var tab = Pane.history
+    private var conversation = Pane.history
     var inspecting = false
     let discussion: SideDiscussionViewModel
     let coding: CodingTurnModel
@@ -30,13 +40,14 @@ final class SessionPanes {
     }
 
     func showInspector(canDiscuss: Bool) {
-        if tab == .changes { tab = canDiscuss ? .side : .history }
+        if tab == .changes { select(canDiscuss ? conversation : .history) }
         inspecting = true
     }
 
     func select(_ pane: Pane) {
         tab = pane
         if pane == .changes { inspecting = false }
+        else { conversation = pane }
     }
 }
 
@@ -126,9 +137,6 @@ final class SessionBrowserViewModel {
             }
             if let selected, let files = suspended.removeValue(forKey: Data(selected.utf8)), !files.writes.invalidated {
                 panes.files = files
-            } else if let current = items.first(where: { $0.id == selected }),
-                      current.isActive || current.question != nil || current.approval != nil {
-                panes.select(.history)
             }
         }
     }
@@ -158,7 +166,9 @@ final class SessionBrowserViewModel {
             coding = code
             discussion = ask
             target = item.targetId.map { Data($0.utf8) }
-            tab = panes.tab
+            // Return to an unfinished question, otherwise open Activity.
+            tab = panes.tab == .side && (!ask.draft.isEmpty || ask.sending || ask.unconfirmedDraft != nil)
+                ? .side : .history
         }
 
         static func permitted(_ id: String?, _ catalog: CodeCapabilities) -> Bool {
@@ -218,7 +228,7 @@ final class SessionBrowserViewModel {
     }
 
     /// The foreground view owns this task. An idle window sleeps until input or expiry, without a keepalive.
-    func watchAccess(_ workspace: CodeWorkspaceClient) async {
+    func watchAccess(_ workspace: some SessionAccess) async {
         waitingForUse = false
         while !Task.isCancelled, !renewalRequired, let expiration = workspace.expiration {
             let now = Date()
@@ -228,11 +238,15 @@ final class SessionBrowserViewModel {
                 if now < due {
                     next = due
                 } else if recentlyUsed(now: now) {
+                    // A pending renewal cannot extend access by itself. The
+                    // child timer is cancelled on reply or scene cancellation.
+                    async let _: Void = enforceDeadline(expiration, workspace)
                     do {
                         try await workspace.renewIfDue()
+                        guard !Task.isCancelled, !renewalRequired else { return }
                         renewalUnconfirmed = false
                     } catch {
-                        guard !Task.isCancelled else { return }
+                        guard !Task.isCancelled, !renewalRequired else { return }
                         if Self.unauthenticated(error) { expire(); return }
                         renewalUnconfirmed = true
                     }
@@ -245,9 +259,21 @@ final class SessionBrowserViewModel {
         }
     }
 
+    private func enforceDeadline(_ deadline: Date, _ workspace: some SessionAccess) async {
+        try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+        guard !Task.isCancelled, !renewalRequired, let current = workspace.expiration, current <= Date() else { return }
+        expire()
+    }
+
     var visible: [CodeSession] {
-        items.filter { item in
-            filter.isEmpty || [item.title, item.repository, item.branch, item.host, item.model].contains { $0.localizedStandardContains(filter) }
+        let query = filter
+        guard !query.isEmpty else { return items }
+        return items.filter { item in
+            item.title.localizedStandardContains(query)
+                || item.repository.localizedStandardContains(query)
+                || item.branch.localizedStandardContains(query)
+                || item.host.localizedStandardContains(query)
+                || item.model.localizedStandardContains(query)
         }
     }
 

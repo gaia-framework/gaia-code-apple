@@ -10,6 +10,23 @@ One SwiftUI application target supports macOS, iPhone and iPad. [GaiaCodeApp](Ga
 | [Models](GaiaCode/Models) | Values for revisions, file identity, selection and snapshots |
 | [Services](GaiaCode/Services) | File access, storage, Keychain and live workspace operations |
 
+## Session navigation
+
+Activity opens first. The paired review loads the authorized detail and
+verifies the worktree on every pane. The patch and hosted checks mount
+when the review becomes visible and stay mounted across pane changes
+for that revision. A changed or unreachable worktree and refresh errors
+still expose recovery controls. The inspector remembers whether it was
+beside Activity or Discuss. Each mode keeps its own draft. Reopening a
+session with an unfinished question restores Discuss, even during a run.
+
+The paired app and Assistant share CodeTurnView and CodeUserMessage.
+Run details and the message menu read recorded data. The composer
+selects a model and reasoning level for the next request. The paired
+workspace owns its coding controls, while Assistant uses the inline
+follow-up in the shared review. Stop confirmations expire on version
+changes, including when a queued request arrives.
+
 ## Conversation lifecycle
 
 [CodingTurnModel](GaiaCode/ViewModels/Sessions/CodingTurnModel.swift)

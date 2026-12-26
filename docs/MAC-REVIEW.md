@@ -72,7 +72,13 @@ xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" \
 | `--ui-test-conversation` | Long history, Latest, rotation, copy and wrap |
 | `--ui-test-editor` | Editing and protected draft recovery |
 | `--ui-test-documents` | Follow the README.md links to report.csv and index.html. Switch Preview and Source, then edit a Markdown block in Page and save to the fixture. |
-| `--ui-test-documents --fixture-workspace --fixture-turns` | Open Fix calendar dates and choose Activity. Change the model, switch to Discuss and back, send a task, select another model and queue one follow-up. Confirm Up next and stop both. Try the debugging consent menu and change models before sending. |
+| `--ui-test-documents --fixture-workspace --fixture-turns` | Open Fix calendar dates and verify Activity appears first. Compare Changes and Discuss, then return to Activity. Change the model, switch to Discuss and back, send a task, select another model and queue one follow-up. Confirm Up next and stop both. Try the debugging consent menu and change models before sending. |
+| `--ui-test-documents --fixture-workspace --fixture-turns --fixture-history` | Compare the session model in Changes with the first sent message’s context menu. Check that opening and closing the inspector uses the same trailing position in a wide window. |
+| `--ui-test-documents --fixture-activity --fixture-effort --fixture-tools` | Open the tool group and inspect the patch, output and context. Type a follow-up in landscape and change Standard from Low to High. Check that the draft remains and the earlier run still reports Low. |
+| `--ui-test-documents --fixture-activity --fixture-effort --fixture-policy --fixture-tools` | Filter models, choose Focused and Extra high, then check the Session and Auto scopes in Permissions. Submit the test request and revoke the grants. |
+| `--ui-test-documents --fixture-create --fixture-effort` | Choose a reasoning level and allow debugging. Switch models and check that the consent clears. |
+| `--ui-test-documents --fixture-activity --fixture-running --fixture-approval` | Inspect the proposed tools and approve once. Reopen with --fixture-reject and --fixture-lost-approval to verify recovery after a lost rejection response. |
+| `--ui-test-documents --fixture-activity --fixture-assistant-review --fixture-running --fixture-effort` | In the shared Assistant review, queue a request, choose Stop and cancel. Confirm the queue is intact, then choose Stop both and verify a single composer returns. |
 | `--ui-test-documents --fixture-browser` | Open launch.html for the JavaScript prompt. Try Run app from launch.html, index.html or App.tsx. Check the simulated counter, text and viewport. |
 | `--ui-test-documents --fixture-browser --fixture-shared-terminal` | Check that Stop browser leaves the simulated shared terminal open. |
 | `--ui-test-documents --fixture-next-revision` | Open README.md twice to verify the same tab reads the updated heading. |

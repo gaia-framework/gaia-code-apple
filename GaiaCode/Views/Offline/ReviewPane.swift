@@ -31,6 +31,7 @@ struct ReviewPane: View {
     @State private var checks = false
     @State private var location: ReviewLocation?
     @State private var search = ""
+    @State private var matches: ReviewMatches?
     @FocusState private var finding: Bool
     @State private var expandedDetails = false
     @State private var wrap = true
@@ -106,13 +107,11 @@ struct ReviewPane: View {
                 .help(wrap ? "Show full lines" : "Wrap lines")
             }
             .padding(.horizontal)
-            let files = snapshot.patch.files
-            let results = search.isEmpty ? files : files.filter { file in
-                file.lines.contains { $0.text.localizedStandardContains(search) }
-            }
+            let filter = search.isEmpty ? nil : matches
+            let results = filter?.files ?? snapshot.patch.files
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if results.isEmpty {
+                    if results.isEmpty && (search.isEmpty || filter?.query == search) {
                         if search.isEmpty {
                             ContentUnavailableView("No file changes", systemImage: "doc.on.doc")
                         } else {
@@ -142,10 +141,8 @@ struct ReviewPane: View {
                                 Label("No patch text is available for this file.", systemImage: "doc")
                                     .font(.callout).foregroundStyle(.secondary).padding(.horizontal)
                             }
-                            ForEach(file.lines) { row in
-                                if search.isEmpty || row.text.localizedStandardContains(search) {
-                                    sourceLine(row, file: file)
-                                }
+                            ForEach(filter?.lines[file.id] ?? file.lines) { row in
+                                sourceLine(row, file: file)
                             }
                         }
                     }
@@ -153,6 +150,18 @@ struct ReviewPane: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: search) { collapsed.removeAll() }
+            .task(id: search) {
+                guard !search.isEmpty else { matches = nil; return }
+                guard matches?.query != search else { return }
+                let patch = snapshot.patch
+                let query = search
+                let worker = Task.detached(priority: .userInitiated) {
+                    try ReviewMatches(in: patch, query: query)
+                }
+                let result = try? await withTaskCancellationHandler(
+                    operation: { try await worker.value }, onCancel: { worker.cancel() })
+                if !Task.isCancelled, let result { matches = result }
+            }
             Divider()
             let actions = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())

@@ -71,8 +71,9 @@ struct SessionBrowser: View {
                                 ? "Start a session to review your agent’s work."
                                 : "Open a shared session or check repository access."))
             }
+            let visible = model.visible
             SessionOrganizer(
-                api: workspace.sessions, items: model.visible, projects: catalog.projects == true,
+                api: workspace.sessions, items: visible, projects: catalog.projects == true,
                 archive: catalog.archive == true,
                 refreshID: model.refreshID, selectedID: model.selected, showProjectSection: model.filter.isEmpty,
                 catalog: catalog, renamed: { item in
@@ -82,7 +83,7 @@ struct SessionBrowser: View {
             ) { item in
                 model.selected = item.id
             }
-            if model.visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
+            if visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
             OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
                 model.generation)
         }
@@ -170,11 +171,11 @@ struct SessionBrowser: View {
         } label: {
             if hidden {
                 HStack(spacing: 6) {
-                    Image(systemName: "sidebar.left")
+                    Image(systemName: "sidebar.leading")
                     Text("Sessions")
                 }
             } else {
-                Image(systemName: "sidebar.left")
+                Image(systemName: "sidebar.leading")
             }
         }
         .keyboardShortcut("0")
@@ -306,15 +307,15 @@ struct SessionBrowser: View {
             guard phase == .active, !signingOut else { return }
             await model.watchAccess(workspace)
         }
+        #if os(iOS)
+        .gesture(SessionTouchObserver(model: model))
+        #else
         .simultaneousGesture(TapGesture().onEnded { model.recordInteraction() })
         .simultaneousGesture(DragGesture().onEnded { _ in model.recordInteraction() })
+        #endif
         .onChange(of: model.filter) { model.recordInteraction() }
-        .onChange(of: model.panes.coding.draft) { model.recordInteraction() }
-        .onChange(of: model.panes.discussion.draft) { model.recordInteraction() }
+        .background { SessionInteractionObserver(model: model) }
         .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
-        .onChange(of: model.panes.files.current?.model.text) {
-            if model.panes.files.editing { model.recordInteraction() }
-        }
         .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
             Button("Keep working", role: .cancel) {}
             Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
@@ -334,12 +335,12 @@ struct SessionBrowser: View {
             if let catalog = model.catalog {
                 CodePrompt(
                     api: workspace.sessions, targets: catalog.targets, item: nil, model: catalog.model,
-                    models: catalog.selectableModels, catalog: catalog
+                    models: catalog.selectableModels, catalog: catalog,
+                    onInteraction: { model.recordInteraction() }
                 ) { result in
                     model.creating = false
                     if let result {
                         model.show(result, first: true)
-                        model.panes.select(.history)
                     }
                     Task { await load() }
                 }
@@ -366,3 +367,47 @@ struct SessionBrowser: View {
         }
     }
 }
+
+// Isolate per-keystroke observation from the split view and the session list.
+private struct SessionInteractionObserver: View {
+    let model: SessionBrowserViewModel
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: model.panes.coding.draft) { model.recordInteraction() }
+            .onChange(of: model.panes.discussion.draft) { model.recordInteraction() }
+            .onChange(of: model.panes.files.current?.model.text) {
+                if model.panes.files.editing { model.recordInteraction() }
+            }
+    }
+}
+
+#if os(iOS)
+/// SwiftUI gestures on the split view can consume List row and disclosure
+/// taps. Observe the start of a touch without participating in recognition.
+private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
+    let model: SessionBrowserViewModel
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var model: SessionBrowserViewModel?
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            model?.recordInteraction()
+            return false
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let observer = UITapGestureRecognizer()
+        context.coordinator.model = model
+        observer.delegate = context.coordinator
+        observer.cancelsTouchesInView = false
+        observer.delaysTouchesEnded = false
+        return observer
+    }
+}
+#endif

@@ -1,6 +1,6 @@
-import Combine
 import Foundation
 import GaiaSDK
+import Observation
 
 protocol SideDiscussionClient: Sendable {
     func discussion(id: String) async throws -> CodeDiscussion
@@ -9,14 +9,14 @@ protocol SideDiscussionClient: Sendable {
 
 extension CodeSessionsClient: SideDiscussionClient {}
 
-@MainActor
-final class SideDiscussionViewModel: ObservableObject {
-    @Published var draft = ""
-    @Published private(set) var messages: [CodeDiscussion.Message] = []
-    @Published private(set) var busy = false
-    @Published private(set) var failure: String?
-    @Published private(set) var pendingQuestion: String?
-    @Published private(set) var unconfirmedDraft: String?
+@MainActor @Observable
+final class SideDiscussionViewModel {
+    var draft = ""
+    private(set) var messages: [CodeDiscussion.Message] = []
+    private(set) var busy = false
+    private(set) var failure: String?
+    private(set) var pendingQuestion: String?
+    private(set) var unconfirmedDraft: String?
     var sending: Bool { pendingQuestion != nil }
 
     private var activeRead: UUID?

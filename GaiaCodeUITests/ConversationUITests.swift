@@ -22,6 +22,13 @@ final class ConversationUITests: XCTestCase {
         add(image)
     }
 
+    private func submitDraft(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let send = app.buttons["turn.send"]
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5), file: file, line: line)
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
+        send.tap()
+    }
+
     func testModelSearchAndSessionPermissions() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -54,7 +61,7 @@ final class ConversationUITests: XCTestCase {
         draft.tap()
         draft.typeText("Run checks with debugging.")
         capture(app, "PolicyDraft")
-        app.buttons["turn.send"].tap()
+        submitDraft(app)
         let revoke = app.buttons["turn.revoke"]
         XCTAssertTrue(revoke.waitForExistence(timeout: 10))
         capture(app, "Revoke")
@@ -62,6 +69,40 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(revoke.waitForNonExistence(timeout: 7))
         XCTAssertTrue(app.buttons["turn.stop"].exists)
         capture(app, "Revoked")
+    }
+
+    func testAssistantWarnsBeforeCancellingQueuedWork() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-assistant-review",
+                               "--fixture-running", "--fixture-effort"]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "code.followup.draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("Check the next calendar day.")
+        let send = app.buttons["code.followup.send"]
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        capture(app, "AssistantQueue")
+        send.tap()
+        let queued = app.descendants(matching: .any).matching(identifier: "code.followup.queued").firstMatch
+        XCTAssertTrue(queued.waitForExistence(timeout: 8))
+        let stop = app.buttons["code.followup.stop"]
+        stop.tap()
+        let both = app.buttons["Stop both"]
+        XCTAssertTrue(both.waitForExistence(timeout: 5))
+        capture(app, "AssistantStop")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(both.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(queued.exists)
+        stop.tap()
+        XCTAssertTrue(both.waitForExistence(timeout: 5))
+        both.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertFalse(queued.exists)
+        XCTAssertFalse(stop.exists)
+        XCTAssertFalse(app.buttons["Request changes"].exists)
+        capture(app, "AssistantStopped")
     }
 
     func testNewSessionEffort() {
@@ -120,7 +161,7 @@ final class ConversationUITests: XCTestCase {
         let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
         draft.tap()
         draft.typeText("Check local time.")
-        app.buttons["turn.send"].tap()
+        submitDraft(app)
         XCTAssertTrue(app.descendants(matching: .any)["turn.queued"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertTrue(app.descendants(matching: .any)["turn.queued"].firstMatch.label.contains("Focused · Extra high"))
         capture(app, "QueuedEffort")
@@ -137,7 +178,7 @@ final class ConversationUITests: XCTestCase {
         draft.tap()
         draft.typeText("Run the tests again.")
         capture(app, "Send")
-        app.buttons["turn.send"].tap()
+        submitDraft(app)
         XCTAssertTrue(app.buttons["turn.stop"].waitForExistence(timeout: 8))
         XCTAssertEqual(model.value as? String, "Standard · High")
         XCTAssertFalse(app.buttons["code.permissions"].exists)
@@ -189,7 +230,7 @@ final class ConversationUITests: XCTestCase {
         let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
         draft.tap()
         draft.typeText("Check daylight saving time as well.")
-        app.buttons["turn.send"].tap()
+        submitDraft(app)
         XCTAssertTrue(app.descendants(matching: .any)["turn.queued"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["turn.send"].exists)
         capture(app, "Queued")
@@ -273,10 +314,13 @@ final class ConversationUITests: XCTestCase {
         capture(app, "Reasoning")
         app.buttons["code.run.options"].tap()
         app.buttons["Inspect run details"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["calendar-run"].waitForExistence(timeout: 5))
         let effort = app.descendants(matching: .any).matching(identifier: "code.run.effort").firstMatch
+        XCTAssertTrue(effort.waitForExistence(timeout: 5))
         XCTAssertEqual(effort.value as? String, "Low")
         capture(app, "Inspector")
+        let runID = app.staticTexts["calendar-run"]
+        if !runID.exists { effort.swipeUp() }
+        XCTAssertTrue(runID.waitForExistence(timeout: 5))
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         for _ in 0..<3 {
@@ -294,7 +338,7 @@ final class ConversationUITests: XCTestCase {
         let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
         draft.tap()
         draft.typeText("Verify daylight saving time.")
-        app.buttons["turn.send"].tap()
+        submitDraft(app)
         let stop = app.buttons["turn.stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["code.run.context"].exists)

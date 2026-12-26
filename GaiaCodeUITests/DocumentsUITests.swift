@@ -183,6 +183,12 @@ final class DocumentsUITests: XCTestCase {
         let app = start()
         tap(app.buttons["README.md"])
         tap(app.buttons["document.edit"])
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            tap(app.buttons["Expand inspector"])
+            XCTAssertTrue(app.buttons["editor.save"].waitForExistence(timeout: 6))
+            tap(app.buttons["Show file alongside"])
+            XCTAssertTrue(app.buttons["Close inspector"].waitForExistence(timeout: 6))
+        }
         tap(app.buttons["Page"])
         tap(app.buttons["markdown.edit.0"])
         let field = app.descendants(matching: .any)["markdown.editor"].firstMatch

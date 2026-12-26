@@ -87,6 +87,7 @@
                 .environment(\.scenePhase, .active)
             }
             let model = tab.model
+            panes.select(.side)
             panes.showInspector(canDiscuss: true)
             try await render("Browser beside discussion", content: detail(), width: 1160, height: 740, dark: true,
                              ready: { model.canClick && model.snapshot?.viewport?.width == 568 })
@@ -140,6 +141,7 @@
                 }
                 .environment(\.scenePhase, .active)
             }
+            panes.select(.side)
             panes.showInspector(canDiscuss: true)
             try await render("Working files beside chat", content: detail(), width: 1160, height: 740, dark: true,
                              ready: { loaded })

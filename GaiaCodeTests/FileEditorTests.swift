@@ -1,4 +1,5 @@
 import GaiaSDK
+import Observation
 import SwiftUI
 import XCTest
 @testable import GaiaCode
@@ -65,6 +66,42 @@ final class FileEditorTests: XCTestCase {
         model.text = "unsaved"
         XCTAssertTrue(model.dirty)
         return model
+    }
+
+    @MainActor
+    func testFurtherEditsDoNotInvalidateObserversOfDirtyState() async throws {
+        let model = try await editor(EditingFixture())
+        withObservationTracking {
+            XCTAssertTrue(model.dirty)
+        } onChange: {
+            XCTFail("The file was already dirty.")
+        }
+        model.text.append(" more")
+        XCTAssertTrue(model.dirty)
+    }
+
+    @MainActor
+    func testDirtyTracksExactBytesAcrossUndoReceiptAndReadback() async throws {
+        let fixture = EditingFixture()
+        let model = try await editor(fixture)
+        model.text = model.file.content
+        XCTAssertFalse(model.dirty)
+
+        model.text = "caf\u{e9}"
+        let saved = await model.save(using: fixture)
+        XCTAssertTrue(saved)
+        XCTAssertFalse(model.dirty)
+        model.text = "cafe\u{301}"
+        XCTAssertTrue(model.dirty)
+        model.text = "caf\u{e9}"
+        XCTAssertFalse(model.dirty)
+
+        model.text = model.file.content
+        XCTAssertTrue(model.dirty)
+        await fixture.simulate(.changedFile)
+        let matched = await model.reconcile(using: fixture)
+        XCTAssertTrue(matched)
+        XCTAssertFalse(model.dirty)
     }
 
     @MainActor

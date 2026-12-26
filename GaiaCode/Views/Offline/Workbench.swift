@@ -41,12 +41,21 @@ struct Workbench: View {
                 reviews
             }
         }
+        .disabled(model.opening)
+        .overlay {
+            if model.opening {
+                ProgressView("Opening review…").padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            do {
-                try model.open(result.get())
-            } catch CocoaError.userCancelled {
-                return
-            } catch { invalid = true }
+            Task {
+                do {
+                    try await model.open(result.get())
+                } catch CocoaError.userCancelled {
+                    return
+                } catch { invalid = true }
+            }
         }
         .alert("Couldn’t open this review", isPresented: $invalid) {
             Button("OK") {}

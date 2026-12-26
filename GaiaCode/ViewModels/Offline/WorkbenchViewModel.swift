@@ -9,8 +9,18 @@ final class WorkbenchViewModel {
 
     var current: ReviewSnapshot? { snapshots.first { $0.id == selected } }
 
-    func open(_ url: URL) throws {
-        let snapshot = try ReviewSnapshot.read(url)
+    private(set) var opening = false
+
+    func open(_ url: URL) async throws {
+        guard !opening else { return }
+        opening = true
+        defer { opening = false }
+        // File providers and patch parsing can both take time. Keep the
+        // security-scoped access and the read together off the UI thread.
+        let snapshot = try await Task.detached(priority: .userInitiated) {
+            try ReviewSnapshot.read(url)
+        }.value
+        try Task.checkCancellation()
         snapshots.insert(snapshot, at: 0)
         selected = snapshot.id
     }

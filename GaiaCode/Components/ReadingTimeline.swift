@@ -53,7 +53,12 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     TimelineViewport(height: geometry.containerSize.height,
                                      nearEnd: geometry.contentSize.height <= geometry.visibleRect.maxY + 32)
                 } action: { previous, current in
-                    if followsLatest && !current.nearEnd && current.height > 0 && current.height + 32 < previous.height {
+                    guard current.height > 0 else { return }
+                    // A keyboard animation may shrink the viewport by just a few
+                    // points per frame. Apply the tolerance only to distance from
+                    // the tail, and leave expanded disclosures at their own anchor.
+                    if followsLatest && !current.nearEnd && pendingAnchor == nil
+                        && current.height < previous.height {
                         reader.scrollTo(space, anchor: .bottom)
                     } else {
                         followsLatest = current.nearEnd

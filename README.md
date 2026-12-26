@@ -68,24 +68,33 @@ lifetime can end access even while a task is running.
 Choose **Pair again** and use a fresh one-time code. The server address is
 prefilled for this reconnect. Reopen the session to continue from its saved history.
 
-Select a session or choose **New session**. Review changes, add a comment
+Select a session to open **Activity**, or choose **New session**. If you left
+an unsent question in **Discuss**, reopening that session resumes the question.
+Open **Changes** to review the diff, add a comment
 on the revision or a file and line, rerun checks, and inspect the exact
 commit or push before approving it separately. Actions depend on the
 server’s permissions and the latest session state. Confirm GitHub pushes and
 draft pull requests in Assistant. Pairing never delegates GitHub publication.
 If the server offers multiple coding models, select one when creating the
-session. If the server also permits changing models on a follow-up,
-**Request changes** lets you choose another model. The current model is
-preselected when it remains available. Open **Model settings** to choose
-the model and its **Reasoning** level together. Search by provider or
-model name. Expand any reasoning summary in Activity to review it
-alongside the related update or tool action. Only levels advertised for
-that model are shown. **Automatic** restores the default,
-including when the previous turn used an explicit level. An unsent choice
-stays with its model. You can also choose a level for a queued follow-up or
-linked-task handoff. Open **Inspect run details** on a turn to see the
-recorded model and effort. The context indicator describes the latest
-request’s usable input, separate from cumulative run totals.
+session. To continue coding in the same conversation, choose **Activity**
+or **Request changes**. Tap the model name beside **Code** to choose a
+model for your next task. Switching requires server permission and multiple
+available models. You can still adjust reasoning on a single model if
+the server offers that option. Models with the same display name show
+their full identifiers. The model changes when the task starts and remains
+selected for subsequent tasks. Switching keeps the session and its messages.
+Expand the repository in **Changes** to see the current session model.
+To check which model received an earlier request, long-press your message
+in Activity or right-click it on Mac. The menu shows the recorded identifier
+when available. On Mac, choose **Select text…** to copy part of a prompt.
+
+Search **Model settings** by provider or model name. Expand a reasoning
+summary in Activity to see it beside the associated work. Select
+**Reasoning** for the selected model. **Automatic** restores its default.
+Unsent reasoning choices stay with their models, including in the queue
+and linked-task handoffs. Choose **Inspect run details** to check the
+recorded model and effort. The context indicator shows the latest request’s
+usable input separately from cumulative run totals.
 
 If you have pending file edits, choose **Review edits** to reopen the file,
 or **Keep draft on device** to close it after protecting the draft locally.
@@ -93,7 +102,7 @@ Local drafts are excluded from the next task. Save changes to the task
 first if you want the agent to use them.
 
 While the agent is running, **Queue** can hold one follow-up with its own
-model. Choose **Up next** to read the full accepted prompt. The follow-up runs
+model. The running task keeps its model. Choose **Up next** to read the full accepted prompt. The follow-up runs
 after the current turn succeeds. Stopping also cancels queued work.
 Open **Permissions** on supported targets to allow debugging for a single
 turn or the session. The default is off. **Auto** appears only for the
@@ -244,13 +253,15 @@ On Mac, use **Show more lines** to reveal the rest of a long hunk.
 
 Switch between **Code** in **Activity** and **Ask only** in **Discuss**
 from the composer or the session tabs. Coding can change files and run
-checks. Questions are read-only and use the server’s discussion model.
+checks. Questions are read-only. Discuss uses the session model
+even if you have selected another model for a draft or queued follow-up.
 Each mode keeps a separate draft. Return inserts a line break. Use the up arrow or press
 ⌘Return in the composer to ask. Choose **Expand composer** for more writing
 space. Collapsing it keeps the draft. You can keep typing while GAIA answers.
 
-When there’s room on Mac or iPad, choose **Show changes
-alongside** (⌥⌘I) to keep the diff open beside either view. Drag the divider
+When there’s room on Mac or iPad, use the inspector button at the right
+end of the session tabs (⌥⌘I) to keep changes, a file or a browser preview
+beside the conversation. Close the inspector from the same position. Drag the divider
 handle to resize it, or double-click or double-tap the handle to reset its
 width. On iPad, tap the sidebar icon next to the sidebar menu to hide
 the session list. Tap **Sessions** at the top left to bring it back without
