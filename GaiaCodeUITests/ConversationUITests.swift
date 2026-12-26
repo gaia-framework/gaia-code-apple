@@ -16,7 +16,12 @@ final class ConversationUITests: XCTestCase {
     }
 
     private func capture(_ app: XCUIApplication, _ name: String) {
+        #if targetEnvironment(simulator)
+        // The application crop can retain portrait bounds on a landscape iPad.
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        #else
         let image = XCTAttachment(screenshot: app.screenshot())
+        #endif
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -45,8 +50,11 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Fast"].firstMatch.waitForNonExistence(timeout: 5))
         capture(app, "ModelSearch")
         app.buttons["Focused"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Extra high"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Extra high"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let extra = app.buttons["Extra high"].firstMatch
+        if !extra.exists || !extra.isHittable { app.buttons["Focused"].firstMatch.swipeUp() }
+        XCTAssertTrue(extra.waitForExistence(timeout: 5))
+        extra.tap()
         app.buttons["code.model.done"].tap()
         app.buttons["code.permissions"].tap()
         let session = app.segmentedControls["code.debugScope"].buttons["Session"]
@@ -108,8 +116,11 @@ final class ConversationUITests: XCTestCase {
     func testNewSessionEffort() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-test-documents", "--fixture-create", "--fixture-effort"]
+        app.launchArguments = ["--ui-test-documents", "--fixture-workspace", "--fixture-effort"]
         app.launch()
+        let create = app.buttons["New session"]
+        XCTAssertTrue(create.waitForExistence(timeout: 12))
+        create.tap()
         let picker = app.buttons["code.model"]
         XCTAssertTrue(picker.waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Base branch"].exists)
@@ -128,7 +139,13 @@ final class ConversationUITests: XCTestCase {
         let debug = app.switches["code.allowDebug"].firstMatch
         XCTAssertTrue(debug.waitForExistence(timeout: 5))
         XCTAssertEqual(debug.value as? String, "0")
-        debug.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        capture(app, "BeforeDebug")
+        // XCTest can return the entire row or the switch itself. Target the
+        // trailing switch in either case and wait for the binding to settle.
+        debug.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0)).tap()
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: debug)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
         XCTAssertEqual(debug.value as? String, "1")
         capture(app, "Permissions")
         app.buttons["code.permissions.done"].tap()
