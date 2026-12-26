@@ -62,6 +62,53 @@
         }
 
         #if DEBUG
+        func testWorkingFilesStayOpenWhenInspectorCollapses() async throws {
+            let workspace = DocumentsPreview.fixtureWorkspace()
+            let catalog = try await workspace.sessions.capabilities()
+            let session = try await workspace.sessions.detail(id: "calendar")
+            let panes = SessionPanes()
+            let files = panes.files
+            defer { files.invalidate() }
+            let refreshID = UUID()
+            for path in ["README.md", "Example.swift"] {
+                files.open(path)
+                await files.load(FilePath(path), workspace: workspace, catalog: catalog,
+                                 session: session, refreshID: refreshID)
+                let document = try XCTUnwrap(files.current)
+                document.editing = true
+                document.model.text += path == "README.md" ? "\n\nVerify both clock changes." : "\n// Check local time."
+                await document.draft.flush(document.model)
+            }
+            let source = try XCTUnwrap(files.current)
+            let markdown = try XCTUnwrap(files.document(FilePath("README.md")))
+            var loaded = false
+            func detail() -> some View {
+                NavigationStack {
+                    SessionDetail(workspace: workspace, id: session.id, catalog: catalog, panes: panes,
+                                  visibility: .constant(.detailOnly), toolPresented: .constant(false),
+                                  preferredWidth: .constant(0), refreshID: refreshID,
+                                  refresh: {}, changed: { loaded = $0.id == session.id })
+                }
+                .environment(\.scenePhase, .active)
+            }
+            panes.showInspector(canDiscuss: true)
+            try await render("Working files beside chat", content: detail(), width: 1160, height: 740, dark: true,
+                             ready: { loaded })
+            loaded = false
+            files.open("README.md")
+            markdown.rendered = true
+            panes.select(.changes)
+            try await render("Markdown draft in narrow pane", content: detail(), width: 760, height: 540,
+                             ready: { loaded })
+            XCTAssertTrue(files.current === markdown)
+            XCTAssertTrue(markdown.model.text.hasSuffix("Verify both clock changes."))
+            XCTAssertTrue(source.model.text.hasSuffix("// Check local time."))
+            for document in [source, markdown] where document.draft.saved {
+                let removed = await document.draft.remove()
+                XCTAssertTrue(removed)
+            }
+        }
+
         func testConversationAndPairingAdaptToWindow() async throws {
             try await render("Discussion narrow", content: ConversationPreview(), width: 480, height: 600)
             try await render("Discussion wide", content: ConversationPreview().environment(\.colorScheme, .dark),
@@ -74,7 +121,8 @@
         #endif
 
         private func render<Content: View>(
-            _ name: String, content: Content, width: CGFloat = 760, height: CGFloat = 540, dark: Bool = false
+            _ name: String, content: Content, width: CGFloat = 760, height: CGFloat = 540, dark: Bool = false,
+            ready: () -> Bool = { true }
         ) async throws {
             let view = NSHostingView(
                 rootView: content.frame(width: width, height: height).background(Color(nsColor: .windowBackgroundColor)))
@@ -84,6 +132,13 @@
             defer { window.close() }
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            for _ in 0..<60 {
+                if ready() { break }
+                try await Task.sleep(for: .milliseconds(50))
+                view.layoutSubtreeIfNeeded()
+            }
+            XCTAssertTrue(ready(), "Session should finish loading before capturing \(name)")
             try await Task.sleep(for: .milliseconds(180))
             view.layoutSubtreeIfNeeded()
             XCTAssertEqual(view.bounds.size, bounds.size)

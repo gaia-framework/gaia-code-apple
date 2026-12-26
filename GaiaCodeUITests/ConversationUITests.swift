@@ -93,9 +93,7 @@ final class ConversationUITests: XCTestCase {
         code.tap()
         code.typeText("fixture")
         app.buttons["Connect"].tap()
-        XCTAssertTrue(app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH 'Enter an HTTPS API address'")
-        ).firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["pairing.invalidAddress"].waitForExistence(timeout: 6))
         XCTAssertEqual(field.value as? String, "invalid")
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Pairing validation"
@@ -103,9 +101,7 @@ final class ConversationUITests: XCTestCase {
         add(screenshot)
         field.tap()
         field.typeText("x")
-        XCTAssertTrue(app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH 'Enter an HTTPS API address'")
-        ).firstMatch.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["pairing.invalidAddress"].waitForNonExistence(timeout: 4))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(pair.waitForExistence(timeout: 6))
     }

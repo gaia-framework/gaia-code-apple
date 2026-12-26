@@ -28,6 +28,7 @@ struct PairingForm: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange).accessibilityHidden(true)
                 Text(message)
+                    .accessibilityIdentifier(field == .server ? "pairing.invalidAddress" : "pairing.failed")
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
@@ -115,14 +116,23 @@ struct PairingForm: View {
         .disabled(!ready)
     }
 
+    static func submit(address: String, exchange: (URL) async -> Void) async -> Bool {
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let endpoint = try? CodeWorkspaceClient.checkedEndpoint(url) else { return false }
+        await exchange(endpoint)
+        return true
+    }
+
     private func connect() async {
         guard ready else { return }
-        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let endpoint = try? CodeWorkspaceClient.checkedEndpoint(url) else {
+        guard await Self.submit(address: address, exchange: exchange) else {
             focus = .server
             failure = .server
             return
         }
+    }
+
+    private func exchange(_ endpoint: URL) async {
         busy = true
         failure = nil
         defer { busy = false; code = "" }

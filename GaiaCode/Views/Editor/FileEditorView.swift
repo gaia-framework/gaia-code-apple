@@ -8,9 +8,10 @@ struct FileEditorInput {
     let model: FileEditorViewModel
     let draft: EditorDraftViewModel
     let finishing: Binding<Bool>
+    var isCurrent: () -> Bool = { true }
 
     var editable: Bool {
-        draft.ready && draft.older == nil && !model.busy && !model.needsRefresh && !finishing.wrappedValue
+        isCurrent() && draft.ready && draft.older == nil && !model.busy && !model.needsRefresh && !finishing.wrappedValue
     }
 
     var text: Binding<String> {

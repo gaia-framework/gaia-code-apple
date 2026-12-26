@@ -32,7 +32,7 @@ the appropriate target.
 - **GaiaCodeTests** checks review import, session ordering and expiry,
   conflict handling, encrypted storage and account isolation.
 - **GaiaCodeUITests** exercises the iOS and iPadOS pairing sheet and actual
-  source editor. The Debug-only preview host uses an in-memory remote file.
+  source editor. The Debug-only preview host serves sample files in memory.
   Its local draft uses the normal device protection path with a separate
   preview identity. The UI tests never require a GAIA account.
 
@@ -56,9 +56,10 @@ the issuing server’s HTTPS API address ending in `/api/v1`, and enter
 the code. Local development also accepts HTTP on loopback. Use only
 trusted deployments. Connect before opening local files as pairing
 replaces the offline workspace, including unsaved local notes.
-When a pairing expires, copy any unsaved file edits before closing the
-editor. Choose **Pair again** and use a fresh one-time code. Open the
-session after pairing and review its latest state before continuing.
+Before disconnecting, check each edited file for **Draft saved on this
+device**. If recovery is unavailable, copy your edits while you still
+have access. After expiry, choose **Pair again** and use a fresh one-time
+code. Reopen the session and review its latest state before continuing.
 
 Select a session or choose **New session**. Review changes, add a comment
 on the revision or a file and line, rerun checks, and inspect the exact
@@ -179,10 +180,15 @@ A new task revision automatically returns the session to the active lists.
 
 With interactive access, choose **Files** (⌘O) or a document reference
 under a discussion answer. Each file opens in a tab beside **Changes**.
-On wide screens, continue the conversation beside the file. On compact
-screens, switch between **Files**, **Activity** and **Discuss**. The file
-options menu lists the full paths of open tabs. Changing sessions clears
-these tabs. Returning to a file reads the latest saved version.
+Choose **+** to open another file. On wide screens, continue the
+conversation beside the file. On compact screens, switch between
+**Files**, **Activity** and **Discuss**.
+
+Tabs stay in opening order. To find a hidden tab or distinguish files
+with the same name, choose **File options → Open tabs**. It lists full
+paths with the most recently used first. Selecting an open file returns
+to its working copy. Use **Reload file** on a clean reader to fetch the
+latest version.
 
 - **Markdown** opens as a document with headings, lists, tables and code.
   Choose **Edit → Page** to edit one block at a time. **Done** returns to
@@ -197,18 +203,29 @@ these tabs. Returning to a file reads the latest saved version.
   images work. Scripts, navigation, external files and network access are
   blocked. Use the existing debugger for running a web app on its host.
 
-Choose **Source** to inspect the original text or **Edit** to work on a
-draft. The editor numbers source lines
-and leaves wrapped continuations unnumbered. Before saving, Code checks
-your current access, session version, review revision and file digest.
-If the connection fails during that check, your draft stays open and you
-can try saving again. If another device changed the session or your pairing
-expired, copy your edits before closing and reopen the latest version.
+Choose **Source** for plain text or **Edit** to change a file. The source
+editor numbers logical lines and leaves wrapped continuations unnumbered.
+The software keyboard includes undo, redo and find. On a Mac use ⌘F.
+While switching tabs, each open source editor keeps its own text, cursor,
+scroll position and undo history. Source and Page share one working copy.
+
+**Save** updates one file on the task. You can edit two files, save the
+first and return to the second with your edits intact. Before each save,
+Code checks access, the task and review revisions, and the file itself.
+If the only task updates were confirmed saves from this window and the
+second file is unchanged, you can save it directly. If the base changed
+unexpectedly, choose **Compare**. Keeping your edits uses the latest
+version as the new base. Review and incorporate any remote changes
+yourself before choosing **Save** again.
+
+If a save is unconfirmed, choose **Check again** to read back the file.
+This check never resubmits your edit. If a confirmed save leaves a local
+draft behind, choose **Retry cleanup** to retry only the local deletion.
+
 For a managed target granting single commands without a shell,
 **Run command** executes a single confirmed command on the remote host
 and shows output and exit status.
 Do not reissue commands after a lost receipt until the outcome is verified.
-The software keyboard includes undo, redo and find. On a Mac use ⌘F.
 
 For a target offering an interactive shell, choose **Terminal**. Each
 session gets one temporary isolated shell snapshot with no network access.
@@ -353,12 +370,19 @@ handoff. Local destinations require a fresh worktree check.
 
 ## Recover an interrupted edit
 
-Wait for **Draft saved on this device** before leaving the app. After an
-interruption, pair again with the same account and server, reopen the same
-task and select the same file. Code restores the draft automatically when
-the authorized target, review revision and file revision still match.
-An older draft appears separately for copying or discarding. Reopening a
-draft never submits a change. Save checks the current server state again.
+**Unsaved edits** may still be in memory. Wait for **Draft saved on this
+device** in each edited file before leaving the app. **Saved to the task**
+indicates a server save. When closing a changed tab, choose **Keep Draft**
+to protect the edit locally, **Save** to update the task when available,
+**Discard changes** to remove this file’s edits, or **Cancel** to return.
+If local protection fails, keep the tab open and retry or copy your edits.
+
+After a restart, pair again with the same account and server, reopen the
+task and select each file. The tab list, cursor and undo history last
+only for the editing session. Code restores protected text automatically
+when the authorized target, review revision and file revision still
+match. For an older draft, choose **Compare** to inspect the versions
+before using or discarding it. Reopening a draft never submits a change.
 
 The app encrypts draft contents with AES-GCM in Application Support and
 excludes that directory from backup. The encryption key stays in the
@@ -401,6 +425,37 @@ The app cannot provide a package or installer URL. For externally managed
 installations, follow your administrator’s update process. Code grants and
 reconnect settings remain under the menu app’s control. Signed distribution
 and full cross-device handoff qualification remain outstanding.
+
+## Multi-file fixture checks
+
+Run [MultiFileUITests](GaiaCodeUITests/MultiFileUITests.swift) on a
+disposable simulator with working Keychain access.
+
+~~~sh
+xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode -configuration Debug \
+  -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO \
+  -only-testing:GaiaCodeUITests/MultiFileUITests test
+~~~
+
+The Debug arguments `--ui-test-documents --fixture-multifile` provide
+empty `Alpha.txt` and `Beta.txt` plus `File01.txt` through `File12.txt`.
+The tests switch between edits, relaunch, discard one draft, check the
+other, save two files in order and navigate twelve tabs. Adding
+`--fixture-changed-sibling` simulates a separate change to Beta after
+Alpha saves, so Beta must enter review.
+
+To check iPad animation stalls, run
+`testChangedSiblingRequiresReviewBeforeSaving` three times in succession
+on the same simulator with `-test-iterations 3`, then run
+`testTwelveFilesKeepTheFirstTab`. Check the XCTest log for missed
+animation completion notifications while typing, changing tabs and
+searching. After the session opens, its loading indicator should leave
+the view hierarchy even when the review stays mounted behind an editor.
+
+Each test supplies a fresh UUID in `GAIA_EDITOR_TEST_SCOPE` and reuses
+it across its own launches. The sample server resets on process restart.
+Draft recovery uses the app’s protected local storage. Verify real paired
+writes, physical suspension and signed package recovery separately.
 
 ## Physical suspension qualification
 

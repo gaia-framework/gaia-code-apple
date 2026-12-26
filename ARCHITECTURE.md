@@ -12,11 +12,65 @@ One SwiftUI application target supports macOS, iPhone and iPad. [GaiaCodeApp](Ga
 
 ## Editor lifecycle
 
-- [SessionFiles](GaiaCode/Views/Sessions/SessionFiles.swift) holds session-local tab paths, the file browser and per-tab view choices. The visible tab reads its document through the paired workspace. Editing uses the original session and file snapshot with the same draft and save validation for both Source and Page. The static HTML renderer never receives a base URL, tokens or workspace access. The Debug-only `--ui-test-documents` fixture uses a private URL session for sample files and saves.
-- The app must regain access to the server and task before looking up an unsent edit. [EditorDraftScope](GaiaCode/Models/EditorDraft.swift) includes the server, authorized scope, task, repository target and file path. A missing scope disables local recovery.
-- [EditorDraftViewModel](GaiaCode/ViewModels/Editor/EditorDraftViewModel.swift) checkpoints dirty text. [EditorDraftStore](GaiaCode/Services/EditorDraftStore.swift) serializes access and compares draft identities before replacing data. It authenticates the scope with the encrypted payload. The device-only key lives in Keychain.
-- Restore automatically only when file and review revisions match. Offer an older draft separately. Recovery must never transmit the draft. A successful explicit save clears the local copy. Changing a reviewed file invalidates the previous check evidence.
-- Keep macOS local access behind the independent Agent. Phones and tablets edit the remote workspace. A shared link identifies a session and carries no grant.
+[SessionPanes](GaiaCode/ViewModels/Sessions/SessionBrowserViewModel.swift)
+owns [SessionFiles](GaiaCode/ViewModels/Editor/WorkingDocument.swift) for
+the selected task in one window. The [tab strip](GaiaCode/Views/Sessions/SessionFiles.swift)
+shows files in opening order. A separate recent list drives the full-path
+menu. File keys use the exact UTF-8 path, including Unicode spelling.
+Resizing the inspector or switching between discussion and files leaves
+the working copies in the session model.
+
+Each loaded file has its own `WorkingDocument`, authorized base snapshot,
+draft state, view choices and [native editor state](GaiaCode/Components/Editor/SourceEditor.swift).
+[SessionDocument](GaiaCode/Views/Editor/SessionDocument.swift) binds Source
+and Page to the same text. Switching tabs detaches the native delegate
+and rotates the document generation so delayed callbacks cannot write
+to a new selection. Retaining the native text system preserves selection,
+scroll and undo while its editor stays open. A load must still match the
+selected path, request and document before replacing a clean reader.
+Live editors and pending changes survive reader refreshes.
+
+Switching tasks clears the tab strip and checkpoints pending edits.
+Retained work stays associated with the previous task and requires a
+fresh authorized read before reopening. Invalidating access clears the
+in-memory editors and their native buffers. Tab order and undo history
+are never written to draft storage.
+
+### Draft recovery
+
+The app regains access before looking up an unsent edit.
+[EditorDraftScope](GaiaCode/Models/EditorDraft.swift) includes the server,
+authorized scope, task, repository target and file path. Missing scope
+disables local recovery. [EditorDraftViewModel](GaiaCode/ViewModels/Editor/EditorDraftViewModel.swift)
+debounces edits and requests an immediate checkpoint on deactivation.
+[EditorDraftStore](GaiaCode/Services/EditorDraftStore.swift) serializes
+local access and checks the previous draft UUID before replacing or
+deleting a record. AES-GCM authenticates the scope with the encrypted
+payload. The device-only key lives in Keychain.
+
+Restore text automatically only when the review and file revisions match
+and the working copy has no competing edit. Offer an older draft for
+comparison. Recovery and comparison never submit edits to the workspace.
+Keeping a draft on close waits for local protection. Confirmed save and
+explicit discard attempt to remove only that draft. Cleanup failures
+have a separate local retry.
+
+### Saving one file at a time
+
+[EditorTaskWrites and FileEditorViewModel](GaiaCode/ViewModels/Editor/FileEditorViewModel.swift)
+serialize file saves and readbacks within a task in one window. Before
+writing, recheck authority, task, target and file. A second file can follow
+a chain of confirmed task revisions from this coordinator only if its
+own revision and base bytes are unchanged. An unexpected advance calls
+for comparison. A lost receipt triggers an unconfirmed state. An explicit
+readback can confirm identical content without repeating the write.
+After a confirmed save, reload the reader for the latest file revision.
+Changing a reviewed file invalidates the previous check evidence.
+
+Keep macOS local access behind the independent Agent. Phones and tablets
+edit the remote workspace. A shared link identifies a session and carries
+no grant. The static HTML renderer receives no base URL, tokens or
+workspace access.
 
 ## Linked task comparison
 
@@ -83,5 +137,11 @@ guest report presentation, rebase approval and debugger controls with no server 
 Use an isolated paired test repository for live API checks.
 
 ## Verification
+
+[MultiFileUITests](GaiaCodeUITests/MultiFileUITests.swift) uses the
+[Debug document fixture](GaiaCode/Preview%20Content/DocumentsPreview.swift)
+with a private URL session, in-memory file revisions and a separate
+draft scope per case. See [multi-file fixture checks](README.md#multi-file-fixture-checks)
+for launch arguments and the simulated concurrent edit.
 
 Add state and storage tests to [GaiaCodeTests](GaiaCodeTests) and native interactions to [GaiaCodeUITests](GaiaCodeUITests). Check background return, process termination, expired access, concurrent windows and a stale remote file separately. Record OS suspension only when the device actually reports it. See [setup and simulator commands](README.md).

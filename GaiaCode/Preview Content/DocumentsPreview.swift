@@ -7,6 +7,7 @@
         @State private var panes = SessionPanes()
         @State private var visibility = NavigationSplitViewVisibility.detailOnly
         @State private var toolPresented = false
+        @State private var preferredWidth = 0.0
         @State private var refreshID = UUID()
         private let workspace: CodeWorkspaceClient
         private let catalog: CodeCapabilities
@@ -40,7 +41,8 @@
             NavigationStack {
                 SessionDetail(
                     workspace: workspace, id: "calendar", catalog: catalog, panes: panes,
-                    visibility: $visibility, toolPresented: $toolPresented, refreshID: refreshID,
+                    visibility: $visibility, toolPresented: $toolPresented,
+                    preferredWidth: $preferredWidth, refreshID: refreshID,
                     refresh: { refreshID = UUID() }, changed: { _ in })
                     .navigationTitle("Session")
                     #if os(iOS)
@@ -52,9 +54,11 @@
 
     /// Intercepts only this fixture's ephemeral session. Never register globally.
     private final class DocumentsProtocol: URLProtocol, @unchecked Sendable {
+        private static let scope = ProcessInfo.processInfo.environment["GAIA_EDITOR_TEST_SCOPE"]
+            .flatMap(UUID.init(uuidString:)) ?? UUID()
         static let capabilities = Data("""
             {"enabled":true,"version":1,"canCreate":true,"canReview":true,"sideChat":true,"routines":true,"workflows":true,
-             "interactive":true,"draftScope":"fixture-documents-\(UUID().uuidString)",
+             "interactive":true,"draftScope":"fixture-documents-\(scope.uuidString)",
              "targets":[{"id":"app","name":"Calendar","branch":"main","host":"QA","interactive":true}]}
             """.utf8)
         private static let samples = SampleDocuments()
@@ -157,6 +161,18 @@
                 """,
         ]
 
+        private let changeSibling = CommandLine.arguments.contains("--fixture-changed-sibling")
+
+        init() {
+            guard changeSibling || CommandLine.arguments.contains("--fixture-multifile") else { return }
+            files["Alpha.txt"] = ""
+            files["Beta.txt"] = ""
+            for index in 1...12 {
+                let name = String(format: "File%02d.txt", index)
+                files[name] = name
+            }
+        }
+
         func response(for request: URLRequest, url: URL) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
@@ -186,8 +202,14 @@
                      "answer": "All 12 checks passed across the day, week and month views. See the [test results](report.csv) or [layout report](index.html)."],
                 ]]
             case "file" where request.httpMethod == "POST":
-                try save(request)
+                let saved = try save(request)
                 result = session
+                if changeSibling, saved == "Alpha.txt", revisions["Beta.txt"] == nil {
+                    // A separate write follows the receipt for Alpha.
+                    files["Beta.txt"] = "Remote update"
+                    version += 1
+                    revisions["Beta.txt"] = version
+                }
             case "file":
                 let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                 guard let path = items?.first(where: { $0.name == "path" })?.value, let content = files[path]
@@ -204,7 +226,7 @@
             return try JSONSerialization.data(withJSONObject: result)
         }
 
-        private func save(_ request: URLRequest) throws {
+        private func save(_ request: URLRequest) throws -> String {
             let object: Any
             if let body = request.httpBody {
                 object = try JSONSerialization.jsonObject(with: body)
@@ -222,6 +244,7 @@
             files[path] = content
             version += 1
             revisions[path] = version
+            return path
         }
 
         private var session: [String: Any] {

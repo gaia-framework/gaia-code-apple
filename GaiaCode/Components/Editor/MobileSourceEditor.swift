@@ -2,14 +2,29 @@
 import SwiftUI
 import UIKit
 
-struct SourceEditor: UIViewRepresentable {
+struct NativeSourceEditor: UIViewRepresentable {
     @Binding var text: String
-    var editable = true
+    let editable: Bool
+    let state: SourceEditorState?
     @ScaledMetric(relativeTo: .callout) private var pointSize: CGFloat = 14
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = MobileSourceText(usingTextLayoutManager: false)
+    func makeCoordinator() -> SourceEditorMount { SourceEditorMount(state) }
+
+    func makeUIView(context: Context) -> UIView {
+        let host = MobileEditorHost()
+        if let view = context.coordinator.attach(makeBuffer) {
+            host.addSubview(view)
+            view.delegate = context.coordinator
+        }
+        return host
+    }
+
+    static func dismantleUIView(_ host: UIView, coordinator: SourceEditorMount) {
+        coordinator.detach()
+    }
+
+    private func makeBuffer() -> SourceEditorBuffer {
+        let view = SourceEditorBuffer(usingTextLayoutManager: false)
         view.accessibilityIdentifier = "source.editor"
         view.autocapitalizationType = .none
         view.autocorrectionType = .no
@@ -53,37 +68,83 @@ struct SourceEditor: UIViewRepresentable {
         view.textContainerInset = .init(top: 10, left: 48, bottom: 12, right: 5)
         view.text = text
         view.installGutter()
-        view.delegate = context.coordinator
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
-        context.coordinator.binding = $text
+    func updateUIView(_ host: UIView, context: Context) {
+        let mount = context.coordinator
+        guard let view = mount.buffer, view.superview === host else { return }
+        mount.binding = nil
         let canEdit = editable && context.environment.isEnabled
         if view.isEditable != canEdit { view.isEditable = canEdit }
         if view.font?.pointSize != pointSize {
             view.font = .monospacedSystemFont(ofSize: pointSize, weight: .regular)
-            (view as? MobileSourceText)?.invalidateNumbers()
+            view.invalidateNumbers()
         }
-        if view.text != text && view.markedTextRange == nil {
-            view.text = text
-            (view as? MobileSourceText)?.invalidateNumbers()
+        if view.markedTextRange == nil && !view.textStorage.string.utf8.elementsEqual(text.utf8) {
+            // A page edit or fresh revision invalidates the native undo ranges.
+            view.replaceBuffer(text)
         }
-    }
-
-    final class Coordinator: NSObject, UITextViewDelegate {
-        var binding: Binding<String>
-        init(text: Binding<String>) { binding = text }
-        func textViewDidChange(_ textView: UITextView) {
-            guard textView.isEditable else { return }
-            (textView as? MobileSourceText)?.invalidateNumbers()
-            binding.wrappedValue = textView.text
-        }
+        mount.binding = $text
     }
 }
 
-private final class MobileSourceText: UITextView {
+extension SourceEditorMount: UITextViewDelegate {
+    func textViewDidChange(_ textView: UITextView) {
+        guard let buffer, textView === buffer, buffer.isEditable, let binding else { return }
+        buffer.invalidateNumbers()
+        binding.wrappedValue = buffer.textStorage.string
+    }
+}
+
+private final class MobileEditorHost: UIView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !bounds.isEmpty, let view = subviews.first as? SourceEditorBuffer else { return }
+        view.frame = bounds
+        view.restoreViewport()
+    }
+}
+
+final class SourceEditorBuffer: UITextView {
+    private let history = UndoManager()
+    override var undoManager: UndoManager? { history }
+
+    private var viewport: (selection: NSRange, offset: CGPoint)?
     private var gutter: MobileGutter?
+
+    func detach() {
+        delegate = nil
+        if viewport == nil { viewport = (selectedRange, contentOffset) }
+        if isFirstResponder { resignFirstResponder() }
+        removeFromSuperview()
+    }
+
+    func restoreViewport() {
+        guard let viewport else { return }
+        self.viewport = nil
+        layoutIfNeeded()
+        selectedRange = viewport.selection
+        let limit = max(-adjustedContentInset.top, contentSize.height - bounds.height + adjustedContentInset.bottom)
+        let offset = min(limit, max(-adjustedContentInset.top, viewport.offset.y))
+        setContentOffset(CGPoint(x: viewport.offset.x, y: offset), animated: false)
+    }
+
+    func replaceBuffer(_ source: String) {
+        let selection = viewport?.selection ?? selectedRange
+        let position = viewport?.offset ?? contentOffset
+        text = source
+        history.removeAllActions()
+        invalidateNumbers()
+        viewport = (selection.clamped(to: source), position)
+        superview?.setNeedsLayout()
+    }
+
+    func clear() {
+        viewport = nil
+        text = ""
+        history.removeAllActions()
+    }
 
     func installGutter() {
         let strip = MobileGutter()
@@ -117,7 +178,7 @@ private final class MobileSourceText: UITextView {
 }
 
 private final class MobileGutter: UIView {
-    weak var editor: MobileSourceText?
+    weak var editor: SourceEditorBuffer?
     var anchor = GutterAnchor()
     var editorWidth: CGFloat = 0
 

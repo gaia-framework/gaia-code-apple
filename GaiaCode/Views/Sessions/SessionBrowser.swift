@@ -11,7 +11,9 @@ struct SessionBrowser: View {
     @State private var linked = false
     @State private var signingOut = false
     @State private var confirmLogout = false
+    @State private var confirmUnprotected = false
     @State private var toolPresented = false
+    @SceneStorage("session.inspectorWidth") private var preferredWidth = 0.0
     @Environment(\.horizontalSizeClass) private var width
     @State private var visibility: NavigationSplitViewVisibility = .all
     #if os(macOS)
@@ -137,7 +139,8 @@ struct SessionBrowser: View {
             if let selected = model.selected, let catalog = model.catalog {
                 SessionDetail(
                     workspace: workspace, id: selected, catalog: catalog, panes: model.panes, visibility: $visibility,
-                    toolPresented: $toolPresented, refreshID: model.refreshID, refresh: load
+                    toolPresented: $toolPresented,
+                    preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load
                 ) { version in
                     model.update(version)
                 }.id(selected).privacySensitive()
@@ -231,7 +234,13 @@ struct SessionBrowser: View {
             while expiration > Date(), !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(min(3600, max(0, expiration.timeIntervalSinceNow))))
             }
-            if !Task.isCancelled && !toolPresented { model.expire() }
+            if !Task.isCancelled { model.expire() }
+        }
+        .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
+            Button("Keep working", role: .cancel) {}
+            Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
+        } message: {
+            Text("A file is still saving or its draft couldn’t be protected. Wait for saving to finish or copy your changes before disconnecting.")
         }
         .onChange(of: model.catalog == nil) { if model.catalog == nil { linked = false } }
         .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
@@ -258,9 +267,15 @@ struct SessionBrowser: View {
 
     private func load() async { await model.load(workspace) }
 
-    private func disconnect() async {
+    private func disconnect(discarding: Bool = false) async {
         guard !signingOut else { return }
         signingOut = true
+        if !discarding, !(await model.flushBeforeDisconnect()) {
+            signingOut = false
+            confirmUnprotected = true
+            return
+        }
+        model.clearDocuments()
         do {
             try await workspace.logout()
             disconnected(true)

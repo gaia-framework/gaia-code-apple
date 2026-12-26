@@ -62,6 +62,16 @@ final class MarkdownFilePreviewTests: XCTestCase {
         XCTAssertEqual(last.replace(with: "Swift", in: source), "  ##   Before ## \t\r\n\r\nSame text\r\n\r\n# Swift")
     }
 
+    func testEditingPageHeadingLeavesTheFenceTableAndUnicodeBytesUntouched() throws {
+        let rest = "\r\n\r\n~~~swift\r\nlet name = \"Cafe\u{301}\"\r\n~~~\r\n\r\n|A|B|\r\n|---|---|\r\n|1|2|\r\n"
+        let original = "# First" + rest
+        let block = try XCTUnwrap(MarkdownPage(original)?.blocks.first)
+        var edit = try XCTUnwrap(MarkdownBlockEdit(block, source: original))
+        let result = try XCTUnwrap(edit.replace(with: "Second 🌿", in: original))
+        XCTAssertEqual(Data(result.utf8), Data(("# Second 🌿" + rest).utf8))
+        XCTAssertNil(edit.replace(with: "stale", in: result.precomposedStringWithCanonicalMapping))
+    }
+
     func testLargeInputFallsBackToSource() {
         XCTAssertNil(MarkdownPage(String(repeating: "X", count: 512 * 1024 + 1)))
         XCTAssertNil(MarkdownPage("|a|b|c|d|\n|-|-|-|-|\n" + String(repeating: "|a|b|c|d|\n", count: 260)))

@@ -9,14 +9,14 @@ struct SessionDetail: View {
     let panes: SessionPanes
     @Binding var visibility: NavigationSplitViewVisibility
     @Binding var toolPresented: Bool
+    @Binding var preferredWidth: Double
     let refreshID: UUID
     let refresh: () async -> Void
     let changed: (CodeSession) -> Void
     @State private var tool: Tool?
-    @State private var editing: OpenDocument?
+    @Environment(\.scenePhase) private var phase
     @State private var canShowAlongside = false
     @State private var openedFile = false
-    @State private var fileRequest = UUID()
 
     private var canBrowse: Bool {
         if let session { return catalog.allowsEditing(session) }
@@ -36,9 +36,7 @@ struct SessionDetail: View {
     private func showFile(_ path: String) {
         guard canBrowse else { return }
         questionFocused = false
-        // An explicit reopen reads a fresh copy even for an already selected tab.
-        if panes.files.selected == path { fileRequest = UUID() }
-        panes.files.open(path)
+        panes.files.open(path, explicit: true)
         if canShowAlongside {
             panes.showInspector(canDiscuss: catalog.sideChat == true)
         } else { panes.select(.changes) }
@@ -46,12 +44,12 @@ struct SessionDetail: View {
 
     private var focusMode: Bool {
         #if os(iOS)
-        height == .compact && questionFocused && panes.tab == .side
+        height == .compact && ((questionFocused && panes.tab == .side)
+            || (panes.tab == .changes && canBrowse && panes.files.editing))
         #else
         false
         #endif
     }
-    @SceneStorage("session.inspectorWidth") private var preferredWidth = 0.0
     @GestureState private var drag: CGFloat = 0
     @Environment(\.layoutDirection) private var direction
     @Environment(\.horizontalSizeClass) private var width
@@ -153,10 +151,11 @@ struct SessionDetail: View {
             let split = canSplit && panes.inspecting && panes.tab != .changes
             let trailing = split ? layout.size(offset: drag) : 0
             let showsReview = split || panes.tab == .changes || session == nil
-            let activeFile = canBrowse ? panes.files.selected : nil
+            let activeFile = canBrowse ? panes.files.active : nil
+            let editorFocused = !split && showsReview && panes.files.editing
             let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
             VStack(spacing: 0) {
-                if !focusMode {
+                if !focusMode && !editorFocused {
                     HStack(spacing: 0) {
                         paneBar(canSplit: canSplit, split: split)
                             #if os(iOS)
@@ -204,10 +203,10 @@ struct SessionDetail: View {
                     .paneVisible(showsReview && activeFile == nil)
                     if showsReview, let activeFile, let session {
                         SessionDocument(
-                            workspace: workspace, session: session, path: activeFile,
+                            workspace: workspace, session: session, catalog: catalog, key: activeFile,
                             files: panes.files, refreshID: refreshID
-                        ) { editing = $0 }
-                        .id(activeFile).id(session.version).id(fileRequest)
+                        )
+                        .id(activeFile)
                         .frame(width: split ? trailing : proxy.size.width)
                     }
                     if split { resizeHandle(layout).padding(.trailing, trailing) }
@@ -215,7 +214,10 @@ struct SessionDetail: View {
             }
             .onChange(of: canSplit, initial: true) { canShowAlongside = canSplit }
             .onChange(of: canBrowse) {
-                if !canBrowse, session != nil { panes.files = SessionFiles() }
+                if !canBrowse, let session, !catalog.allowsDocumentTarget(session) {
+                    panes.files.invalidate()
+                    panes.files = SessionFiles()
+                }
             }
         }
         #if os(macOS)
@@ -253,28 +255,34 @@ struct SessionDetail: View {
                 }
             }
         }
-        .accessibilityHidden(editing != nil || tool != nil)
-        .onChange(of: tool?.id) { if tool != nil { toolPresented = true } }
-        .onChange(of: editing?.id) { if editing != nil { toolPresented = true } }
-        .workspacePresentation(item: $editing, onDismiss: {
-            toolPresented = false
-            Task { await refresh() }
-        }) { document in
-            NavigationStack {
-                FileEditorView(
-                    snapshot: document.session, file: document.file, workspace: workspace,
-                    scope: EditorDraftScope(server: workspace.apiRoot, access: catalog,
-                        session: document.session, file: document.file),
-                    expiration: workspace.expiration, back: { editing = nil },
-                    close: {
-                        fileRequest = UUID()
-                        editing = nil
-                    })
-                    #if os(macOS)
-                    .frame(minWidth: 680, idealWidth: 920, minHeight: 500, idealHeight: 640)
-                    #endif
+        .accessibilityHidden(tool != nil)
+        .onChange(of: tool?.id) {
+            if tool != nil {
+                #if os(iOS)
+                panes.files.current?.native.dismissKeyboard()
+                #endif
+                toolPresented = true
             }
         }
+        .onChange(of: phase) { _, next in
+            if next != .active { panes.files.checkpointAll() }
+        }
+        .onChange(of: panes.files.writes.receipt?.version) {
+            guard let receipt = panes.files.writes.receipt, receipt.id == id else { return }
+            if receipt.version >= (session?.version ?? 0) {
+                session = receipt
+                changed(receipt)
+            }
+            Task { await refresh() }
+        }
+        .onChange(of: panes.files.writes.invalidated) { _, invalidated in
+            if invalidated { Task { await refresh() } }
+        }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            panes.files.unloadCleanDocuments()
+        }
+        #endif
         .workspacePresentation(
             item: $tool,
             onDismiss: {

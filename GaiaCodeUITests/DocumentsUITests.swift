@@ -136,6 +136,33 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, "# Updated calendar")
     }
 
+    func testReopeningDirtyMarkdownPreservesTheWorkingCopy() {
+        let app = start(extraArguments: ["--fixture-next-revision"])
+        tap(app.buttons["README.md"])
+        tap(app.buttons["document.edit"])
+        let editor = app.textViews["source.editor"]
+        tap(editor)
+        editor.typeText("my edits")
+        XCTAssertTrue(app.descendants(matching: .any)["editor.protected"].firstMatch.waitForExistence(timeout: 10))
+        let original = editor.value as? String
+        XCTAssertTrue(original?.contains("my edits") == true)
+        tap(app.buttons["tabs.open"])
+        tap(app.buttons["README.md"])
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertEqual(editor.value as? String, original)
+        XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.README.md").count, 1)
+        let compare = app.buttons["document.recoveryAction"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 10))
+        XCTAssertEqual(compare.label, "Compare")
+        XCTAssertFalse(app.buttons["editor.save"].isEnabled)
+        tap(compare)
+        XCTAssertTrue(app.staticTexts["# Updated calendar"].waitForExistence(timeout: 8))
+        capture("Review newer Markdown", app)
+        tap(app.buttons["Cancel"])
+        tap(app.buttons["tabs.close.README.md"])
+        tap(app.buttons["Discard changes"])
+    }
+
     func testOpenFromDiscussionAndReturn() {
         let app = start()
         tap(app.buttons["Close"])

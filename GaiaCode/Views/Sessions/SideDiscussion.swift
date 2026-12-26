@@ -121,7 +121,7 @@ struct DiscussionExchange: View {
                       omittingEmptySubsequences: false).first?.removingPercentEncoding else { continue }
             let path = decoded.hasPrefix("./") ? String(decoded.dropFirst(2)) : decoded
             guard CodeDebugger.validPath(path), !path.contains("%"),
-                  DocumentFormat(path) != .source, !paths.contains(path) else { continue }
+                  DocumentFormat(path) != .source, !paths.contains(where: { $0.utf8.elementsEqual(path.utf8) }) else { continue }
             paths.append(path)
             if paths.count == 8 { break }
         }
@@ -141,7 +141,8 @@ struct DiscussionExchange: View {
                 .accessibilityLabel("GAIA")
             if let openFile, !references.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(references, id: \.self) { path in
+                    ForEach(references.map(FilePath.init)) { reference in
+                        let path = reference.value
                         Button { openFile(path) } label: {
                             Label {
                                 Text(verbatim: path).lineLimit(2).truncationMode(.middle)

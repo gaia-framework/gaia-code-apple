@@ -1,7 +1,22 @@
+import GaiaSDK
+import SwiftUI
 import XCTest
 @testable import GaiaCode
 
 final class WorkbenchTests: XCTestCase {
+    @MainActor
+    func testPairingValidatesBeforeAnyExchange() async {
+        var calls: [URL] = []
+        for address in ["invalid", "http://example.test/api/v1", "https://example.test/code"] {
+            let submitted = await PairingForm.submit(address: address) { calls.append($0) }
+            XCTAssertFalse(submitted)
+        }
+        XCTAssertTrue(calls.isEmpty)
+        let valid = await PairingForm.submit(address: " https://example.test/api/v1 ") { calls.append($0) }
+        XCTAssertTrue(valid)
+        XCTAssertEqual(calls.map { $0.absoluteString }, ["https://example.test/api/v1"])
+    }
+
     private let data = Data("""
         {"id":"example","title":"Review","repository":"Fixture","branch":"main","host":"QA",
          "model":"example","state":"review","version":1,"updatedAt":"2026-01-01T00:00:00Z",
@@ -66,6 +81,206 @@ final class WorkbenchTests: XCTestCase {
         XCTAssertTrue(browser.panes.files.paths.isEmpty)
         XCTAssertNil(browser.panes.files.selected)
     }
+
+    @MainActor
+    func testManyOpenTabsKeepTheirOrderAndPerFileModeIndependentOfRecency() {
+        let files = SessionFiles()
+        let paths = (0..<128).map { "Package\($0)/Docs/README.md" }
+        for (index, path) in paths.enumerated() {
+            files.open(path)
+            files.showSource(index.isMultiple(of: 2), for: path)
+        }
+        XCTAssertEqual(files.paths, paths)
+        XCTAssertEqual(files.recent.map(\.value), Array(paths.reversed()))
+
+        files.open(paths[0])
+        files.open(paths[64])
+        files.open(paths[0])
+        files.open(nil) // The fixed Changes tab is not a recent file.
+        XCTAssertNil(files.active)
+        XCTAssertEqual(files.paths, paths)
+        XCTAssertEqual(files.recent.count, 128)
+        XCTAssertEqual(Set(files.recent), Set(files.tabs))
+        XCTAssertEqual(files.recent.prefix(3).map(\.value), [paths[0], paths[64], paths[127]])
+        for (index, path) in paths.enumerated() {
+            XCTAssertEqual(files.showsSource(path), index.isMultiple(of: 2))
+        }
+
+        files.close(paths[64])
+        XCTAssertFalse(files.showsSource(paths[64]))
+        XCTAssertFalse(files.recent.contains(FilePath(paths[64])))
+        files.open(paths[64])
+        XCTAssertEqual(files.tabs.last, FilePath(paths[64]))
+        XCTAssertEqual(files.recent.first, FilePath(paths[64]))
+        XCTAssertFalse(files.showsSource(paths[64]))
+    }
+
+    @MainActor
+    func testTabsDistinguishCaseAndCanonicalUnicodeEquivalents() {
+        let composed = "docs/caf\u{e9}.md"
+        let decomposed = "docs/cafe\u{301}.md"
+        let capitalized = "Docs/caf\u{e9}.md"
+        XCTAssertEqual(composed, decomposed) // String equality would conflate these paths.
+        let files = SessionFiles()
+        let paths = [composed, decomposed, capitalized]
+        for path in paths { files.open(path) }
+        XCTAssertEqual(files.tabs.map(\.id), paths.map { Data($0.utf8) })
+        XCTAssertEqual(Set(files.tabs).count, 3)
+        files.showSource(true, for: decomposed)
+        XCTAssertFalse(files.showsSource(composed))
+        XCTAssertFalse(files.showsSource(capitalized))
+        files.open(composed)
+        files.close(decomposed)
+        XCTAssertEqual(files.active, FilePath(composed))
+        XCTAssertEqual(files.recent, [FilePath(composed), FilePath(capitalized)])
+        XCTAssertFalse(files.showsSource(decomposed))
+        XCTAssertEqual(files.tabs, [FilePath(composed), FilePath(capitalized)])
+    }
+
+    @MainActor
+    func testDuplicateBasenamesShowOnlyNecessaryParentFolders() {
+        let files = SessionFiles()
+        let a = FilePath("packages/calendar/docs/notes.md")
+        let b = FilePath("packages/meetings/docs/notes.md")
+        let c = FilePath("drafts/notes.md")
+        files.open(a.value)
+        XCTAssertEqual(files.title(a), "notes.md")
+        files.open(b.value)
+        files.open(c.value)
+        XCTAssertEqual(files.title(a), "calendar/docs/notes.md")
+        XCTAssertEqual(files.title(b), "meetings/docs/notes.md")
+        XCTAssertEqual(files.title(c), "drafts/notes.md")
+        files.close(b.value)
+        XCTAssertEqual(files.title(a), "docs/notes.md")
+        files.close(c.value)
+        XCTAssertEqual(files.title(a), "notes.md")
+    }
+
+    @MainActor
+    func testExpiryHidesPathsAndRejectsCallbacksOnOldTabCollection() {
+        let browser = SessionBrowserViewModel()
+        browser.selected = "one"
+        let files = browser.panes.files
+        files.open("docs/notes.md")
+        files.showSource(true, for: "docs/notes.md")
+        browser.expire()
+        files.open("stale.md")
+        XCTAssertTrue(files.writes.invalidated)
+        XCTAssertTrue(files.tabs.isEmpty)
+        XCTAssertTrue(files.recent.isEmpty)
+        XCTAssertNil(files.active)
+        XCTAssertFalse(files.showsSource("docs/notes.md"))
+        XCTAssertFalse(browser.panes.files === files)
+        XCTAssertTrue(browser.panes.files.tabs.isEmpty)
+    }
+
+    @MainActor
+    func testNativeEditorRemountRejectsLateDismantleAndExpiredAttachment() throws {
+        let state = SourceEditorState()
+        let original = SourceEditorMount(state)
+        let buffer = try XCTUnwrap(original.attach {
+            #if os(macOS)
+            SourceEditorBuffer()
+            #else
+            SourceEditorBuffer(usingTextLayoutManager: false)
+            #endif
+        })
+        original.binding = .constant("first mount")
+        state.deactivate()
+        XCTAssertNil(original.binding)
+        XCTAssertNil(original.buffer)
+
+        let replacement = SourceEditorMount(state)
+        let attached = replacement.attach {
+            XCTFail("Switching tabs must preserve the native editor and its undo history")
+            return buffer
+        }
+        XCTAssertTrue(attached === buffer)
+        replacement.binding = .constant("active mount")
+        original.detach() // SwiftUI can dismantle the preceding view after setting up its replacement.
+        XCTAssertTrue(replacement.buffer === buffer)
+        XCTAssertEqual(replacement.binding?.wrappedValue, "active mount")
+
+        state.invalidate()
+        XCTAssertNil(replacement.binding)
+        XCTAssertNil(replacement.buffer)
+        XCTAssertNil(SourceEditorMount(state).attach { buffer })
+    }
+
+    func testNativeCaretClampsToComposedCharacterBoundariesAfterPageEdits() {
+        let source = "a🍎e\u{301}"
+        XCTAssertEqual(NSRange(location: 2, length: 0).clamped(to: source), NSRange(location: 1, length: 0))
+        XCTAssertEqual(NSRange(location: 4, length: 40).clamped(to: source), NSRange(location: 3, length: 2))
+        XCTAssertEqual(NSRange(location: 80, length: 8).clamped(to: source), NSRange(location: 5, length: 0))
+        XCTAssertEqual(NSRange(location: NSNotFound, length: 0).clamped(to: ""), NSRange(location: 0, length: 0))
+    }
+
+    #if DEBUG
+    @MainActor
+    func testDisconnectFlushesPendingDeletionWhenTextWasReverted() async throws {
+        let workspace = DocumentsPreview.fixtureWorkspace()
+        let catalog = try await workspace.sessions.capabilities()
+        let session = try await workspace.sessions.detail(id: "calendar")
+        let files = SessionFiles()
+        defer { files.invalidate() }
+        let path = FilePath("Example.swift")
+        files.open(path.value)
+        await files.load(path, workspace: workspace, catalog: catalog, session: session, refreshID: UUID())
+        let document = try XCTUnwrap(files.current)
+        let scope = try XCTUnwrap(document.draft.scope)
+        document.model.text += "\n// temporary"
+        let persisted = await document.draft.flush(document.model)
+        XCTAssertTrue(persisted)
+        document.model.text = document.model.file.content
+        document.draft.checkpoint(document.model)
+        XCTAssertFalse(document.model.dirty)
+        XCTAssertTrue(document.draft.pendingWrite)
+        let ready = await files.flushBeforeDisconnect()
+        XCTAssertTrue(ready)
+        XCTAssertFalse(document.draft.pendingWrite)
+        let restored = try await EditorDraftStore.shared.read(scope)
+        XCTAssertNil(restored)
+    }
+
+    @MainActor
+    func testLateEditorCallbacksCannotWriteAfterSwitchingAwayAndBack() async throws {
+        let workspace = DocumentsPreview.fixtureWorkspace()
+        let catalog = try await workspace.sessions.capabilities()
+        let session = try await workspace.sessions.detail(id: "calendar")
+        let files = SessionFiles()
+        defer { files.invalidate() }
+        let a = FilePath("README.md")
+        let b = FilePath("index.html")
+        files.open(a.value)
+        await files.load(a, workspace: workspace, catalog: catalog, session: session, refreshID: UUID())
+        let first = try XCTUnwrap(files.current)
+        first.editing = true
+        let original = Data(first.model.text.utf8)
+        let generation = first.generation
+        let input = FileEditorInput(model: first.model, draft: first.draft, finishing: .constant(false)) {
+            files.current === first && first.generation == generation && first.editing && !first.invalidated
+        }
+        XCTAssertTrue(input.editable)
+        let stale = input.text
+
+        files.open(b.value)
+        await files.load(b, workspace: workspace, catalog: catalog, session: session, refreshID: UUID())
+        let second = try XCTUnwrap(files.current)
+        XCTAssertFalse(first === second)
+        XCTAssertNotEqual(first.generation, generation)
+        let other = Data(second.model.text.utf8)
+        stale.wrappedValue = "late input on another tab"
+        XCTAssertEqual(Data(second.model.text.utf8), other)
+        files.open(a.value)
+        XCTAssertTrue(files.current === first)
+        XCTAssertTrue(first.editing)
+        XCTAssertFalse(input.editable)
+        stale.wrappedValue = "late input on a new mount of the original tab"
+        XCTAssertEqual(Data(first.model.text.utf8), original)
+        XCTAssertFalse(first.model.dirty)
+        XCTAssertNil(files.writes.receipt)
+    }
+    #endif
 
     @MainActor
     func testDiscussionOffersOnlySafeRelativeDocumentLinks() {
