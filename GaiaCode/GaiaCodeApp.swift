@@ -9,23 +9,14 @@ import SwiftUI
 struct GaiaCodeApp: App {
     var body: some Scene {
         WindowGroup("GAIA Code") {
-            #if os(macOS)
-                CodeHome()
-                    .frame(minWidth: 760, minHeight: 480)
-            #elseif DEBUG
-                if CommandLine.arguments.contains("--ui-test-conversation") {
-                    ConversationPreview()
-                } else if CommandLine.arguments.contains("--ui-test-workspace") {
-                    WorkspacePreview()
-                } else if CommandLine.arguments.contains("--ui-test-editor") {
-                    EditorPreview()
-                } else if CommandLine.arguments.contains("--ui-test-linked") {
-                    LinkedTasksPreview()
+            #if DEBUG
+                if CommandLine.arguments.contains("--ui-test-documents") {
+                    DocumentsPreview()
                 } else {
-                    CodeHome()
+                    root
                 }
             #else
-                CodeHome()
+                root
             #endif
         }
         #if os(macOS)
@@ -51,6 +42,27 @@ struct GaiaCodeApp: App {
                     }
                 }
             }
+        #endif
+    }
+
+    @ViewBuilder private var root: some View {
+        #if os(macOS)
+            CodeHome()
+                .frame(minWidth: 760, minHeight: 480)
+        #elseif DEBUG
+            if CommandLine.arguments.contains("--ui-test-conversation") {
+                ConversationPreview()
+            } else if CommandLine.arguments.contains("--ui-test-workspace") {
+                WorkspacePreview()
+            } else if CommandLine.arguments.contains("--ui-test-editor") {
+                EditorPreview()
+            } else if CommandLine.arguments.contains("--ui-test-linked") {
+                LinkedTasksPreview()
+            } else {
+                CodeHome()
+            }
+        #else
+            CodeHome()
         #endif
     }
 }

@@ -21,7 +21,7 @@ struct LinkedCheckGroup: View {
             DisclosureGroup(isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(saved
-                        ? "Resume sends only unchanged reviews using their original request IDs."
+                        ? "Resume retries the original requests only for reviews that haven’t changed."
                         : "Choose 2–8 reviews. Checks run independently in pairs. No files or prompts are shared.")
                         .font(.callout).foregroundStyle(.secondary)
                     choices
@@ -31,7 +31,9 @@ struct LinkedCheckGroup: View {
                             .font(.callout)
                     }
                     controls
-                    if !group.message.isEmpty {
+                    if group.busy {
+                        ProgressView(group.message).controlSize(.small)
+                    } else if !group.message.isEmpty {
                         Text(group.message).font(.callout).accessibilityIdentifier("batch.status")
                     }
                     if group.needsRefresh {
@@ -74,9 +76,12 @@ struct LinkedCheckGroup: View {
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: "\(row.repository) · \(row.title)")
+                                    .font(.body.weight(.medium))
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                 Text(verbatim: row.branch)
-                                    .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                                    .font(.caption.monospaced())
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                                    .truncationMode(.middle)
                                     .foregroundStyle(.secondary)
                                 if let result = group.status[row.id] {
                                     Text(result).font(.callout.weight(.medium))
@@ -87,6 +92,7 @@ struct LinkedCheckGroup: View {
                             Spacer(minLength: 0)
                             if saved { Image(systemName: "arrow.up.forward.square").foregroundStyle(.secondary) }
                         }
+                        .multilineTextAlignment(.leading)
                         .padding(.vertical, 5)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -108,26 +114,35 @@ struct LinkedCheckGroup: View {
             VStack(alignment: .leading, spacing: 10) { buttons }
         }
         .buttonStyle(.bordered)
+        #if os(iOS)
+        .controlSize(.large)
+        #endif
         .disabled(group.needsRefresh)
     }
 
     @ViewBuilder private var buttons: some View {
-        Button(saved ? "Resume unchanged checks" : "Run selected checks (\(group.ids.count))",
-               systemImage: "play.circle") {
-            perform { await group.run(in: rows) }
-        }
-        .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("batch.run")
-        .disabled(group.ids.count < 2 || !group.visible(in: rows) || model.catalog.actions?.contains("rerun") != true)
         if saved {
             Button("Refresh results", systemImage: "arrow.clockwise") {
                 perform(refresh: false) { await group.refreshResults(in: rows) }
             }
+            .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("batch.results")
             .disabled(!group.visible(in: rows))
-            Button("Forget group") { confirmForget = true }
+            runButton
+            Button("Forget group", role: .destructive) { confirmForget = true }
                 .accessibilityIdentifier("batch.forget")
+        } else {
+            runButton.buttonStyle(.borderedProminent)
         }
+    }
+
+    private var runButton: some View {
+        Button(saved ? "Resume unchanged checks" : "Run selected checks (\(group.ids.count))",
+               systemImage: "play.circle") {
+            perform { await group.run(in: rows) }
+        }
+        .accessibilityIdentifier("batch.run")
+        .disabled(group.ids.count < 2 || !group.visible(in: rows) || model.catalog.actions?.contains("rerun") != true)
     }
 
     private func perform(refresh: Bool = true, _ action: @escaping @MainActor () async -> Void) {

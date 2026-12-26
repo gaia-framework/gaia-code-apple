@@ -4,6 +4,7 @@ import UIKit
 
 struct SourceEditor: UIViewRepresentable {
     @Binding var text: String
+    var editable = true
     @ScaledMetric(relativeTo: .callout) private var pointSize: CGFloat = 14
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
@@ -20,10 +21,12 @@ struct SourceEditor: UIViewRepresentable {
         let actions = UIToolbar()
         actions.items = [
             UIBarButtonItem(title: "Undo", image: UIImage(systemName: "arrow.uturn.backward"), primaryAction: UIAction { [weak view] _ in
-                view?.undoManager?.undo()
+                guard let view, view.isEditable else { return }
+                view.undoManager?.undo()
             }),
             UIBarButtonItem(title: "Redo", image: UIImage(systemName: "arrow.uturn.forward"), primaryAction: UIAction { [weak view] _ in
-                view?.undoManager?.redo()
+                guard let view, view.isEditable else { return }
+                view.undoManager?.redo()
             }),
             .flexibleSpace(),
             UIBarButtonItem(title: "Find", image: UIImage(systemName: "magnifyingglass"), primaryAction: UIAction { [weak view] _ in
@@ -55,6 +58,9 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.binding = $text
+        let canEdit = editable && context.environment.isEnabled
+        if view.isEditable != canEdit { view.isEditable = canEdit }
         if view.font?.pointSize != pointSize {
             view.font = .monospacedSystemFont(ofSize: pointSize, weight: .regular)
             (view as? MobileSourceText)?.invalidateNumbers()
@@ -69,6 +75,7 @@ struct SourceEditor: UIViewRepresentable {
         var binding: Binding<String>
         init(text: Binding<String>) { binding = text }
         func textViewDidChange(_ textView: UITextView) {
+            guard textView.isEditable else { return }
             (textView as? MobileSourceText)?.invalidateNumbers()
             binding.wrappedValue = textView.text
         }

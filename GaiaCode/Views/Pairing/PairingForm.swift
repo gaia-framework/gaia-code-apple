@@ -7,9 +7,35 @@ struct PairingForm: View {
     @State private var address = ""
     @State private var code = ""
     @State private var busy = false
-    @State private var failure: String?
+    @State private var failure: Field?
 
     private enum Field { case server, code }
+
+    private func entry(_ binding: Binding<String>) -> Binding<String> {
+        Binding(get: { binding.wrappedValue }, set: { updated in
+            guard updated != binding.wrappedValue else { return }
+            failure = nil
+            binding.wrappedValue = updated
+        })
+    }
+
+    @ViewBuilder private func warning(_ field: Field) -> some View {
+        if failure == field {
+            let message = field == .server
+                ? "Enter an HTTPS API address ending in /api/v1. Localhost may use HTTP."
+                : "Pairing failed. Verify the server and request a fresh code."
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).accessibilityHidden(true)
+                Text(message)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .font(.callout)
+            .accessibilityElement(children: .contain)
+            .onAppear { AccessibilityNotification.Announcement(message).post() }
+        }
+    }
     @FocusState private var focus: Field?
 
     private var ready: Bool {
@@ -21,7 +47,7 @@ struct PairingForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://gaia.example.com/api/v1", text: $address)
+                    TextField("https://gaia.example.com/api/v1", text: entry($address))
                         .accessibilityLabel("GAIA server address")
                         .autocorrectionDisabled()
                         .focused($focus, equals: .server)
@@ -31,7 +57,8 @@ struct PairingForm: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         #endif
-                    SecureField("Pairing code", text: $code)
+                    warning(.server)
+                    SecureField("Pairing code", text: entry($code))
                         .focused($focus, equals: .code)
                         .autocorrectionDisabled()
                         .privacySensitive()
@@ -40,15 +67,11 @@ struct PairingForm: View {
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
+                    warning(.code)
                 } header: {
                     Text("API address and one-time code")
                 } footer: {
-                    Text("In Assistant, open Code and choose Pair GAIA Code. Enter the API address and code shown together. Pairing closes offline reviews and clears unsaved notes.")
-                }
-                if let failure {
-                    Label(failure, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .textSelection(.enabled)
+                    Text("In the GAIA app, open More → Code → Pair app. On the web, choose Pair GAIA Code. Enter the API address and code shown together. Pairing closes offline reviews and clears unsaved notes.")
                 }
             }
             .disabled(busy)
@@ -97,7 +120,7 @@ struct PairingForm: View {
         guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               let endpoint = try? CodeWorkspaceClient.checkedEndpoint(url) else {
             focus = .server
-            failure = "Enter an HTTPS API address ending in /api/v1. Localhost may use HTTP."
+            failure = .server
             return
         }
         busy = true
@@ -107,7 +130,7 @@ struct PairingForm: View {
             paired(try await CodeWorkspaceClient.pair(endpoint: endpoint, code: code.trimmingCharacters(in: .whitespacesAndNewlines)))
         } catch {
             focus = .code
-            failure = "Pairing failed. Verify the server and request a fresh code."
+            failure = .code
         }
     }
 }

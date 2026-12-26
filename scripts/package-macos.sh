@@ -2,8 +2,8 @@
 # Package an exported, signed macOS app. Never import, export or print private keys.
 set -euo pipefail
 umask 077
-if [[ $# != 2 || ${1##*/} != GaiaCode.app || ( $2 != --verify-only && $2 != --verify-payload && ( $2 != *.pkg || -e $2 || -L $2 ) ) ]]; then
-    echo 'Usage: package-macos.sh /path/to/GaiaCode.app {/new/installer.pkg|--verify-only|--verify-payload}' >&2
+if [[ $# != 2 || ${1##*/} != GaiaCode.app || ( $2 != --verify-only && $2 != --verify-payload && $2 != --verify-previous-payload && ( $2 != *.pkg || -e $2 || -L $2 ) ) ]]; then
+    echo 'Usage: package-macos.sh /path/to/GaiaCode.app {/new/installer.pkg|--verify-only|--verify-payload|--verify-previous-payload}' >&2
     exit 2
 fi
 : "${GAIA_TEAM_ID:?Expected Apple Developer team ID}"
@@ -34,7 +34,18 @@ if [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.get-task-allow' "$
     echo 'Refusing a development build with debugging enabled.' >&2
     exit 1
 fi
-if [[ "$dest" == --verify-payload ]]; then
+# Only the upgrade rehearsal can inspect a previously released payload without
+# the new draft entitlement. That path always exits before packaging.
+if [[ "$dest" != --verify-previous-payload ]]; then
+    identity=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identifier' "$work/entitlements.plist")
+    group=$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' "$work/entitlements.plist")
+    if [[ ! -s "$app/Contents/embedded.provisionprofile" || ! "$identity" =~ ^[A-Z0-9]{10}\.org\.gaiaframework\.CodePilot$ || "$identity" != "$group" ]] ||
+        /usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:1' "$work/entitlements.plist" &>/dev/null; then
+        echo 'Expected a Developer ID profile and only the app’s private Keychain group.' >&2
+        exit 1
+    fi
+fi
+if [[ "$dest" == --verify-payload || "$dest" == --verify-previous-payload ]]; then
     # Installer writes root-owned files. The build user can read even a broken payload.
     invalid=$(find "$app" \( -type d ! -perm 0755 -o -type f ! -perm 0644 ! -perm 0755 \) -print)
     if [[ -n "$invalid" || ! -x "$app/Contents/MacOS/GaiaCode" ]]; then
@@ -42,7 +53,7 @@ if [[ "$dest" == --verify-payload ]]; then
         exit 1
     fi
 fi
-if [[ "$dest" == --verify-only || "$dest" == --verify-payload ]]; then
+if [[ "$dest" == --verify-only || "$dest" == --verify-payload || "$dest" == --verify-previous-payload ]]; then
     echo 'Verified Developer ID application. No submission made.'
     exit 0
 fi

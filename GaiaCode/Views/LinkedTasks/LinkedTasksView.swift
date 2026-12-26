@@ -4,6 +4,7 @@ import SwiftUI
 struct LinkedTasksView: View {
     @State private var model: LinkedTasksViewModel
     @State private var destination: CodeSession?
+    @State private var confirmForgetPair = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     private let open: (CodeSession) -> Void
@@ -61,7 +62,7 @@ struct LinkedTasksView: View {
                                         || !model.selection.allSatisfy { model.checks(for: $0) != nil })
                             }
                         }
-                        if model.loading || model.busy {
+                        if model.loading || (model.busy && !model.group.busy) {
                             ProgressView(model.busy ? "Waiting for confirmation…" : "Loading tasks…")
                         }
                     }
@@ -104,7 +105,16 @@ struct LinkedTasksView: View {
             layout {
                 Button("Open last check pair") { Task { await model.openSavedPair() } }
                 if !typeSize.isAccessibilitySize { Spacer() }
-                Button("Forget pair") { Task { await model.forgetPair() } }
+                Button("Forget pair", role: .destructive) { confirmForgetPair = true }
+                    .accessibilityIdentifier("linked.forget")
+                    .confirmationDialog(
+                        "Forget this check pair?", isPresented: $confirmForgetPair, titleVisibility: .visible
+                    ) {
+                        Button("Forget pair", role: .destructive) { Task { await model.forgetPair() } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Running checks continue. You won’t be able to resume this pair.")
+                    }
             }.buttonStyle(.bordered)
             if !model.pending.isEmpty {
                 Button("Resume pending checks (\(model.pending.count))", systemImage: "play.circle") {

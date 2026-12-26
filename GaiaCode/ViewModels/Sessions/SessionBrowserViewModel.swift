@@ -10,6 +10,7 @@ final class SessionPanes {
     var tab = Pane.changes
     var inspecting = false
     let discussion = SideDiscussionViewModel()
+    var files = SessionFiles()
 
     func showInspector(canDiscuss: Bool) {
         if tab == .changes { tab = canDiscuss ? .side : .history }
@@ -52,7 +53,10 @@ final class SessionBrowserViewModel {
 
     func show(_ item: CodeSession, first: Bool = false) {
         if let index = items.firstIndex(where: { $0.id == item.id }) {
-            if item.supersedes(items[index]) { items[index] = item }
+            if item.supersedes(items[index]) {
+                items[index] = item
+                if selected == item.id { refreshID = UUID() }
+            }
             if first { items.insert(items.remove(at: index), at: 0) }
         } else {
             items.insert(item, at: 0)

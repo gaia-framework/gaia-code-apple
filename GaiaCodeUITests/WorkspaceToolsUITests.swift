@@ -117,6 +117,43 @@
         }
 
         @MainActor
+        func testBrowseEntryAndDistinctSourceFiles() {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-workspace", "--project-launch"]
+            app.launch()
+            let entry = app.buttons["debug.browse.entry"]
+            XCTAssertTrue(entry.waitForExistence(timeout: 15))
+            entry.tap()
+            let index = app.buttons["index.html"]
+            XCTAssertTrue(index.waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["sample.csv"].exists)
+            index.tap()
+            let source = app.buttons["debug.browse.source"]
+            XCTAssertTrue(source.waitForExistence(timeout: 6))
+            if !source.isHittable { app.swipeUp() }
+            source.tap()
+            let path = app.buttons["src/App.tsx"]
+            XCTAssertTrue(path.waitForExistence(timeout: 6))
+            XCTAssertTrue(app.buttons["tests/App.tsx"].exists)
+            XCTAssertFalse(index.exists)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Debugger file picker"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let search = app.searchFields.firstMatch
+            search.tap()
+            search.typeText("Clock")
+            let clock = app.buttons["src/Clock.tsx"]
+            XCTAssertTrue(path.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(clock.waitForExistence(timeout: 6))
+            clock.tap()
+            XCTAssertTrue(app.textFields["debug.source"].waitForExistence(timeout: 6))
+            XCTAssertEqual(app.textFields["debug.path"].value as? String, "index.html")
+            XCTAssertEqual(app.textFields["debug.source"].value as? String, "src/Clock.tsx")
+        }
+
+        @MainActor
         func testProjectLaunchConfirmsSeparateBreakpointSource() {
             continueAfterFailure = false
             let app = XCUIApplication()

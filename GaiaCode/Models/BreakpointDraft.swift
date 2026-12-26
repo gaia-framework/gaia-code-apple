@@ -22,13 +22,14 @@ struct BreakpointDraft: Equatable {
 
     var lines: [Int]? { DebuggerDraft(breakpoints: numbers).lines }
 
+    fileprivate func matches(_ other: Self) -> Bool {
+        guard path == other.path, let lines, lines == other.lines else { return false }
+        return lines.allSatisfy { (conditions[$0] ?? "") == (other.conditions[$0] ?? "") }
+    }
+
     func operation(in lease: CodeShell) -> CodeDebugger.Action? {
-        guard let lines, let snapshot = lease.debug else { return nil }
-        let existing = Self(path: path, snapshot: snapshot)
+        guard let lines, let snapshot = lease.debug, !matches(Self(path: path, snapshot: snapshot)) else { return nil }
         let ordered = lines.map { conditions[$0] ?? "" }
-        guard existing.lines != lines || lines.map({ existing.conditions[$0] ?? "" }) != ordered else {
-            return nil
-        }
 
         let action: CodeDebugger.Action
         if lease.adapters == nil {
@@ -50,5 +51,29 @@ struct BreakpointDraft: Equatable {
             lines.append(line)
         }
         numbers = lines.sorted().map(String.init).joined(separator: ", ")
+    }
+}
+
+/// Keep the last confirmed breakpoints separate from the user's in-progress text.
+/// A draft can be dirty even when the debugger can't accept it yet.
+struct BreakpointEditor {
+    var draft = BreakpointDraft()
+    private var confirmed = BreakpointDraft()
+
+    var hasEdits: Bool { !draft.matches(confirmed) }
+
+    mutating func open(_ path: String, in snapshot: CodeDebugger, discardingEdits: Bool = false) -> Bool {
+        if path == draft.path { return true }
+        guard discardingEdits || !hasEdits else { return false }
+        confirmed = BreakpointDraft(path: path, snapshot: snapshot)
+        draft = confirmed
+        return true
+    }
+
+    mutating func refresh(from snapshot: CodeDebugger) {
+        let latest = BreakpointDraft(path: draft.path, snapshot: snapshot)
+        guard latest != confirmed else { return }
+        if !hasEdits || draft.matches(latest) { draft = latest }
+        confirmed = latest
     }
 }

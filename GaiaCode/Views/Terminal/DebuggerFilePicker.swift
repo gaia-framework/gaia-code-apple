@@ -32,6 +32,10 @@ struct DebuggerFilePicker: View {
             List {
                 if search.utf16.count > CodeFilePage.queryLimit {
                     Text("Use a shorter search.")
+                } else if loading {
+                    ProgressView("Searching files…")
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .listRowBackground(Color.clear)
                 } else if failed {
                     Text("Can’t load files for this snapshot. Check your connection and the reviewed revision.")
                     Button("Try again") { request(.first) }
@@ -49,25 +53,36 @@ struct DebuggerFilePicker: View {
                             dismiss()
                         } label: {
                             HStack {
-                                Text(verbatim: path).font(.callout.monospaced())
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Spacer()
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if let slash = path.lastIndex(of: "/") {
+                                        Text(verbatim: String(path[path.index(after: slash)...]))
+                                        Text(verbatim: String(path[..<slash]))
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        Text(verbatim: path)
+                                    }
+                                }
+                                .font(.callout.monospaced().weight(.medium))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
                                 if selected == path {
                                     Image(systemName: "checkmark").foregroundStyle(.tint)
                                 }
                             }
-                            .frame(minHeight: 38)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: path))
                         .accessibilityAddTraits(selected == path ? .isSelected : [])
                     }
                 }
             }
-            .disabled(loading)
-            .overlay { if loading { ProgressView("Searching files…") } }
+            .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
-                if let page, page.hasPrevious || page.hasNext {
+                if let page, phase == .active, page.query == search, page.hasPrevious || page.hasNext {
                     HStack {
                         Button("Previous page", systemImage: "chevron.left") { request(.previous) }
                             .disabled(!page.hasPrevious)
@@ -80,15 +95,21 @@ struct DebuggerFilePicker: View {
                     .disabled(loading)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.bordered)
-                    .padding()
+                    #if os(iOS)
+                    .controlSize(.large)
+                    #endif
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
                     .background(.bar)
                 }
             }
             .navigationTitle(title)
-            .searchable(text: $query, prompt: "Search repository files")
             #if os(iOS)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search repository files")
             .navigationBarTitleDisplayMode(.inline)
             .textInputAutocapitalization(.never)
+            #else
+            .searchable(text: $query, prompt: "Search repository files")
             #endif
             .autocorrectionDisabled()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -96,7 +117,7 @@ struct DebuggerFilePicker: View {
         .privacySensitive()
         .onChange(of: search) { request(.first) }
         .onChange(of: phase) { request(.first) }
-        .task(id: attempt) { await fetch(attempt) }
+        .task(id: attempt) { [attempt] in await fetch(attempt) }
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 420)
         #endif
@@ -109,6 +130,7 @@ struct DebuggerFilePicker: View {
     }
 
     private func fetch(_ requestID: UUID) async {
+        guard requestID == attempt, !Task.isCancelled else { return }
         failed = false
         defer { if attempt == requestID { loading = false } }
         guard phase == .active, search.utf16.count <= CodeFilePage.queryLimit else { return }

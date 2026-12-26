@@ -27,8 +27,8 @@ cp "$work/state" "$volume/retained"
 cp "$work/state" "$volume/Applications/LocalAgent.fixture"
 
 verify() {
-    local expected="$1"
-    bash "$root/package-macos.sh" "$app" --verify-only || return 1
+    local expected="$1" mode="$2"
+    bash "$root/package-macos.sh" "$app" "$mode" || return 1
     [[ $(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist") == "$expected" ]]
 }
 
@@ -40,7 +40,9 @@ for i in 1 2; do
     (umask 022 && pkgutil --expand-full "$package" "$work/$i")
     component="$work/$i/org.gaiaframework.CodePilot.pkg"
     payload="$component/Payload/GaiaCode.app"
-    bash "$root/package-macos.sh" "$payload" --verify-payload
+    mode=--verify-payload
+    if [[ $i == 1 ]]; then mode=--verify-previous-payload; fi
+    bash "$root/package-macos.sh" "$payload" "$mode"
     info="$payload/Contents/Info.plist"
     build=$(plutil -extract CFBundleVersion raw "$info")
     version=$(plutil -extract CFBundleShortVersionString raw "$info")
@@ -56,16 +58,16 @@ for i in 1 2; do
         mv "$app" "$volume/previous"
     fi
     ditto "$payload" "$app"
-    verify "$build"
+    verify "$build" "$mode"
     echo "PASS signed APFS payload $version ($build)"
 done
-if verify "$original"; then
+if verify "$original" --verify-payload; then
     echo 'Expected failed health check for the previous build number' >&2
     exit 1
 fi
 mv "$app" "$volume/rejected"
 mv "$volume/previous" "$app"
-verify "$original"
+verify "$original" --verify-previous-payload
 mv "$app" "$volume/removed"
 [[ ! -e "$app" ]]
 cmp "$work/state" "$volume/retained"

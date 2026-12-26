@@ -50,7 +50,7 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
 
 ## Connected sessions
 
-In Assistant, choose **Code preview → Pair GAIA Code** (or open `/code` on the web) and request
+In Assistant, choose **More → Code → Pair app** (or open `/code` on the web) and request
 a one-time code. In the dedicated app, choose **Pair with GAIA**, enter
 the issuing server’s HTTPS API address ending in `/api/v1`, and enter
 the code. Local development also accepts HTTP on loopback. Use only
@@ -141,8 +141,9 @@ credentials or starting a second run. The server rechecks your access.
 
 In **Files**, browse 250 paths per page or search the entire repository
 by any part of a path, regardless of capitalization. Search results include
-the path to distinguish duplicate names. **Back to files** keeps the search
-and page. Refresh restarts the search if the checkout changes. Paired
+the path to distinguish duplicate names. **Open file** (+) returns to your
+search and page while the session version is unchanged. Refresh restarts
+the search if the checkout changes. Paired
 connections to older hosts may still transfer the complete tree initially.
 
 Larger reviews include **Filter changed paths**, which searches the new
@@ -176,8 +177,28 @@ loaded sessions only. On servers supporting archives, use the menu on an
 inactive session to archive it. Expand **Archived** to restore a session.
 A new task revision automatically returns the session to the active lists.
 
-When interactive access is granted, use **Files** to open and edit a remote
-text file. Browse the tree or search by path. The editor numbers source lines
+With interactive access, choose **Files** (⌘O) or a document reference
+under a discussion answer. Each file opens in a tab beside **Changes**.
+On wide screens, continue the conversation beside the file. On compact
+screens, switch between **Files**, **Activity** and **Discuss**. The file
+options menu lists the full paths of open tabs. Changing sessions clears
+these tabs. Returning to a file reads the latest saved version.
+
+- **Markdown** opens as a document with headings, lists, tables and code.
+  Choose **Edit → Page** to edit one block at a time. **Done** returns to
+  the page inside your draft. Only **Save** writes to the repository.
+  Use **Source** for raw syntax and unsupported blocks. The preview
+  accepts up to 512 KiB and 5,000 blocks.
+- **CSV and TSV** open as a grid. Select a cell for its address and text,
+  then open the value bar for the complete field. Formulas stay literal.
+  The grid accepts up to 4 MiB and displays at most 5,000 rows, 128
+  columns and 100,000 cells. Source retains the complete response.
+- **HTML** uses a private static WebKit preview. Inline styling and embedded
+  images work. Scripts, navigation, external files and network access are
+  blocked. Use the existing debugger for running a web app on its host.
+
+Choose **Source** to inspect the original text or **Edit** to work on a
+draft. The editor numbers source lines
 and leaves wrapped continuations unnumbered. Before saving, Code checks
 your current access, session version, review revision and file digest.
 If the connection fails during that check, your draft stays open and you
@@ -440,12 +461,21 @@ Release scheme for macOS with hardened runtime enabled, then export a Developer 
 signed GaiaCode.app using Xcode's direct distribution workflow. Check the bundle
 identifier in the packaging script before changing it in Xcode.
 
-For a direct Release build with xcodebuild, use `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO`
-and `OTHER_CODE_SIGN_FLAGS=--timestamp` with the Developer ID Application identity.
-Preserve the macOS entitlements file and enable hardened runtime. Set `GAIA_TEAM_ID`
-and run `bash scripts/package-macos.sh /path/GaiaCode.app --verify-only` to check the
-signature, sandbox, file and network permissions and reject debugging access before
-contacting the notary service. Keep development signing on debug builds.
+The Mac app stores the draft encryption key and debugger launch preferences in
+the Data Protection Keychain. Use development signing for Debug and a matching
+Developer ID provisioning profile for direct distribution. Preserve
+`GaiaCode-macOS.entitlements` in both configurations. The sole Keychain group
+must expand to the app’s signed identifier. A QA bundle with a different identifier
+gets its own group. Keep certificates, profiles and team settings out of Git.
+
+Set `GAIA_TEAM_ID` and run
+`bash scripts/package-macos.sh /path/GaiaCode.app --verify-only` on the exported
+app before notarization. This checks the signature, embedded profile presence,
+private Keychain group, sandbox, file and network permissions and debugging status.
+Use `--verify-previous-payload` only when rehearsing an upgrade from a historical
+package that may predate Keychain support. This mode cannot create an installer.
+Run `EditorDraftStoreTests` with development signing to exercise the real Keychain.
+Confirm draft recovery across launches on the signed build before distributing.
 
 Store notarization credentials interactively with `xcrun notarytool store-credentials`.
 Set `GAIA_TEAM_ID`, `GAIA_INSTALLER_IDENTITY` (the complete Developer ID Installer

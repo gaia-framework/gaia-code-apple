@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SourceEditor: NSViewRepresentable {
     @Binding var text: String
+    var editable = true
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
@@ -32,7 +33,11 @@ struct SourceEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        if let view = scroll.documentView as? MacSourceText, view.string != text {
+        guard let view = scroll.documentView as? MacSourceText else { return }
+        context.coordinator.binding = $text
+        let canEdit = editable && context.environment.isEnabled
+        if view.isEditable != canEdit { view.isEditable = canEdit }
+        if view.string != text {
             view.anchor = GutterAnchor()
             view.string = text
         }
@@ -42,7 +47,7 @@ struct SourceEditor: NSViewRepresentable {
         var binding: Binding<String>
         init(text: Binding<String>) { binding = text }
         func textDidChange(_ notification: Notification) {
-            if let editor = notification.object as? MacSourceText {
+            if let editor = notification.object as? MacSourceText, editor.isEditable {
                 editor.anchor = GutterAnchor()
                 binding.wrappedValue = editor.string
                 editor.needsDisplay = true

@@ -8,7 +8,11 @@ struct DebuggerBreakpoints: View {
     var files: DebuggerFilePicker.LoadPage?
     let send: (CodeDebugger.Action) -> Void
 
-    @State private var draft = BreakpointDraft()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var edits = BreakpointEditor()
+    @State private var pickedFile: String?
+    @State private var pendingSwitch: String?
+    private var draft: BreakpointDraft { edits.draft }
     @State private var path = ""
     @State private var sourceVisible = false
     @State private var editorVisible = false
@@ -39,7 +43,7 @@ struct DebuggerBreakpoints: View {
                         if let read {
                             DisclosureGroup("Reviewed source", isExpanded: $sourceVisible) {
                                 if sourceVisible {
-                                    DebuggerSource(draft: $draft, line: line, read: read)
+                                    DebuggerSource(draft: $edits.draft, line: line, read: read)
                                         .id(draft.path)
                                 }
                             }
@@ -49,22 +53,35 @@ struct DebuggerBreakpoints: View {
                 }
             }
         }
-        .onAppear { select(lease.adapters == nil ? snapshot.path : preferredPath) }
+        .onAppear {
+            if draft.path.isEmpty { select(lease.adapters == nil ? snapshot.path : preferredPath) }
+            else { edits.refresh(from: snapshot) }
+        }
         .onChange(of: snapshot.pausedLocation?.path) {
             guard let current = snapshot.pausedLocation, lease.adapters != nil,
-                path == draft.path, draft == BreakpointDraft(path: draft.path, snapshot: snapshot)
+                  path == draft.path, !edits.hasEdits, !picking, pendingSwitch == nil
             else { return }
             select(current.path)
         }
-        .onChange(of: snapshot.points) { select(draft.path) }
-        .onChange(of: snapshot.breakpoints) {
-            if snapshot.points == nil { select(snapshot.path) }
+        .onChange(of: snapshot.points) { edits.refresh(from: snapshot) }
+        .onChange(of: snapshot.breakpoints) { edits.refresh(from: snapshot) }
+        .confirmationDialog(
+            "Discard breakpoint edits?",
+            isPresented: Binding(get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } }),
+            titleVisibility: .visible, presenting: pendingSwitch
+        ) { file in
+            Button("Discard and open", role: .destructive) { select(file, discardingEdits: true) }
+            Button("Keep editing", role: .cancel) { path = draft.path }
+        } message: { file in
+            Text("Opening \(file) will discard unapplied changes to \(draft.path).")
         }
     }
 
     private var fileChooser: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
                 Menu("File", systemImage: "doc") {
                     if files != nil {
                         Button("Browse source files", systemImage: "folder") { picking = true }
@@ -74,11 +91,15 @@ struct DebuggerBreakpoints: View {
                         Button(name) { select(name) }
                     }
                 }
-                .sheet(isPresented: $picking) {
+                .sheet(isPresented: $picking, onDismiss: {
+                    // Present a discard confirmation only after the file browser has closed.
+                    if let pickedFile { select(pickedFile) }
+                    pickedFile = nil
+                }) {
                     if let files {
                         DebuggerFilePicker(
                             title: "Source file", extensions: [], selected: draft.path,
-                            load: files, choose: select)
+                            load: files) { pickedFile = $0 }
                     }
                 }
                 TextField("Relative file path", text: $path).font(.callout.monospaced())
@@ -87,8 +108,9 @@ struct DebuggerBreakpoints: View {
                     .disabled(!CodeDebugger.validPath(path) || draft.path == path)
             }
             Text(verbatim: "Editing · \(draft.path)").font(.caption.monospaced()).foregroundStyle(.secondary)
-            if draft.path != path {
-                Text("Opening another file discards unapplied breakpoint edits.").font(.caption)
+            if edits.hasEdits {
+                Label("Unapplied breakpoint changes", systemImage: "pencil")
+                    .font(.caption)
             }
         }
     }
@@ -96,7 +118,7 @@ struct DebuggerBreakpoints: View {
     private var editor: some View {
         let operation = draft.operation(in: lease)
         return VStack(alignment: .leading, spacing: 8) {
-            DebuggerLines(text: $draft.numbers, valid: draft.lines != nil)
+            DebuggerLines(text: $edits.draft.numbers, valid: draft.lines != nil)
             if lease.debugAdapter(for: snapshot.runtime)?.features.contains("conditional") == true,
                 let lines = draft.lines, !lines.isEmpty
             {
@@ -109,7 +131,7 @@ struct DebuggerBreakpoints: View {
                             TextField(
                                 "Always", text: Binding(
                                     get: { draft.conditions[number] ?? "" },
-                                    set: { draft.conditions[number] = $0 }
+                                    set: { edits.draft.conditions[number] = $0 }
                                 )
                             ).accessibilityLabel("Condition for line \(number)")
                             if !CodeDebugger.validCondition(draft.conditions[number] ?? "") {
@@ -128,9 +150,12 @@ struct DebuggerBreakpoints: View {
         }
     }
 
-    private func select(_ file: String) {
-        path = file
-        draft = BreakpointDraft(path: file, snapshot: snapshot)
+    private func select(_ file: String, discardingEdits: Bool = false) {
+        if edits.open(file, in: snapshot, discardingEdits: discardingEdits) {
+            path = file
+        } else {
+            pendingSwitch = file
+        }
     }
 }
 
@@ -187,11 +212,17 @@ private struct DebuggerSource: View {
                     Image(systemName: "circle.fill").foregroundStyle(.red).opacity(selected ? 1 : 0)
                     Text("\(number)")
                 }
+                #if os(iOS)
+                .frame(minWidth: 54, minHeight: 44, alignment: .trailing)
+                #else
                 .frame(minWidth: 54, minHeight: 30, alignment: .trailing)
+                #endif
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(selected ? "Remove line \(number)" : "Add line \(number)")
+            .accessibilityLabel(selected ? "Remove breakpoint at line \(number)" : "Add breakpoint at line \(number)")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityValue(line == number ? "Paused here" : "")
             Text(verbatim: text).textSelection(.enabled)
         }
         .font(.caption.monospaced())

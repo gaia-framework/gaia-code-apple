@@ -16,7 +16,14 @@ final class LinkedTasksUITests: XCTestCase {
         resume.tap()
         XCTAssertTrue(app.staticTexts["Request accepted. Refresh to see progress."].waitForExistence(timeout: 5))
         XCTAssertFalse(resume.exists)
-        app.buttons["Forget pair"].tap()
+        let forget = app.buttons["linked.forget"]
+        forget.tap()
+        let confirm = app.buttons.matching(
+            NSPredicate(format: "label == 'Forget pair' AND identifier != 'linked.forget'")
+        ).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(reopen.exists)
+        confirm.tap()
         XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
     }
 
@@ -42,7 +49,7 @@ final class LinkedTasksUITests: XCTestCase {
         let passed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Checks passed'"))
         XCTAssertTrue(passed.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(passed.count, 2)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Saved group"
         screenshot.lifetime = .keepAlways
         add(screenshot)

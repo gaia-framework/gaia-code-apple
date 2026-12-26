@@ -13,12 +13,36 @@ struct SessionDetail: View {
     let refresh: () async -> Void
     let changed: (CodeSession) -> Void
     @State private var tool: Tool?
+    @State private var editing: OpenDocument?
+    @State private var canShowAlongside = false
+    @State private var openedFile = false
+    @State private var fileRequest = UUID()
+
+    private var canBrowse: Bool {
+        if let session { return catalog.allowsEditing(session) }
+        return false
+    }
+
+    private var fileTabs: some View {
+        FileTabStrip(files: panes.files) { tool = .files }
+    }
     @State private var session: CodeSession?
     @State private var visitedDiscussion = false
     @FocusState private var questionFocused: Bool
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var height
     #endif
+
+    private func showFile(_ path: String) {
+        guard canBrowse else { return }
+        questionFocused = false
+        // An explicit reopen reads a fresh copy even for an already selected tab.
+        if panes.files.selected == path { fileRequest = UUID() }
+        panes.files.open(path)
+        if canShowAlongside {
+            panes.showInspector(canDiscuss: catalog.sideChat == true)
+        } else { panes.select(.changes) }
+    }
 
     private var focusMode: Bool {
         #if os(iOS)
@@ -42,7 +66,7 @@ struct SessionDetail: View {
                 Label("Activity", systemImage: "clock").font(.headline).accessibilityAddTraits(.isHeader)
             } else {
                 Picker("Session pane", selection: Binding(get: { panes.tab }, set: panes.select)) {
-                    if !split { Label("Changes", systemImage: "doc.on.doc").tag(Pane.changes) }
+                    if !split { Label(panes.files.selected == nil ? "Changes" : "Files", systemImage: "doc.on.doc").tag(Pane.changes) }
                     Label("Activity", systemImage: "clock").tag(Pane.history)
                     if catalog.sideChat == true {
                         Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
@@ -62,11 +86,11 @@ struct SessionDetail: View {
                 .help(visibility == .detailOnly ? "Show sidebar" : "Hide sidebar")
             }
             if canSplit && !split {
-                Button("Show changes alongside", systemImage: "sidebar.right") {
+                Button(panes.files.selected == nil ? "Show changes alongside" : "Show file alongside", systemImage: "sidebar.right") {
                     panes.showInspector(canDiscuss: catalog.sideChat == true)
                 }
                 .labelStyle(.iconOnly)
-                .help("Show changes alongside")
+                .help(panes.files.selected == nil ? "Show changes alongside" : "Show file alongside")
                 .keyboardShortcut("i", modifiers: [.command, .option])
             }
         }
@@ -75,11 +99,15 @@ struct SessionDetail: View {
 
     private var inspectorBar: some View {
         HStack(spacing: 12) {
-            Label("Changes", systemImage: "doc.on.doc")
-                .font(.headline).accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button("Expand changes", systemImage: "arrow.up.left.and.arrow.down.right") { panes.select(.changes) }
-                .labelStyle(.iconOnly).help("Expand changes")
+            if canBrowse {
+                fileTabs
+            } else {
+                Label("Changes", systemImage: "doc.on.doc")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            Button("Expand inspector", systemImage: "arrow.up.left.and.arrow.down.right") { panes.select(.changes) }
+                .labelStyle(.iconOnly).help("Expand inspector")
             Button("Close inspector", systemImage: "xmark") { panes.inspecting = false }
                 .labelStyle(.iconOnly).help("Close inspector")
                 .keyboardShortcut("i", modifiers: [.command, .option])
@@ -103,7 +131,7 @@ struct SessionDetail: View {
                         .onEnded { preferredWidth = layout.size(offset: sign * $0.translation.width) })
                     .onTapGesture(count: 2) { preferredWidth = 0 }
                     .accessibilityElement()
-                    .accessibilityLabel("Changes width")
+                    .accessibilityLabel("Inspector width")
                     .accessibilityValue("\(Int(layout.size(offset: drag))) points")
                     .accessibilityAdjustableAction { adjustment in
                         preferredWidth = layout.size(offset: adjustment == .increment ? 48 : -48)
@@ -125,6 +153,7 @@ struct SessionDetail: View {
             let split = canSplit && panes.inspecting && panes.tab != .changes
             let trailing = split ? layout.size(offset: drag) : 0
             let showsReview = split || panes.tab == .changes || session == nil
+            let activeFile = canBrowse ? panes.files.selected : nil
             let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
             VStack(spacing: 0) {
                 if !focusMode {
@@ -144,6 +173,10 @@ struct SessionDetail: View {
                     .padding(.vertical, 9)
                     Divider()
                 }
+                if !split && showsReview && canBrowse && !panes.files.paths.isEmpty {
+                    fileTabs.padding(.horizontal, 12).padding(.vertical, 4)
+                    Divider()
+                }
                 // Retain one review, including its verification, diff scope and pending actions.
                 ZStack(alignment: .trailing) {
                     ZStack {
@@ -151,7 +184,7 @@ struct SessionDetail: View {
                         if (visitedDiscussion || discussing), catalog.sideChat == true, session != nil {
                             SideDiscussion(
                                 api: workspace.sessions, id: id, model: panes.discussion, active: discussing,
-                                focused: $questionFocused, focusMode: focusMode
+                                focused: $questionFocused, focusMode: focusMode, openFile: canBrowse ? showFile : nil
                             )
                                 .onAppear { visitedDiscussion = true }
                                 .paneVisible(discussing)
@@ -168,9 +201,21 @@ struct SessionDetail: View {
                         }
                     )
                     .frame(width: split ? trailing : proxy.size.width)
-                    .paneVisible(showsReview)
+                    .paneVisible(showsReview && activeFile == nil)
+                    if showsReview, let activeFile, let session {
+                        SessionDocument(
+                            workspace: workspace, session: session, path: activeFile,
+                            files: panes.files, refreshID: refreshID
+                        ) { editing = $0 }
+                        .id(activeFile).id(session.version).id(fileRequest)
+                        .frame(width: split ? trailing : proxy.size.width)
+                    }
                     if split { resizeHandle(layout).padding(.trailing, trailing) }
                 }
+            }
+            .onChange(of: canSplit, initial: true) { canShowAlongside = canSplit }
+            .onChange(of: canBrowse) {
+                if !canBrowse, session != nil { panes.files = SessionFiles() }
             }
         }
         #if os(macOS)
@@ -208,18 +253,52 @@ struct SessionDetail: View {
                 }
             }
         }
-        .onChange(of: tool?.id) { toolPresented = tool != nil }
+        .accessibilityHidden(editing != nil || tool != nil)
+        .onChange(of: tool?.id) { if tool != nil { toolPresented = true } }
+        .onChange(of: editing?.id) { if editing != nil { toolPresented = true } }
+        .workspacePresentation(item: $editing, onDismiss: {
+            toolPresented = false
+            Task { await refresh() }
+        }) { document in
+            NavigationStack {
+                FileEditorView(
+                    snapshot: document.session, file: document.file, workspace: workspace,
+                    scope: EditorDraftScope(server: workspace.apiRoot, access: catalog,
+                        session: document.session, file: document.file),
+                    expiration: workspace.expiration, back: { editing = nil },
+                    close: {
+                        fileRequest = UUID()
+                        editing = nil
+                    })
+                    #if os(macOS)
+                    .frame(minWidth: 680, idealWidth: 920, minHeight: 500, idealHeight: 640)
+                    #endif
+            }
+        }
         .workspacePresentation(
             item: $tool,
             onDismiss: {
                 toolPresented = false
-                Task { await refresh() }
+                if openedFile, (workspace.expiration ?? .distantFuture) > Date() {
+                    openedFile = false
+                } else { Task { await refresh() } }
             }
         ) { choice in
             if choice == .shell {
                 TerminalSheet(workspace: workspace, id: id, catalog: catalog)
             } else {
-                RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice)
+                RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice, files: panes.files) { path, snapshot in
+                    guard let current = session, snapshot.id == id, canBrowse else { return }
+                    // The browser fetched new session details before listing files.
+                    // Keep the editor and review on the same revision.
+                    if snapshot.version >= current.version {
+                        session = snapshot
+                        changed(snapshot)
+                    }
+                    openedFile = snapshot.version == current.version
+                        && snapshot.review?.revision == current.review?.revision
+                    showFile(path)
+                }
             }
         }
     }
@@ -241,7 +320,7 @@ struct SessionColumns {
     }
 }
 
-private struct SessionPickerStyle: ViewModifier {
+struct SessionPickerStyle: ViewModifier {
     let compact: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
@@ -257,9 +336,9 @@ private extension View {
             .accessibilityHidden(!visible)
     }
 
-    @ViewBuilder func workspacePresentation<Presented: View>(
-        item: Binding<Tool?>, onDismiss: @escaping () -> Void,
-        @ViewBuilder content: @escaping (Tool) -> Presented
+    @ViewBuilder func workspacePresentation<Item: Identifiable, Presented: View>(
+        item: Binding<Item?>, onDismiss: @escaping () -> Void,
+        @ViewBuilder content: @escaping (Item) -> Presented
     ) -> some View {
         #if os(iOS)
         fullScreenCover(item: item, onDismiss: onDismiss, content: content)

@@ -1,4 +1,5 @@
 import GaiaSDK
+import SwiftUI
 import XCTest
 @testable import GaiaCode
 
@@ -110,6 +111,30 @@ final class FileEditorTests: XCTestCase {
             XCTAssertEqual(model.text, "unsaved")
             XCTAssertTrue(model.needsRefresh)
         }
+    }
+
+    @MainActor
+    func testExistingEditorBindingLocksDuringRestoreAndCleanupAndAfterExpiry() async throws {
+        let model = try await editor(EditingFixture())
+        let draft = EditorDraftViewModel(scope: nil)
+        var finishing = false
+        let input = FileEditorInput(model: model, draft: draft,
+            finishing: Binding(get: { finishing }, set: { finishing = $0 }))
+        // Hold the original binding to exercise callbacks from an older view update.
+        let text = input.text
+        text.wrappedValue = "during restore"
+        XCTAssertEqual(model.text, "unsaved")
+        await draft.restore(into: model)
+        text.wrappedValue = "saved text"
+        XCTAssertEqual(model.text, "saved text")
+        finishing = true
+        text.wrappedValue = "late native input"
+        XCTAssertEqual(text.wrappedValue, "saved text")
+        finishing = false
+        text.wrappedValue = "after retry"
+        model.expire()
+        text.wrappedValue = "too late"
+        XCTAssertEqual(text.wrappedValue, "after retry")
     }
 
     @MainActor

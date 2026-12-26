@@ -76,7 +76,7 @@ struct TerminalSheet: View {
                             #endif
                             .focused($focused)
                             .onSubmit { Task { await send(interrupt: false) } }
-                            .disabled(!ready)
+                            .disabled(problem != nil || phase != .active)
                         Button("Send", systemImage: "arrow.up.circle.fill") {
                             Task { await send(interrupt: false) }
                         }
@@ -266,10 +266,7 @@ struct TerminalSheet: View {
         else { return }
         busy = true
         generation = UUID()
-        defer {
-            busy = false
-            focused = !debugging
-        }
+        defer { busy = false }
         do {
             if interrupt {
                 lease = try await workspace.interrupt(current, sessionID: id)

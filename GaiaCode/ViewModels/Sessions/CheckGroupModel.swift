@@ -233,6 +233,7 @@ final class CheckGroupModel {
     func forget() async {
         guard available, !busy, !needsRefresh, !saved.isEmpty, let version else { return }
         busy = true
+        message = "Removing saved group…"
         defer { busy = false }
         do {
             _ = try await authority()

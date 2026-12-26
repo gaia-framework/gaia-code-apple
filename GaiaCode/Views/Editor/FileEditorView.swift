@@ -1,11 +1,37 @@
 import GaiaSDK
 import SwiftUI
 
+/// Native editors can send callbacks before SwiftUI has applied a read-only state.
+/// Both editing modes use the same live gate, including during draft cleanup.
+@MainActor
+struct FileEditorInput {
+    let model: FileEditorViewModel
+    let draft: EditorDraftViewModel
+    let finishing: Binding<Bool>
+
+    var editable: Bool {
+        draft.ready && draft.older == nil && !model.busy && !model.needsRefresh && !finishing.wrappedValue
+    }
+
+    var text: Binding<String> {
+        Binding(get: { model.text }, set: { value in
+            guard editable else { return }
+            model.text = value
+            draft.checkpoint(model)
+        })
+    }
+}
+
 struct FileEditorView: View {
     @State private var model: FileEditorViewModel
     @State private var draft: EditorDraftViewModel
     @Environment(\.scenePhase) private var phase
     @State private var discard = false
+    @State private var rendered = false
+    @State private var finishing = false
+    @State private var savedWithDraft = false
+    @State private var removalFailed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var height
     let workspace: any FileEditing
     let expiration: Date?
@@ -20,6 +46,10 @@ struct FileEditorView: View {
         self.expiration = expiration
         self.back = back
         self.close = close
+    }
+
+    private var input: FileEditorInput {
+        FileEditorInput(model: model, draft: draft, finishing: $finishing)
     }
 
     private var fileHeading: some View {
@@ -42,19 +72,40 @@ struct FileEditorView: View {
             if !compact { fileHeading }
             if let warning = draft.warning {
                 Text(warning).font(.caption).foregroundStyle(.secondary)
-            } else if let older = draft.older {
+            }
+            if let older = draft.older {
                 Text("The file changed. This draft is from an earlier revision. Copy any edits you want to keep.")
                 ScrollView {
                     Text(verbatim: older.text).font(.body.monospaced()).textSelection(.enabled)
                 }
                 Button("Discard older draft", role: .destructive) { discard = true }
-            } else if draft.saved && !compact {
+                    .disabled(finishing)
+            } else if draft.saved && draft.warning == nil && !compact {
                 Label("Draft saved on this device", systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier("editor.protected")
             }
-            SourceEditor(text: $model.text)
-                .disabled(model.busy || !draft.ready || draft.older != nil)
-                .accessibilityLabel("Edit \(model.file.path)")
+            let format = DocumentFormat(model.file.path)
+            if format != .source {
+                Picker("Editing mode", selection: $rendered) {
+                    Text("Source").tag(false)
+                    Text(format == .markdown ? "Page" : "Preview").tag(true)
+                }
+                .accessibilityIdentifier("editor.mode")
+                .labelsHidden()
+                .modifier(SessionPickerStyle(compact: typeSize.isAccessibilitySize))
+                .frame(maxWidth: 280)
+            }
+            Group {
+                if !rendered {
+                    SourceEditor(text: input.text, editable: input.editable)
+                        .accessibilityLabel("Edit \(model.file.path)")
+                } else if format == .markdown {
+                    MarkdownFilePreview(source: model.text, editing: input.editable ? input.text : nil)
+                } else {
+                    format.preview(model.text)
+                }
+            }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(.quaternary).allowsHitTesting(false))
             if model.busy { ProgressView("Waiting for GAIA…") }
@@ -86,36 +137,59 @@ struct FileEditorView: View {
                     if model.dirty { discard = true } else { leave() }
                 } label: {
                     if model.needsRefresh { Text("Close") }
-                    else { Label("Files", systemImage: "chevron.left").accessibilityLabel("Back to files") }
-                }.disabled(model.busy)
+                    else { Label("Back", systemImage: "chevron.left").accessibilityLabel("Back to files") }
+                }.disabled(finishing)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
+                    guard input.editable, model.dirty else { return }
+                    finishing = true
                     Task {
-                        if await model.save(using: workspace, scope: draft.scope) {
-                            await draft.remove()
-                            close()
+                        guard await model.save(using: workspace, scope: draft.scope) else {
+                            finishing = false
+                            return
                         }
+                        if await draft.remove() { close() } else { savedWithDraft = true }
                     }
                 }
                 .accessibilityIdentifier("editor.save")
-                .disabled(!draft.ready || !model.dirty || model.busy || model.needsRefresh)
+                .disabled(!input.editable || !model.dirty)
                 .keyboardShortcut("s")
             }
         }
-        .interactiveDismissDisabled(model.dirty || model.busy)
+        .interactiveDismissDisabled(model.dirty || finishing)
+        .alert("File saved", isPresented: $savedWithDraft) {
+            Button("Close") { close() }
+        } message: {
+            Text("GAIA saved your file, but couldn’t remove the local draft. Check the draft when you reopen this file.")
+        }
+        .alert("Couldn’t remove local draft", isPresented: $removalFailed) {
+            Button("Keep editing", role: .cancel) {}
+            Button("Close without deleting", role: .destructive) {
+                finishing = true
+                leave()
+            }
+        } message: {
+            Text("This window’s edits will close. The draft on this device may have changed in another window and will be left in place.")
+        }
         .confirmationDialog("Discard unsaved changes?", isPresented: $discard, titleVisibility: .visible) {
             Button("Discard changes", role: .destructive) {
+                guard !finishing else { return }
+                finishing = true
                 Task {
                     let comparing = draft.older != nil
-                    if await draft.remove(), !comparing { leave() }
+                    if await draft.remove() {
+                        if comparing { finishing = false } else { leave() }
+                    } else {
+                        finishing = false
+                        removalFailed = true
+                    }
                 }
             }
         }
         .task { await draft.restore(into: model) }
-        .onChange(of: model.text) { draft.checkpoint(model) }
         .onChange(of: phase) {
-            if phase != .active && !model.busy { draft.checkpoint(model, immediately: true) }
+            if phase != .active && (!finishing || model.busy) { draft.checkpoint(model, immediately: true) }
         }
         .task(id: expiration) {
             guard let expiration else { return }

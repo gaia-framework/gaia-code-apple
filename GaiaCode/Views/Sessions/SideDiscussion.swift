@@ -9,6 +9,7 @@ struct SideDiscussion: View {
     let active: Bool
     @FocusState.Binding var focused: Bool
     let focusMode: Bool
+    var openFile: ((String) -> Void)?
 
     private var dismissKeyboard: some View {
         Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
@@ -49,7 +50,8 @@ struct SideDiscussion: View {
                 ReadingTimeline(revision: model.messages.count) {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(model.messages.indices, id: \.self) { index in
-                            DiscussionExchange(question: model.messages[index].question, answer: model.messages[index].answer)
+                            DiscussionExchange(question: model.messages[index].question, answer: model.messages[index].answer,
+                                               openFile: openFile)
                         }
                     }
                     .textSelection(.enabled)
@@ -104,6 +106,27 @@ struct SideDiscussion: View {
 struct DiscussionExchange: View {
     let question: String
     let answer: String
+    var openFile: ((String) -> Void)?
+    @State private var references: [String] = []
+
+    // The client only offers paths within this checkout. Links in a response
+    // never navigate, download attachments, or cause reads without a tap.
+    static func fileReferences(in message: String) -> [String] {
+        guard message.utf8.count <= 32_768, message.contains("]("),
+              let parsed = try? AttributedString(markdown: message) else { return [] }
+        var paths: [String] = []
+        for run in parsed.runs {
+            guard let url = run.link, url.scheme == nil, url.host == nil, url.query == nil,
+                  let decoded = url.relativeString.split(separator: "#", maxSplits: 1,
+                      omittingEmptySubsequences: false).first?.removingPercentEncoding else { continue }
+            let path = decoded.hasPrefix("./") ? String(decoded.dropFirst(2)) : decoded
+            guard CodeDebugger.validPath(path), !path.contains("%"),
+                  DocumentFormat(path) != .source, !paths.contains(path) else { continue }
+            paths.append(path)
+            if paths.count == 8 { break }
+        }
+        return paths
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -116,7 +139,29 @@ struct DiscussionExchange: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("GAIA")
+            if let openFile, !references.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(references, id: \.self) { path in
+                        Button { openFile(path) } label: {
+                            Label {
+                                Text(verbatim: path).lineLimit(2).truncationMode(.middle)
+                            } icon: { Image(systemName: DocumentFormat(path).icon) }
+                            .font(.callout)
+                            #if os(iOS)
+                            .frame(minHeight: 44)
+                            #endif
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Open \(path)")
+                        .accessibilityIdentifier("discussion.file.\(path)")
+                    }
+                }
+            }
         }
         .padding(.vertical, 6)
+        .task(id: openFile == nil ? nil : answer) {
+            references = openFile == nil ? [] : Self.fileReferences(in: answer)
+        }
     }
 }

@@ -9,8 +9,9 @@ struct RemoteTool: View {
     let tool: Tool
     @Environment(\.dismiss) private var dismiss
     @State private var snapshot: CodeSession?
-    @StateObject private var browser = CodeFileBrowser()
-    @State private var file: CodeFile?
+    let files: SessionFiles
+    let openFile: (String, CodeSession) -> Void
+    @StateObject private var mergeBrowser = CodeFileBrowser()
     @State private var merge: CodeMergePreview?
     @State private var command = ""
     @FocusState private var editingCommand: Bool
@@ -37,13 +38,6 @@ struct RemoteTool: View {
                             merge, content: content, in: snapshot,
                             capabilities: catalog, requestId: requestID)
                     }
-                } else if let snapshot, let file {
-                    FileEditorView(
-                        snapshot: snapshot, file: file, workspace: workspace,
-                        scope: EditorDraftScope(
-                            server: workspace.apiRoot, access: catalog,
-                            session: snapshot, file: file),
-                        expiration: workspace.expiration, back: { self.file = nil }, close: { dismiss() })
                 } else {
                     browserPane
                 }
@@ -67,13 +61,17 @@ struct RemoteTool: View {
         }
     }
 
+    private func location(_ snapshot: CodeSession) -> some View {
+        Label(
+            "\(snapshot.repository) / \(snapshot.branch) · \(snapshot.host)",
+            systemImage: "arrow.triangle.branch"
+        ).foregroundStyle(.secondary).font(.callout)
+    }
+
     private var browserPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let snapshot {
-                Label(
-                    "\(snapshot.repository) / \(snapshot.branch) · \(snapshot.host)",
-                    systemImage: "arrow.triangle.branch"
-                ).foregroundStyle(.secondary).font(.callout)
+            if let snapshot, tool != .command {
+                location(snapshot).lineLimit(2).truncationMode(.middle)
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -99,12 +97,17 @@ struct RemoteTool: View {
                         Text("Choose one file to compare with the configured source branch.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
-                    CodeFileList(browser: browser, workspace: workspace, session: id) { path in
-                        Task { await open(path) }
+                    CodeFileList(browser: tool == .files ? files.browser : mergeBrowser, workspace: workspace, session: id) { path in
+                        if tool == .files {
+                            guard !needsRefresh else { return }
+                            openFile(path, snapshot)
+                            dismiss()
+                        } else { Task { await openMerge(path) } }
                     }.disabled(busy)
                 } else if tool == .command && catalog.allowsCommand(snapshot) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
+                            location(snapshot)
                             console(snapshot)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -195,24 +198,19 @@ struct RemoteTool: View {
                 problem = "This tool is unavailable. Close and refresh the task."
                 return
             }
+            if tool == .files { files.prepareBrowser(version: session.version) }
             snapshot = session
         } catch { problem = "Couldn’t open this workspace. Check your access and try again." }
     }
 
-    private func open(_ path: String) async {
-        guard !busy, !needsRefresh else { return }
+    private func openMerge(_ path: String) async {
+        guard let snapshot, tool == .merge, !busy, !needsRefresh else { return }
         busy = true
         defer { busy = false }
         do {
-            if tool == .merge, let snapshot {
-                let result = try await workspace.mergePreview(path: path, in: snapshot, capabilities: catalog)
-                guard !Task.isCancelled, !needsRefresh else { return }
-                merge = result
-            } else {
-                let result = try await workspace.file(id: id, path: path)
-                guard !Task.isCancelled, !needsRefresh else { return }
-                file = result
-            }
+            let result = try await workspace.mergePreview(path: path, in: snapshot, capabilities: catalog)
+            guard !Task.isCancelled, !needsRefresh else { return }
+            merge = result
             problem = nil
         } catch {
             if !Task.isCancelled && !needsRefresh { problem = "Couldn’t open this file. Choose the file to retry." }

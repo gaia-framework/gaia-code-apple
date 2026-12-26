@@ -66,7 +66,7 @@ struct SessionBrowser: View {
             SessionOrganizer(
                 api: workspace.sessions, items: model.visible, projects: catalog.projects == true,
                 archive: catalog.archive == true,
-                refreshID: model.refreshID, selectedID: model.selected
+                refreshID: model.refreshID, selectedID: model.selected, showProjectSection: model.filter.isEmpty
             ) { item in
                 model.selected = item.id
             }

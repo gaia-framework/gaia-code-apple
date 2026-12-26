@@ -12,6 +12,7 @@ One SwiftUI application target supports macOS, iPhone and iPad. [GaiaCodeApp](Ga
 
 ## Editor lifecycle
 
+- [SessionFiles](GaiaCode/Views/Sessions/SessionFiles.swift) holds session-local tab paths, the file browser and per-tab view choices. The visible tab reads its document through the paired workspace. Editing uses the original session and file snapshot with the same draft and save validation for both Source and Page. The static HTML renderer never receives a base URL, tokens or workspace access. The Debug-only `--ui-test-documents` fixture uses a private URL session for sample files and saves.
 - The app must regain access to the server and task before looking up an unsent edit. [EditorDraftScope](GaiaCode/Models/EditorDraft.swift) includes the server, authorized scope, task, repository target and file path. A missing scope disables local recovery.
 - [EditorDraftViewModel](GaiaCode/ViewModels/Editor/EditorDraftViewModel.swift) checkpoints dirty text. [EditorDraftStore](GaiaCode/Services/EditorDraftStore.swift) serializes access and compares draft identities before replacing data. It authenticates the scope with the encrypted payload. The device-only key lives in Keychain.
 - Restore automatically only when file and review revisions match. Offer an older draft separately. Recovery must never transmit the draft. A successful explicit save clears the local copy. Changing a reviewed file invalidates the previous check evidence.

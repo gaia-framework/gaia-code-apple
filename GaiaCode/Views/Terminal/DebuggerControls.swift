@@ -83,9 +83,7 @@ struct DebuggerControls: View {
                         Text("Entry file").font(.subheadline.weight(.medium))
                         Spacer()
                         if let files {
-                            Button("Browse entry files", systemImage: "folder") { pickingEntry = true }
-                                .labelStyle(.iconOnly)
-                                .help("Browse entry files")
+                            browseButton("Browse entry files") { pickingEntry = true }
                                 .accessibilityIdentifier("debug.browse.entry")
                                 .sheet(isPresented: $pickingEntry) {
                                     DebuggerFilePicker(
@@ -152,6 +150,18 @@ struct DebuggerControls: View {
         return "\(path)\nBreakpoints · \(source ?? path):\(lines.map(String.init).joined(separator: ", "))"
     }
 
+    private func browseButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "folder")
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                #endif
+        }
+        .help(title)
+        .accessibilityLabel(title)
+    }
+
     private func sourcePicker(_ adapter: CodeDebugger.Adapter) -> some View {
         let browser = adapter.features.contains("browser")
         let source = draft.breakpointPath ?? ""
@@ -161,9 +171,7 @@ struct DebuggerControls: View {
                 Text("Breakpoint source").font(.subheadline.weight(.medium))
                 Spacer()
                 if let files {
-                    Button("Browse breakpoint sources", systemImage: "folder") { pickingSource = true }
-                        .labelStyle(.iconOnly)
-                        .help("Browse breakpoint sources")
+                    browseButton("Browse breakpoint sources") { pickingSource = true }
                         .accessibilityIdentifier("debug.browse.source")
                         .sheet(isPresented: $pickingSource) {
                             DebuggerFilePicker(

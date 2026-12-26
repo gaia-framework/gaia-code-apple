@@ -62,9 +62,15 @@ xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" \
 | `--ui-test-workspace --guest --fits` | Same steps, successful fit |
 | `--ui-test-conversation` | Long history, Latest, rotation, copy and wrap |
 | `--ui-test-editor` | Editing and protected draft recovery |
+| `--ui-test-documents` | Open README.md, report.csv and index.html. Switch Preview and Source, then edit a Markdown block in Page and save to the fixture. |
+| `--ui-test-documents --fixture-next-revision` | Open README.md twice to verify the same tab reads the updated heading. |
+| `--ui-test-documents --fixture-routines` | Build a workflow, refresh, and remove the last routine. |
+| `--ui-test-documents --fixture-routines --fixture-assistant` | Check the shared Assistant scheduling form with synthetic data. |
 | `--ui-test-linked --saved-checks` | Linked reviews and saved checks |
 | `--ui-test-workspace` or add `--rebase` | Merge resolution or rebase decisions |
 | `--ui-test-workspace` with one of `--debugger`, `--project-launch`, `--browser-debugger` | Adapter controls, separate source, browser evidence |
+
+The document fixtures use a private in-memory session and intercept their own requests. The routine fixtures accept reads only. For a real Mac draft recovery check, run the signed editor tests, then use a disposable pairing to edit a sample file, quit and reopen it. Verify the draft can be recovered only in that scope. Disconnect the test pairing after use.
 
 ## Focus the second pass
 

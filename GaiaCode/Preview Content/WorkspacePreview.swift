@@ -88,7 +88,10 @@
                 } else if CommandLine.arguments.contains("--project-launch"), let projectLease {
                     VStack {
                         Text(verbatim: result).accessibilityIdentifier("project.receipt")
-                        DebuggerControls(lease: projectLease, ready: true, send: { action in
+                        DebuggerControls(lease: projectLease, ready: true, files: { query, direction, page in
+                            try await DocumentsPreview.fixtureWorkspace().filesPage(
+                                id: "debugger", query: query, moving: direction, from: page)
+                        }, send: { action in
                             if case .start(_, let path, let lines, _, let source) = action {
                                 result = "\(path) · \(source ?? path) \(lines)"
                             }

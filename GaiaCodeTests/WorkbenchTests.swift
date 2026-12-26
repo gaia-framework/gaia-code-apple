@@ -44,6 +44,44 @@ final class WorkbenchTests: XCTestCase {
         XCTAssertFalse(browser.panes.inspecting)
     }
 
+    @MainActor
+    func testFileTabsRememberSourceAndAreClearedOnSessionChange() {
+        let browser = SessionBrowserViewModel()
+        browser.selected = "one"
+        let files = browser.panes.files
+        files.open("a/report.csv")
+        files.showSource(true, for: "a/report.csv")
+        files.open("b/report.csv")
+        files.open("a/report.csv")
+        XCTAssertEqual(files.paths, ["a/report.csv", "b/report.csv"])
+        XCTAssertTrue(files.showsSource("a/report.csv"))
+        XCTAssertFalse(files.showsSource("b/report.csv"))
+        files.close("a/report.csv")
+        XCTAssertEqual(files.selected, "b/report.csv")
+        XCTAssertFalse(files.showsSource("a/report.csv"))
+        files.close("b/report.csv")
+        XCTAssertNil(files.selected)
+        files.open("index.HTML")
+        browser.selected = "two"
+        XCTAssertTrue(browser.panes.files.paths.isEmpty)
+        XCTAssertNil(browser.panes.files.selected)
+    }
+
+    @MainActor
+    func testDiscussionOffersOnlySafeRelativeDocumentLinks() {
+        let message = """
+            [Page](./docs/Report%20one.MD#results) [Table](samples.tsv)
+            [Other](https://example.test/remote.csv) [Same](samples.tsv)
+            [Blocked](file:///etc/home.html) [Absolute](/secret.md) [Parent](../secret.md)
+            [Escape](docs/%2e%2e/report.csv) [Config](.git/readme.md) [App](code.swift)
+            """
+        XCTAssertEqual(DiscussionExchange.fileReferences(in: message), ["docs/Report one.MD", "samples.tsv"])
+        XCTAssertEqual(DocumentFormat("index.HTML"), .html)
+        XCTAssertEqual(DocumentFormat("docs/README.mdown"), .markdown)
+        XCTAssertEqual(DocumentFormat("docs/README.md.txt"), .source)
+        XCTAssertEqual(DocumentFormat("spreadsheet.TSV"), .table("\t"))
+    }
+
     func testInspectorResizesWithinReadableColumnWidths() {
         let compact = SessionColumns(width: 799, preferred: 455)
         XCTAssertFalse(compact.fits)
@@ -88,8 +126,13 @@ final class WorkbenchTests: XCTestCase {
             .replacingOccurrences(of: #""version":1"#, with: #""version":2"#).utf8)).item
         let model = SessionBrowserViewModel()
         model.show(initial)
-        model.update(latest)
+        let before = model.refreshID
+        model.show(latest)
+        XCTAssertNotEqual(before, model.refreshID)
+        let after = model.refreshID
         model.show(initial, first: true)
+        XCTAssertEqual(after, model.refreshID)
+        model.update(initial)
         model.filter = "fixture"
         XCTAssertEqual(model.visible.map(\.version), [2])
         model.expire()

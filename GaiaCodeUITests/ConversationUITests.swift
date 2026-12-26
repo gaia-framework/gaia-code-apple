@@ -101,6 +101,11 @@ final class ConversationUITests: XCTestCase {
         screenshot.name = "Pairing validation"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        field.tap()
+        field.typeText("x")
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Enter an HTTPS API address'")
+        ).firstMatch.waitForNonExistence(timeout: 4))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(pair.waitForExistence(timeout: 6))
     }

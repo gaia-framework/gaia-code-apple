@@ -1,4 +1,7 @@
 import CryptoKit
+#if os(macOS)
+import Security
+#endif
 import GaiaSDK
 import XCTest
 @testable import GaiaCode
@@ -21,6 +24,51 @@ final class EditorDraftStoreTests: XCTestCase {
             """.utf8))
         return try XCTUnwrap(EditorDraftScope(server: server, access: catalog, session: task, file: file))
     }
+
+    #if os(macOS)
+    func testSignedMacProtectsDraftsAndDebuggerPreferences() async throws {
+        let task = try XCTUnwrap(SecTaskCreateFromSelf(nil))
+        func entitlement(_ name: String) -> Any? {
+            SecTaskCopyValueForEntitlement(task, name as CFString, nil)
+        }
+        guard entitlement("com.apple.developer.team-identifier") != nil else {
+            throw XCTSkip("Run with development signing to exercise the macOS Data Protection Keychain.")
+        }
+        let appID = try XCTUnwrap(entitlement("com.apple.application-identifier") as? String)
+        XCTAssertEqual(entitlement("keychain-access-groups") as? [String], [appID])
+        let testID = UUID().uuidString
+        let directory = FileManager.default.temporaryDirectory.appending(path: testID)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let context = try scope(id: testID)
+        let draft = EditorDraft(id: UUID(), review: "one", revision: "first", text: "Mac draft fixture")
+        try await EditorDraftStore(directory: directory).replace(context, previous: nil, with: draft)
+        let reopened = EditorDraftStore(directory: directory)
+        let restored = try await reopened.read(context)
+        XCTAssertEqual(restored?.text, draft.text)
+        try await reopened.replace(context, previous: draft.id, with: nil)
+        let removed = try await reopened.read(context)
+        XCTAssertNil(removed)
+
+        let profile = try XCTUnwrap(DebuggerPreferences.Scope(
+            server: "https://example.test", authority: "qa", session: testID))
+        var launch = DebuggerDraft()
+        launch.path = "src/example.js"
+        let preferences = DebuggerPreferences()
+        try await preferences.save(launch, in: profile)
+        do {
+            launch.breakpoints = "3"
+            try await preferences.save(launch, in: profile)
+            let saved = try await DebuggerPreferences().load(profile)
+            XCTAssertEqual(saved, launch)
+        } catch {
+            try? await preferences.save(nil, in: profile)
+            throw error
+        }
+        try await preferences.save(nil, in: profile)
+        let deleted = try await preferences.load(profile)
+        XCTAssertNil(deleted)
+    }
+    #endif
 
     func testEncryptedStorageIsolationAndRemoval() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
