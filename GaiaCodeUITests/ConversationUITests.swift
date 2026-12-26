@@ -34,6 +34,239 @@ final class ConversationUITests: XCTestCase {
         send.tap()
     }
 
+    func testAnswerActionsVoiceSettingsAndCall() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-effort",
+                               "--fixture-activity", "--fixture-tools"]
+        app.launch()
+        let read = app.buttons["code.answer.read"]
+        XCTAssertTrue(read.waitForExistence(timeout: 18))
+        XCTAssertTrue(app.buttons["Copy response"].exists)
+        capture(app, "Answer")
+        read.tap()
+        XCTAssertTrue(read.wait(for: \.label, toEqual: "Stop reading", timeout: 5))
+        capture(app, "Reading")
+        read.tap()
+        XCTAssertTrue(read.wait(for: \.label, toEqual: "Read aloud", timeout: 4))
+        let prompt = app.descendants(matching: .any)["turn.prompt"].firstMatch
+        prompt.tap()
+        prompt.typeText("Keep these notes.")
+        app.buttons["voice.open"].tap()
+        XCTAssertTrue(app.buttons["voice.replay"].waitForExistence(timeout: 6))
+        capture(app, "History")
+        let history = app.buttons["Call history"]
+        XCTAssertTrue(history.exists)
+        app.buttons["voice.settings"].tap()
+        let account = app.descendants(matching: .any).matching(identifier: "voice.account").firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 6))
+        XCTAssertTrue(account.label.contains("Calendar QA") || account.value as? String == "Calendar QA")
+        capture(app, "Settings")
+        app.buttons["voice.settings.done"].tap()
+        let replay = app.buttons["voice.replay"]
+        XCTAssertEqual(replay.label, "Play original voice recording")
+        XCTAssertTrue(app.buttons["Copy transcript"].firstMatch.exists)
+        replay.tap()
+        XCTAssertTrue(replay.wait(for: \.label, toEqual: "Stop playing original voice recording", timeout: 5))
+        capture(app, "Replaying")
+        replay.tap()
+        XCTAssertTrue(replay.wait(for: \.label, toEqual: "Play original voice recording", timeout: 4))
+        replay.tap()
+        XCTAssertTrue(replay.wait(for: \.label, toEqual: "Stop playing original voice recording", timeout: 5))
+        history.tap()
+        XCTAssertTrue(replay.waitForNonExistence(timeout: 4))
+        history.tap()
+        XCTAssertTrue(replay.waitForExistence(timeout: 4))
+        XCTAssertEqual(replay.label, "Play original voice recording")
+        let start = app.buttons["voice.start"]
+        start.tap()
+        let mute = app.buttons["voice.mute"]
+        XCTAssertTrue(app.staticTexts["Which test would you like to discuss?"].waitForExistence(timeout: 8))
+        mute.tap()
+        XCTAssertTrue(mute.wait(for: \.label, toEqual: "Unmute", timeout: 4))
+        XCTAssertTrue(app.buttons["turn.send"].exists)
+        capture(app, "Call")
+        app.buttons["voice.keyboard"].tap()
+        let text = app.descendants(matching: .any).matching(identifier: "voice.text").firstMatch
+        text.tap()
+        text.typeText("Which case changed?")
+        app.buttons["voice.send"].tap()
+        XCTAssertTrue(app.staticTexts["The new regression test covers events near midnight."].waitForExistence(timeout: 6))
+        app.buttons["voice.end"].tap()
+        XCTAssertTrue(app.buttons["voice.end"].waitForNonExistence(timeout: 7))
+        let options = app.buttons.matching(identifier: "voice.insert")
+        XCTAssertEqual(options.count, 3)
+        XCTAssertTrue(app.staticTexts["Task status"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "voice.replay").count, 1)
+        XCTAssertEqual(options.firstMatch.label, "Add transcript to draft")
+        capture(app, "Ended")
+        options.element(boundBy: options.count - 1).tap()
+        XCTAssertFalse(start.exists)
+        let send = app.buttons["turn.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        capture(app, "VoiceDraft")
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(prompt.value as? String, "Keep these notes.\nThe new regression test covers events near midnight.")
+    }
+
+    func testVoiceSurvivesFilesAndKeepsCallControlsVisible() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-effort",
+                               "--fixture-activity", "--fixture-tools"]
+        app.launch()
+        let open = app.buttons["voice.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 16))
+        open.tap()
+        let start = app.buttons["voice.start"]
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        start.tap()
+        let mute = app.buttons["voice.mute"]
+        XCTAssertTrue(mute.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        app.buttons["Files"].tap()
+
+        let file = app.buttons["README.md"]
+        XCTAssertTrue(file.waitForExistence(timeout: 8))
+        XCTAssertTrue(mute.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        mute.tap()
+        XCTAssertTrue(mute.wait(for: \.label, toEqual: "Unmute", timeout: 4))
+        capture(app, "FilesDuringCall")
+        file.tap()
+        XCTAssertTrue(app.buttons["tabs.select.README.md"].waitForExistence(timeout: 8))
+        XCTAssertTrue(mute.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(mute.label, "Unmute")
+        capture(app, "PreviewDuringCall")
+        app.buttons["voice.end"].tap()
+        XCTAssertTrue(app.buttons["voice.end"].waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["tabs.select.README.md"].exists)
+    }
+
+    func testVoiceKeepsRunningTaskActionsAvailable() {
+        continueAfterFailure = false
+        for approval in [true, false] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-activity",
+                                   "--fixture-running", "--fixture-effort",
+                                   approval ? "--fixture-approval" : "--fixture-question"]
+            app.launch()
+            let open = app.buttons["voice.open"]
+            XCTAssertTrue(open.waitForExistence(timeout: 16))
+            open.tap()
+            let start = app.buttons["voice.start"]
+            XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+            start.tap()
+            let mute = app.buttons["voice.mute"]
+            XCTAssertTrue(mute.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+            let card = app.buttons[approval ? "code.approval" : "code.question"]
+            XCTAssertTrue(card.isHittable)
+            capture(app, approval ? "CallApproval" : "CallQuestion")
+            card.tap()
+            if approval {
+                XCTAssertTrue(app.staticTexts["swift build"].waitForExistence(timeout: 5))
+                app.buttons["code.approval.approve"].tap()
+            } else {
+                app.buttons["Local time"].tap()
+                capture(app, "CallQuestionSheet")
+                app.buttons["code.question.send"].tap()
+            }
+            XCTAssertTrue(card.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(mute.isHittable)
+            app.buttons["voice.end"].tap()
+            XCTAssertTrue(app.buttons["voice.end"].waitForNonExistence(timeout: 8))
+            app.terminate()
+        }
+    }
+
+    func testNewTaskVoiceDelegationOpensSession() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-effort",
+                               "--fixture-activity", "--fixture-create"]
+        app.launch()
+        let voice = app.buttons["voice.new"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 15))
+        capture(app, "NewVoice")
+        voice.tap()
+        let start = app.buttons["voice.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        capture(app, "NewCall")
+        start.tap()
+        XCTAssertTrue(app.staticTexts["Which test would you like to discuss?"].waitForExistence(timeout: 8))
+        app.buttons["voice.keyboard"].tap()
+        let text = app.descendants(matching: .any).matching(identifier: "voice.text").firstMatch
+        text.tap()
+        text.typeText("Code task, check the calendar")
+        app.buttons["voice.send"].tap()
+        XCTAssertTrue(app.buttons["turn.send"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["voice.end"].exists)
+        XCTAssertTrue(app.staticTexts["The new regression test covers events near midnight."].exists)
+        capture(app, "Created")
+        app.buttons["voice.end"].tap()
+        XCTAssertTrue(app.buttons["code.answer.read"].waitForExistence(timeout: 10))
+    }
+
+    func testIndependentProviderModelAndVoiceSelections() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-providers",
+                               "--fixture-activity", "--fixture-effort"]
+        app.launch()
+        XCTAssertTrue(app.buttons["voice.open"].waitForExistence(timeout: 18))
+        app.buttons["voice.open"].tap()
+        XCTAssertTrue(app.buttons["voice.settings"].waitForExistence(timeout: 6))
+        app.buttons["voice.settings"].tap()
+
+        func picker(_ key: String) -> XCUIElement {
+            let control = app.descendants(matching: .any).matching(identifier: "voice." + key).firstMatch
+            if key.hasPrefix("call."), !control.waitForExistence(timeout: 1) || !control.isHittable {
+                app.descendants(matching: .any)["voice.read.model"].firstMatch.swipeUp()
+            }
+            XCTAssertTrue(control.waitForExistence(timeout: 5))
+            return control
+        }
+
+        func choose(_ key: String, _ option: String) {
+            picker(key).tap()
+            let row = app.buttons[option].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 4))
+            row.tap()
+        }
+
+        choose("read.provider", "Azure")
+        choose("read.model", "Studio HD")
+        choose("read.voice", "Guy")
+        choose("call.provider", "Google")
+        app.buttons["voice.settings.done"].tap()
+        app.buttons["voice.settings"].tap()
+        for (key, value) in [
+            ("read.provider", "Azure"), ("read.model", "Studio HD"), ("read.voice", "Guy"),
+            ("call.provider", "Google"), ("call.model", "Native Audio"), ("call.voice", "Aoede")
+        ] {
+            let control = picker(key)
+            XCTAssertTrue(control.label.contains(value) || control.value as? String == value, "\(key): \(control)")
+        }
+        capture(app, "Providers")
+    }
+
+    func testVoiceOnlyModelDoesNotOfferTyping() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-audio-only",
+                               "--fixture-activity", "--fixture-effort"]
+        app.launch()
+        XCTAssertTrue(app.buttons["voice.open"].waitForExistence(timeout: 18))
+        app.buttons["voice.open"].tap()
+        let start = app.buttons["voice.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        start.tap()
+        XCTAssertTrue(app.staticTexts["Which test would you like to discuss?"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["voice.send"].exists)
+        XCTAssertFalse(app.buttons["voice.keyboard"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["voice.text"].firstMatch.exists)
+        app.buttons["voice.end"].tap()
+        XCTAssertTrue(app.buttons["voice.end"].waitForNonExistence(timeout: 6))
+    }
+
     func testModelSearchAndSessionPermissions() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -291,6 +524,43 @@ final class ConversationUITests: XCTestCase {
         capture(app, "Queued")
     }
 
+    func testMultilineReplySurvivesSelectingASuggestion() async throws {
+        let app = launchActivity(running: true, tools: true)
+        let card = app.buttons["code.question"]
+        XCTAssertTrue(card.waitForExistence(timeout: 6))
+        card.tap()
+        let field = app.descendants(matching: .any).matching(identifier: "code.question.answer").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        capture(app, "QuestionEmpty")
+        field.tap()
+        let draft = "Use the local time zone.\nInclude daylight saving changes."
+        field.typeText(draft)
+        let send = app.buttons["code.question.send"]
+        // A physical phone can finish injecting text before the software
+        // keyboard has moved the sheet. Wait for its final visible frame.
+        if app.keyboards.firstMatch.waitForExistence(timeout: 2), app.frame.width < 600 {
+            for _ in 0..<40 {
+                let top = app.keyboards.firstMatch.frame.minY
+                if send.frame.maxY <= top + 1 && top < app.frame.height - 100 { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+        }
+        XCTAssertEqual(field.value as? String, draft)
+        XCTAssertTrue(send.isEnabled && send.isHittable)
+        capture(app, "QuestionTyping")
+        app.buttons["Local time"].tap()
+        let restore = app.buttons["code.question.custom"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, draft)
+        app.buttons["Local time"].tap()
+        XCTAssertTrue(send.isEnabled)
+        send.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 6))
+    }
+
     func testActivityToolsAndContext() {
         let app = launchActivity(running: false, tools: true)
 
@@ -475,6 +745,7 @@ final class ConversationUITests: XCTestCase {
         } else {
             app.buttons["Local time"].tap()
             XCTAssertTrue(send.isEnabled)
+            capture(app, "SuggestedAnswer")
             send.tap()
         }
         XCTAssertTrue(question.waitForNonExistence(timeout: 8))

@@ -61,10 +61,12 @@
                 CODE_SIGN_STYLE = Automatic;
                 CURRENT_PROJECT_VERSION = 1;
                 ENABLE_APP_SANDBOX = YES;
+                "ENABLE_AUDIO_INPUT[sdk=macosx*]" = YES;
                 ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
                 ENABLE_USER_SELECTED_FILES = readonly;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
+                INFOPLIST_KEY_NSMicrophoneUsageDescription = "GAIA Code sends microphone audio to your chosen voice provider only during a call you start.";
                 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -89,10 +91,12 @@
                 CODE_SIGN_STYLE = Automatic;
                 CURRENT_PROJECT_VERSION = 1;
                 ENABLE_APP_SANDBOX = YES;
+                "ENABLE_AUDIO_INPUT[sdk=macosx*]" = YES;
                 ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
                 ENABLE_USER_SELECTED_FILES = readonly;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
+                INFOPLIST_KEY_NSMicrophoneUsageDescription = "GAIA Code sends microphone audio to your chosen voice provider only during a call you start.";
                 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

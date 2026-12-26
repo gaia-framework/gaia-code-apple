@@ -42,6 +42,7 @@ struct MessageComposer<Options: View>: View {
     var modelName: String? = nil
     var debugging = false
     var context: CodeSession? = nil
+    var voice: (() -> Void)? = nil
     let submit: () -> Void
     @ViewBuilder let options: () -> Options
 
@@ -132,6 +133,7 @@ struct MessageComposer<Options: View>: View {
                     .contentShape(Rectangle())
                     .onTapGesture { if !locked { focused = true } }
                 #if os(iOS)
+                if let voice, width == .compact && !compact { callButton(voice) }
                 if width == .compact, let context {
                     CodeContextIndicator(session: context) { if !compact { focused = false } }.padding(.horizontal, 4)
                 }
@@ -150,6 +152,7 @@ struct MessageComposer<Options: View>: View {
                         CodeContextIndicator(session: context) { if !compact { focused = false } }.padding(.leading, 6)
                     }
                     Spacer(minLength: 0)
+                    if let voice, width != .compact { callButton(voice) }
                     #if os(iOS)
                     if focused && (width != .compact || intent == .ask) { hideKeyboard }
                     #endif
@@ -174,6 +177,14 @@ struct MessageComposer<Options: View>: View {
         .privacySensitive()
         .sheet(isPresented: $expanded) { editor }
         .onChange(of: active) { if !active { expanded = false } }
+    }
+
+    private func callButton(_ open: @escaping () -> Void) -> some View {
+        action("Voice call and saved conversation", icon: "headphones") {
+            focused = false
+            open()
+        }
+        .accessibilityIdentifier("voice.open")
     }
 
     private func action(_ title: LocalizedStringKey, icon: String, perform: @escaping () -> Void) -> some View {

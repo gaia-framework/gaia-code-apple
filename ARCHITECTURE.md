@@ -44,6 +44,55 @@ loads each operation's saved evidence on demand and reveals its header in
 the timeline. Context information refers only to the latest valid input
 sample after compaction.
 
+## Speech and calls
+
+[CodeSpeechSettings](GaiaCode/ViewModels/Voice/CodeSpeechSettings.swift)
+owns per-window playback and appearance. A digest of the paired server
+and its opaque draft scope keys device preferences. UserDefaults holds
+only the selected model, provider, voice and theme. The shared review
+package takes an optional reader for each saved turn. The paired SDK
+requests a single answer part or a recorded clip at a time. Audio decoding
+and playback run in [CodeClipPlayer](GaiaCode/Services/Voice/CodeClipPlayer.swift).
+
+[VoiceCallModel](GaiaCode/ViewModels/Voice/VoiceCallModel.swift) owns the
+call and serializes exchanges. An identical packet can retry once after a
+transport interruption. The first assignment binds a new call to its
+session. A conflicting assignment stops it. New sessions use the composer’s
+confirmed local base, coding model, effort and explicit session permissions.
+One-turn debugging and unsent drafts stay out of the call. The server routes
+finalized commands and verifies spoken tool decisions. Ending a call never
+resubmits a task or cancels one.
+
+The window retains the same active call while a new task opens in Activity.
+[VoiceCallBar](GaiaCode/Views/Voice/VoiceCallBar.swift) controls capture
+and keeps optional typed speech input separate from the coding draft.
+The session transfers the controls to an in-call sheet when a workspace
+tool opens. Its presentation stays stable when the user hangs up, so a
+terminal, editor or file browser can remain open.
+[VoiceTranscript](GaiaCode/Views/Voice/VoiceTranscript.swift) uses the
+session's existing timeline, with collapsible groups for previous messages.
+Within each call, late speech transcripts use the server timestamp, with
+arrival order for ties. A receipt and its spoken echo share a row and
+retain the recording ID, even if another status arrived in between.
+Matching ignores whitespace differences and stops at a new user turn or
+call. Legacy history without a call ID requires adjacent lines. Original
+messages stay intact.
+
+Activity uses the same compact button row for saved answers and transcripts.
+An answer reads from the selected synthesis provider. A recorded reply
+plays only the original clip and never falls back to synthesis. Collapsing
+its transcript stops playback. Session changes stop audio for the departing
+session without interrupting a recording started in the new session.
+
+[CodeCallAudio](GaiaCode/Services/Voice/CodeCallAudio.swift) serializes
+engine changes, converts input to 24 kHz mono PCM16 and bounds the microphone
+queue to four seconds. An exchange carries up to 500 ms of input in order.
+An excessive backlog stops the call with a visible warning. Mute discards
+pending frames and invalidates ongoing conversion. Interruption, backgrounding
+and dismissal stop capture. A late
+start receipt is used to release the call. Release packaging validates the
+audio-input entitlement and microphone usage description.
+
 ## Editor lifecycle
 
 [SessionPanes](GaiaCode/ViewModels/Sessions/SessionBrowserViewModel.swift)

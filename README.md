@@ -96,6 +96,51 @@ and linked-task handoffs. Choose **Inspect run details** to check the
 recorded model and effort. The context indicator shows the latest request’s
 usable input separately from cumulative run totals.
 
+### Speech and task calls
+
+Open **Settings** in the sidebar to check the account and server, follow
+the system theme or select light or dark, and choose **Provider**, **Model**
+and **Voice** separately for **Read aloud** and **Voice calls**. Changing
+the provider selects its first usable model and that model’s default voice.
+Choices stay on this device for the paired server and account. If a
+provider goes offline, choose a different provider or wait for it to
+return. Under a saved answer, use Copy, Read aloud,
+Stop or **… → Inspect run details**. The selected speech provider receives
+the saved answer when you request playback.
+
+Choose **Start with voice** in a blank new session after checking its
+repository, host, base branch, coding model and permissions. For a local
+target, wait for the checkout inspection. In Activity, open the headphones
+button to open **Call history**. **Task status** shows a receipt from the
+coding agent, and **Voice assistant** identifies a spoken reply.
+Under a transcript, use Copy or Add to
+draft. The speaker plays the original voice recording when available
+and turns into Stop during playback. Adding text appends it without sending.
+
+**Start call** requests microphone access. The selected voice provider
+receives task history and your input. GAIA saves transcripts and assistant
+audio with the task. Use the bar above Activity to mute or end the call.
+On supported models, its keyboard button lets you type to the voice
+assistant separately from your coding draft. Live transcripts appear
+beside task updates. The controls stay available as you open Files,
+switch to Changes or use the terminal. You can still answer questions
+and review tool approvals on screen. Use these phrases during a call.
+
+- “Code task, check the calendar” submits work with the current task
+  permissions. Activity opens when GAIA creates the task and the call continues.
+- If asked to confirm a read-back, check the words before saying
+  “Confirm instruction” or “Cancel instruction”.
+- “Code status” asks for progress. “Code answer,” followed by your reply,
+  answers a pending question.
+- If asked to authorize an eligible tool, say “Approve” or “Reject”
+  followed by the exact confirmation phrase. Review publication on screen.
+
+Ending the call or leaving it stops microphone capture. Submitted coding
+work can continue. Check Activity before repeating a command after an
+interruption. A server without Code speech keeps text workflows available.
+
+### Changes and follow-ups
+
 If you have pending file edits, choose **Review edits** to reopen the file,
 or **Keep draft on device** to close it after protecting the draft locally.
 Local drafts are excluded from the next task. Save changes to the task

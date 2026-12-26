@@ -12,8 +12,16 @@ struct SessionDetail: View {
     let refreshID: UUID
     let refresh: () async -> Void
     let changed: (CodeSession) -> Void
-    @State private var tool: Tool?
+    @State private var regularTool: Tool?
+    @State private var inCallTool: Tool?
+    private var tool: Tool? { regularTool ?? inCallTool }
+    @State private var voiceRefreshID: UUID?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.codeSpeech) private var speech
+    private var voiceCall: VoiceCallModel? {
+        guard let call = speech?.call, call.sessionID == id else { return nil }
+        return call
+    }
     @State private var canShowAlongside = false
     @State private var openedFile = false
 
@@ -23,7 +31,17 @@ struct SessionDetail: View {
     }
 
     private var fileTabs: some View {
-        FileTabStrip(files: panes.files) { tool = .files }
+        FileTabStrip(files: panes.files) { present(.files) }
+    }
+
+    /// A full-screen cover hides the session owner and tears down audio.
+    /// Choose the presentation once so hanging up never closes an editor.
+    private func present(_ choice: Tool) {
+        if voiceCall?.busy == true {
+            inCallTool = choice
+        } else {
+            regularTool = choice
+        }
     }
     @State private var session: CodeSession?
     @FocusState private var questionFocused: Bool
@@ -171,16 +189,51 @@ struct SessionDetail: View {
 
     @ViewBuilder private func activity(_ item: CodeSession) -> some View {
         VStack(spacing: 0) {
+            if inCallTool == nil, let speech, let voiceCall {
+                VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
+                             permissions: item.permissions)
+            }
             SessionHistory(item: item, api: workspace.sessions, openFile: canBrowse ? showFile : nil,
-                           showsControls: codingAvailable)
+                           showsControls: codingAvailable,
+                           insert: codingAvailable && panes.coding.retry == nil && !panes.coding.busy ? addToDraft : nil)
             if codingAvailable {
                 CodingControls(api: workspace.sessions, session: item, catalog: catalog,
                                files: panes.files, model: panes.coding, focused: $taskFocused,
                                compact: focusMode, discuss: catalog.sideChat == true ? showQuestions : nil,
-                               reopen: showFile, refresh: refresh)
+                               reopen: showFile, refresh: refresh,
+                               voice: speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice)
+            }
+            if speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.routeAvailable(item, catalog) {
+                Button("Voice call and saved conversation", systemImage: "headphones", action: openVoice)
+                    .padding(.bottom, 12)
             }
         }
         .frame(maxWidth: 820)
+    }
+
+    private func openVoice() {
+        guard let speech, speech.call?.busy != true else { return }
+        taskFocused = false
+        speech.stop()
+        speech.playbackError = nil
+        if let voiceCall, voiceCall.preparing {
+            voiceCall.preparing = false
+            return
+        }
+        let call = voiceCall ?? VoiceCallModel(sessionID: id)
+        call.preparing = true
+        call.historyExpanded = true
+        speech.call = call
+        Task { await call.history(using: workspace) }
+    }
+
+    private func addToDraft(_ text: String) {
+        guard codingAvailable, panes.coding.retry == nil, !panes.coding.busy else { return }
+        if !panes.coding.draft.isEmpty { panes.coding.draft += "\n" }
+        panes.coding.draft += text
+        voiceCall?.preparing = false
+        voiceCall?.historyExpanded = false
+        showCoding()
     }
 
     var body: some View {
@@ -196,6 +249,10 @@ struct SessionDetail: View {
             let editorFocused = canBrowse && !canSplit && showsReview && panes.files.editing
             let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
             VStack(spacing: 0) {
+                if inCallTool == nil, panes.tab != .history, let speech, let voiceCall, voiceCall.busy {
+                    VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
+                                 permissions: session?.permissions, returnToChat: showCoding)
+                }
                 if !focusMode && !editorFocused {
                     HStack(spacing: 0) {
                         paneBar(canSplit: canSplit, split: split)
@@ -233,7 +290,8 @@ struct SessionDetail: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.trailing, trailing)
                     CodeReviewView(
-                        api: workspace.sessions, id: id, catalog: catalog, workspace: workspace, refreshID: refreshID,
+                        api: workspace.sessions, id: id, catalog: catalog, workspace: workspace,
+                        refreshID: voiceRefreshID ?? refreshID,
                         isInspector: split,
                         reviewPresented: (split || panes.tab == .changes) && activeFile == nil && browser == nil,
                         submittedTurn: panes.coding.receipt,
@@ -251,7 +309,7 @@ struct SessionDetail: View {
                     .paneVisible(showsReview && activeFile == nil && browser == nil)
                     if showsReview, let browser, let session, catalog.allowsShell(session) {
                         BrowserPane(tab: browser, files: panes.files, workspace: workspace, session: session,
-                                    catalog: catalog, uncovered: tool == nil, debugger: { tool = .shell })
+                                    catalog: catalog, uncovered: tool == nil, debugger: { present(.shell) })
                             .id(browser.id)
                             .frame(width: split ? trailing : proxy.size.width)
                     } else if showsReview, let activeFile, let session {
@@ -266,10 +324,23 @@ struct SessionDetail: View {
                 }
             }
             .onChange(of: panes.tab) {
-                if panes.tab != .history { taskFocused = false }
+                if panes.tab != .history {
+                    taskFocused = false
+                    voiceCall?.preparing = false
+                }
                 if panes.tab != .side { questionFocused = false }
             }
             .onChange(of: canSplit, initial: true) { canShowAlongside = canSplit }
+            .onChange(of: session == nil) { if session == nil { releaseCall() } }
+            .onChange(of: refreshID) { voiceRefreshID = nil }
+            .onChange(of: voiceCall?.receiptID) {
+                // A spoken follow-up can reactivate an idle session. Fetch that
+                // session on task receipts without polling on every audio frame.
+                if voiceCall?.receiptID != nil { voiceRefreshID = UUID() }
+            }
+            .onChange(of: voiceCall?.state) {
+                if voiceCall?.state == .ended, speech?.workspace != nil { Task { await refresh() } }
+            }
             .onChange(of: session.map(catalog.allowsShell)) { _, allowed in
                 if allowed == false { panes.files.closeBrowser() }
             }
@@ -287,7 +358,7 @@ struct SessionDetail: View {
         #endif
         .toolbar {
             if let session, catalog.allowsEditing(session) {
-                Button("Files", systemImage: "folder") { tool = .files }
+                Button("Files", systemImage: "folder") { present(.files) }
                     .keyboardShortcut("o")
                 let merge = catalog.mergePreview == true && catalog.allowsManagedReview(session)
                 let guest = !catalog.extensions(for: session).isEmpty
@@ -295,13 +366,13 @@ struct SessionDetail: View {
                 if merge || guest || rebase {
                     Menu("Workspace tools", systemImage: "wrench.and.screwdriver") {
                         if rebase {
-                            Button("Rebase branch", systemImage: "arrow.triangle.branch") { tool = .rebase }
+                            Button("Rebase branch", systemImage: "arrow.triangle.branch") { present(.rebase) }
                         }
                         if merge {
-                            Button("Merge file", systemImage: "arrow.triangle.merge") { tool = .merge }
+                            Button("Merge file", systemImage: "arrow.triangle.merge") { present(.merge) }
                         }
                         if guest {
-                            Button("Extensions", systemImage: "puzzlepiece.extension") { tool = .extensions }
+                            Button("Extensions", systemImage: "puzzlepiece.extension") { present(.extensions) }
                         }
                     }
                 }
@@ -310,7 +381,7 @@ struct SessionDetail: View {
                     let debugOnly = shell && !catalog.allowsCommand(session)
                     let title = debugOnly ? "Debugger" : (shell ? "Terminal" : "Run command")
                     Button(title, systemImage: debugOnly ? "ladybug" : "terminal") {
-                        tool = shell ? .shell : .command
+                        present(shell ? .shell : .command)
                     }.keyboardShortcut("`")
                 }
             }
@@ -330,8 +401,10 @@ struct SessionDetail: View {
             }
         }
         .accessibilityHidden(tool != nil)
+        .onDisappear { releaseCall() }
         .onChange(of: tool?.id) {
             if tool != nil {
+                speech?.stop(for: id)
                 #if os(iOS)
                 panes.files.current?.native.dismissKeyboard()
                 #endif
@@ -357,35 +430,56 @@ struct SessionDetail: View {
             panes.files.unloadCleanDocuments()
         }
         #endif
-        .workspacePresentation(
-            item: $tool,
-            onDismiss: {
-                toolPresented = false
-                if openedFile, (workspace.expiration ?? .distantFuture) > Date() {
-                    openedFile = false
-                } else { Task { await refresh() } }
-            }
-        ) { choice in
-            if choice == .shell {
-                TerminalSheet(workspace: workspace, id: id, catalog: catalog)
-            } else {
-                RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice, files: panes.files) { path, snapshot in
-                    guard let current = session, snapshot.id == id, canBrowse else { return }
-                    // The browser fetched new session details before listing files.
-                    // Keep the editor and review on the same revision.
-                    if snapshot.version >= current.version {
-                        session = snapshot
-                        changed(snapshot)
-                    }
-                    openedFile = snapshot.version == current.version
-                        && snapshot.review?.revision == current.review?.revision
-                    showFile(path)
+        .workspacePresentation(item: $regularTool, onDismiss: toolClosed, content: workspaceTool)
+        .sheet(item: $inCallTool, onDismiss: toolClosed) { choice in
+            VStack(spacing: 0) {
+                if let speech, let voiceCall, voiceCall.busy || voiceCall.error != nil {
+                    VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
+                                 permissions: session?.permissions)
                 }
+                workspaceTool(choice)
+            }
+            #if os(iOS)
+            .presentationCompactAdaptation(.sheet)
+            #endif
+        }
+    }
+
+    private func toolClosed() {
+        toolPresented = false
+        if openedFile, (workspace.expiration ?? .distantFuture) > Date() {
+            openedFile = false
+        } else {
+            Task { await refresh() }
+        }
+    }
+
+    @ViewBuilder private func workspaceTool(_ choice: Tool) -> some View {
+        if choice == .shell {
+            TerminalSheet(workspace: workspace, id: id, catalog: catalog)
+        } else {
+            RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: choice, files: panes.files) { path, snapshot in
+                guard let current = session, snapshot.id == id, canBrowse else { return }
+                // The browser fetched new session details before listing files.
+                // Keep the editor and review on the same revision.
+                if snapshot.version >= current.version {
+                    session = snapshot
+                    changed(snapshot)
+                }
+                openedFile = snapshot.version == current.version
+                    && snapshot.review?.revision == current.review?.revision
+                showFile(path)
             }
         }
     }
-}
 
+    private func releaseCall() {
+        speech?.stop(for: id)
+        guard let voiceCall else { return }
+        voiceCall.end()
+        speech?.call = nil
+    }
+}
 
 struct SessionColumns {
     let width: CGFloat

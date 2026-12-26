@@ -17,10 +17,10 @@
             catalog = try! JSONDecoder().decode(CodeCapabilities.self, from: DocumentsProtocol.capabilities)
         }
 
-        static func fixtureWorkspace(browser: Bool = FixtureBrowser.enabled) -> CodeWorkspaceClient {
+        static func fixtureWorkspace(browser: Bool = FixtureBrowser.enabled, voice: Bool = false) -> CodeWorkspaceClient {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [DocumentsProtocol.self]
-            let host = browser ? "browser.documents.invalid" : "documents.invalid"
+            let host = voice ? "voice.documents.invalid" : (browser ? "browser.documents.invalid" : "documents.invalid")
             return try! CodeWorkspaceClient(
                 endpoint: URL(string: "https://\(host)/api/v1")!,
                 codeToken: "fixture-\(UUID().uuidString)", expiresAt: nil,
@@ -28,6 +28,14 @@
         }
 
         var body: some View {
+            if CommandLine.arguments.contains("--fixture-voice") {
+                content.modifier(CodeSpeechScope(workspace: workspace, catalog: catalog))
+            } else {
+                content
+            }
+        }
+
+        @ViewBuilder private var content: some View {
             if CommandLine.arguments.contains("--fixture-create") {
                 SessionBrowser(workspace: workspace, renew: {}, disconnected: { _ in }, createOnLoad: true)
             } else if CommandLine.arguments.contains("--fixture-assistant-review") {
@@ -158,7 +166,8 @@
 
         override func startLoading() {
             do {
-                guard let url = request.url, url.host == "documents.invalid" || url.host == "browser.documents.invalid",
+                guard let url = request.url, let host = url.host,
+                    ["documents.invalid", "browser.documents.invalid", "voice.documents.invalid"].contains(host),
                     let response = HTTPURLResponse(
                         url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])
                 else { throw URLError(.badURL) }
@@ -321,6 +330,12 @@
         func response(for request: URLRequest, url: URL) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
+            if url.path.contains("/code/voice/") || url.path.contains("/code/speech") {
+                guard url.host == "voice.documents.invalid" || CommandLine.arguments.contains("--fixture-voice")
+                else { throw URLError(.unsupportedURL) }
+                let body = request.httpMethod == "POST" ? try Self.payload(request) : [:]
+                return try VoicePreview.response(url: url, body: body)
+            }
             let result: [String: Any]
             switch url.lastPathComponent {
             case "00000000-0000-4000-8000-000000000001" where tools:

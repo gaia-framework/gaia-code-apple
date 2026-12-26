@@ -126,6 +126,7 @@ struct SessionBrowser: View {
         .navigationTitle("GAIA Code")
         .refreshable { await load() }
         .toolbar {
+            CodeSettingsButton()
             Menu("Session options", systemImage: "ellipsis") {
                 if !model.renewalRequired, let expiration = workspace.expiration {
                     Text("Access until \(expiration.formatted(date: .abbreviated, time: .shortened))")
@@ -344,9 +345,8 @@ struct SessionBrowser: View {
         }
         .sheet(isPresented: $model.creating) {
             if let catalog = model.catalog {
-                CodePrompt(
-                    api: workspace.sessions, targets: catalog.targets, item: nil, model: catalog.model,
-                    models: catalog.selectableModels, catalog: catalog,
+                NewSessionPrompt(
+                    workspace: workspace, catalog: catalog,
                     onInteraction: { model.recordInteraction() }
                 ) { result in
                     model.creating = false
@@ -357,6 +357,7 @@ struct SessionBrowser: View {
                 }
             }
         }
+        .modifier(CodeSpeechScope(workspace: workspace, catalog: signingOut ? nil : model.catalog))
     }
 
     private func load() async { await model.load(workspace) }

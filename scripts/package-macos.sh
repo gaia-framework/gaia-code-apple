@@ -35,8 +35,13 @@ if [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.get-task-allow' "$
     exit 1
 fi
 # Only the upgrade rehearsal can inspect a previously released payload without
-# the new draft entitlement. That path always exits before packaging.
+# the new draft and voice entitlements. That path always exits before packaging.
 if [[ "$dest" != --verify-previous-payload ]]; then
+    if [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$work/entitlements.plist" 2>/dev/null || true) != true ]] ||
+        [[ -z $(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Contents/Info.plist" 2>/dev/null || true) ]]; then
+        echo 'Expected microphone permission and its usage description for voice calls.' >&2
+        exit 1
+    fi
     identity=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identifier' "$work/entitlements.plist")
     group=$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' "$work/entitlements.plist")
     if [[ ! -s "$app/Contents/embedded.provisionprofile" || ! "$identity" =~ ^[A-Z0-9]{10}\.org\.gaiaframework\.CodePilot$ || "$identity" != "$group" ]] ||
