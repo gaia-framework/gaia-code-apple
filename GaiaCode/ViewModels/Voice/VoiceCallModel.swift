@@ -20,6 +20,14 @@ final class VoiceCallModel {
     private(set) var state = State.idle
     private(set) var messages: [CodeSpeech.Message] = []
     private(set) var liveOffset = 0
+    private(set) var archived: CodeSpeech.HistoryPage?
+    private var olderCursor: String?
+    var savedRows: ArraySlice<CodeSpeech.Message> {
+        if let archived { return archived.messages[...] }
+        return messages.prefix(liveOffset)
+    }
+    var hasEarlier: Bool { archived == nil ? olderCursor != nil : archived?.before != nil }
+
     var preparing = true
     var historyExpanded = true
     private(set) var muted = false
@@ -58,14 +66,38 @@ final class VoiceCallModel {
         loading = true
         defer { if fetching == stamp { loading = false } }
         do {
-            let saved = try await client.callHistory(sessionID: sessionID)
+            let page = try await client.callHistoryPage(sessionID: sessionID)
+            let saved = page.messages
             guard !Task.isCancelled, fetching == stamp, !active else { return }
+            archived = nil
+            olderCursor = page.before
             messages = saved
             liveOffset = saved.count
             positions = Dictionary(uniqueKeysWithValues: saved.enumerated().map { ($0.element.id, $0.offset) })
         } catch {
             guard !Task.isCancelled, fetching == stamp else { return }
             self.error = "Couldn’t load saved calls. " + CodeSpeechSettings.message(error)
+        }
+    }
+
+    /// Keep only the live tail and one browsed page. Forward navigation
+    /// reuses opaque cursor boundaries, never an offset into a changing log.
+    func browseHistory(using client: CodeWorkspaceClient, earlier: Bool) async {
+        guard !loading, let sessionID else { return }
+        let cursor = earlier ? (archived == nil ? olderCursor : archived?.before) : archived?.after
+        guard let cursor else { return }
+        let stamp = UUID()
+        fetching = stamp
+        loading = true
+        defer { if fetching == stamp { loading = false } }
+        do {
+            let page = try await client.callHistoryPage(
+                sessionID: sessionID, before: earlier ? cursor : nil, after: earlier ? nil : cursor)
+            guard !Task.isCancelled, fetching == stamp else { return }
+            archived = page.after == nil ? nil : page
+        } catch {
+            guard !Task.isCancelled, fetching == stamp else { return }
+            self.error = "Couldn’t load this part of the call history. " + CodeSpeechSettings.message(error)
         }
     }
 
@@ -101,6 +133,7 @@ final class VoiceCallModel {
         fetching = UUID()
         loading = false
         error = nil
+        archived = nil
         liveOffset = messages.count
         historyExpanded = false
         preparing = false

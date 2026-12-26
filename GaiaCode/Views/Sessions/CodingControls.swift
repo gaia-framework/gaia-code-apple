@@ -85,7 +85,7 @@ struct CodingControls: View {
                                 intent: queue ? .queue : .code,
                                 canSend: model.canSend(session, catalog: catalog, hasEdits: hasEdits),
                                 locked: model.busy || model.retry != nil, modelName: displayName(selection), debugging: debugging,
-                                context: session.isActive ? nil : session, voice: voice,
+                                context: session, voice: voice,
                                 submit: { send() }) {
                     if model.busy {
                         ProgressView().controlSize(.small).padding(.leading, 10)
@@ -217,27 +217,46 @@ struct CodingControls: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(session.model)
                 Spacer(minLength: 0)
-                CodeContextIndicator(session: session) { if !compact { focused = false } }
+                // Use the same location in the queue composer as in normal turns.
+                // While a follow-up is already queued only the status row remains.
+                if !CodingTurnModel.routeAvailable(session, catalog) {
+                    CodeContextIndicator(session: session) { if !compact { focused = false } }
+                }
                 if session.canStop {
-                    Button("Stop", systemImage: "stop.circle") { stopVersion = session.version }
-                        .buttonStyle(.borderless)
-                        .disabled(model.busy)
-                        .accessibilityIdentifier("turn.stop")
-                        .confirmationDialog("Stop the current task?", isPresented: Binding(
-                            get: { stopVersion != nil }, set: { if !$0 { stopVersion = nil } }
-                        ), titleVisibility: .visible, presenting: stopVersion) { version in
-                            Button(session.queuedPrompt?.isEmpty == false ? "Stop both" : "Stop task", role: .destructive) {
-                                guard version == session.version else { return }
-                                Task {
-                                    await model.stop(session, using: api, catalog: catalog)
-                                    if model.failure != nil { await refresh() }
-                                }
-                            }
-                        } message: { _ in
-                            if session.queuedPrompt?.isEmpty == false {
-                                Text("Stopping also cancels the queued follow-up.")
+                    Button(role: .destructive) {
+                        stopVersion = session.version
+                    } label: {
+                        Label("Stop", systemImage: "stop.circle.fill")
+                            .labelStyle(.iconOnly)
+                            .font(.title2)
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                            .foregroundStyle(.red)
+                            #if os(iOS)
+                            .frame(minWidth: 44, minHeight: 44)
+                            #else
+                            .frame(minWidth: 30, minHeight: 30)
+                            #endif
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Stop task")
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("turn.stop")
+                    .confirmationDialog("Stop the current task?", isPresented: Binding(
+                        get: { stopVersion != nil }, set: { if !$0 { stopVersion = nil } }
+                    ), titleVisibility: .visible, presenting: stopVersion) { version in
+                        Button(session.queuedPrompt?.isEmpty == false ? "Stop both" : "Stop task", role: .destructive) {
+                            guard version == session.version else { return }
+                            Task {
+                                await model.stop(session, using: api, catalog: catalog)
+                                if model.failure != nil { await refresh() }
                             }
                         }
+                    } message: { _ in
+                        if session.queuedPrompt?.isEmpty == false {
+                            Text("Stopping also cancels the queued follow-up.")
+                        }
+                    }
                 }
             }
             if let next = session.queuedPrompt, !next.isEmpty {

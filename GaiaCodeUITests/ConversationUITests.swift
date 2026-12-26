@@ -92,8 +92,12 @@ final class ConversationUITests: XCTestCase {
         text.typeText("Which case changed?")
         app.buttons["voice.send"].tap()
         XCTAssertTrue(app.staticTexts["The new regression test covers events near midnight."].waitForExistence(timeout: 6))
-        app.buttons["voice.end"].tap()
-        XCTAssertTrue(app.buttons["voice.end"].waitForNonExistence(timeout: 7))
+        // The software keyboard can still be animating while the fixture replies.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+        let end = app.buttons["voice.end"]
+        XCTAssertTrue(end.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        end.tap()
+        XCTAssertTrue(end.waitForNonExistence(timeout: 7))
         let options = app.buttons.matching(identifier: "voice.insert")
         XCTAssertEqual(options.count, 3)
         XCTAssertTrue(app.staticTexts["Task status"].exists)
@@ -512,8 +516,11 @@ final class ConversationUITests: XCTestCase {
         question.tap()
         XCTAssertTrue(app.buttons["Local time"].waitForExistence(timeout: 5))
         app.buttons["Local time"].tap()
+        let send = app.buttons["code.question.send"]
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
         capture(app, "Question")
-        app.buttons["code.question.send"].tap()
+        send.tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
         let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
         draft.tap()
@@ -559,6 +566,55 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(send.isEnabled)
         send.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 6))
+    }
+
+    func testContextRingOpensUsageWithoutInlinePercent() {
+        // The device app screenshot can retain portrait bounds after a previous
+        // landscape editor test. Restore that orientation before taking evidence.
+        XCUIDevice.shared.orientation = .portrait
+        for running in [false, true] {
+            let app = launchActivity(running: running, tools: true)
+            let ring = app.buttons["code.run.context"]
+            XCTAssertTrue(ring.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertEqual(ring.label, "Inspect last request context")
+            XCTAssertTrue((ring.value as? String)?.contains("37%") == true)
+            XCTAssertGreaterThanOrEqual(ring.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(ring.frame.height, 44)
+            XCTAssertFalse(app.staticTexts["37%"].exists)
+            XCTAssertFalse(app.staticTexts["≈37%"].exists)
+            let usage = app.staticTexts["code.context.usage"]
+            XCTAssertFalse(usage.exists)
+            capture(app, running ? "EstimatedRing" : "Ring")
+            ring.tap()
+            XCTAssertTrue(usage.waitForExistence(timeout: 5))
+            XCTAssertEqual(usage.label, running ? "≈37% used" : "37% used")
+            XCTAssertTrue(app.staticTexts[running ? "Estimated" : "Measured"].exists)
+            capture(app, running ? "EstimatedDetails" : "Details")
+            app.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(usage.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(ring.isHittable)
+            app.terminate()
+        }
+    }
+
+    func testLargeTextContextRing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--ui-test-documents", "--fixture-activity", "--fixture-tools",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"
+        ]
+        app.launch()
+        let ring = app.buttons["code.run.context"]
+        XCTAssertTrue(ring.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        capture(app, "LargeRing")
+        ring.tap()
+        let usage = app.staticTexts["code.context.usage"]
+        XCTAssertTrue(usage.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(usage.label, "37% used")
+        capture(app, "LargeDetails")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(usage.waitForNonExistence(timeout: 5))
     }
 
     func testActivityToolsAndContext() {

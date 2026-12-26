@@ -15,6 +15,11 @@ final class DocumentsUITests: XCTestCase {
         target.tap()
     }
 
+    private func chooseFiles(in app: XCUIApplication) {
+        tap(app.buttons["tabs.open"])
+        tap(app.buttons["tabs.add.Files"])
+    }
+
     private func start(extraArguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -80,7 +85,7 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["document.edit"].isHittable)
         capture("Larger text", app)
-        tap(app.buttons["tabs.open"])
+        chooseFiles(in: app)
         tap(app.buttons["report.csv"])
         tap(app.buttons["table.B2"])
         XCTAssertTrue(app.buttons["table.value"].label.contains("Passed"))
@@ -99,7 +104,7 @@ final class DocumentsUITests: XCTestCase {
         tap(app.buttons["Source"])
         XCTAssertTrue(app.staticTexts["document.source"].label.contains("# Calendar notes"))
         capture("Source", app)
-        tap(app.buttons["tabs.open"])
+        chooseFiles(in: app)
         tap(app.buttons["report.csv"])
         tap(app.buttons["table.B2"])
         XCTAssertTrue(app.buttons["table.value"].label.contains("Passed"))
@@ -107,7 +112,7 @@ final class DocumentsUITests: XCTestCase {
         tap(app.buttons["table.value"])
         XCTAssertTrue(app.staticTexts["Passed"].waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
-        tap(app.buttons["tabs.open"])
+        chooseFiles(in: app)
         tap(app.buttons["index.html"])
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 12))
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Layout report"].waitForExistence(timeout: 6))
@@ -126,7 +131,7 @@ final class DocumentsUITests: XCTestCase {
         let app = start(extraArguments: ["--fixture-next-revision"])
         tap(app.buttons["README.md"])
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
-        tap(app.buttons["tabs.open"])
+        chooseFiles(in: app)
         tap(app.buttons["README.md"])
         XCTAssertTrue(app.staticTexts["Updated calendar"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.README.md").count, 1)
@@ -146,7 +151,7 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["editor.protected"].firstMatch.waitForExistence(timeout: 10))
         let original = editor.value as? String
         XCTAssertTrue(original?.contains("my edits") == true)
-        tap(app.buttons["tabs.open"])
+        chooseFiles(in: app)
         tap(app.buttons["README.md"])
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertEqual(editor.value as? String, original)
@@ -165,7 +170,8 @@ final class DocumentsUITests: XCTestCase {
 
     func testOpenFromDiscussionAndReturn() {
         let app = start()
-        tap(app.buttons["Close"])
+        let close = app.buttons["Close inspector"]
+        tap(close.exists ? close : app.buttons["Close"])
         tap(app.buttons["Discuss"])
         let reference = app.buttons["discussion.file.report.csv"]
         XCTAssertTrue(reference.waitForExistence(timeout: 10))

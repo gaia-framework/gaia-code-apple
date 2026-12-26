@@ -10,6 +10,7 @@ struct RemoteTool: View {
     @Environment(\.dismiss) private var dismiss
     @State private var snapshot: CodeSession?
     let files: SessionFiles
+    var inline = false
     let openFile: (String, CodeSession) -> Void
     @StateObject private var mergeBrowser = CodeFileBrowser()
     @State private var merge: CodeMergePreview?
@@ -22,31 +23,37 @@ struct RemoteTool: View {
     @State private var needsRefresh = false
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let snapshot, tool == .rebase, !needsRefresh {
-                    RebaseView(
-                        model: RebaseViewModel(workspace: workspace, task: snapshot, catalog: catalog),
-                        branch: catalog.targets.first { $0.id == snapshot.targetId }?.branch ?? "target",
-                        close: { dismiss() })
-                } else if let snapshot, let merge {
-                    MergeResolutionView(
-                        preview: merge, expired: needsRefresh, back: { self.merge = nil },
-                        close: { dismiss() }
-                    ) { content, requestID in
-                        _ = try await workspace.saveMerge(
-                            merge, content: content, in: snapshot,
-                            capabilities: catalog, requestId: requestID)
+        Group {
+            if inline && tool == .command {
+                browserPane
+            } else {
+                NavigationStack {
+                    Group {
+                        if let snapshot, tool == .rebase, !needsRefresh {
+                            RebaseView(
+                                model: RebaseViewModel(workspace: workspace, task: snapshot, catalog: catalog),
+                                branch: catalog.targets.first { $0.id == snapshot.targetId }?.branch ?? "target",
+                                close: { dismiss() })
+                        } else if let snapshot, let merge {
+                            MergeResolutionView(
+                                preview: merge, expired: needsRefresh, back: { self.merge = nil },
+                                close: { dismiss() }
+                            ) { content, requestID in
+                                _ = try await workspace.saveMerge(
+                                    merge, content: content, in: snapshot,
+                                    capabilities: catalog, requestId: requestID)
+                            }
+                        } else {
+                            browserPane
+                        }
                     }
-                } else {
-                    browserPane
+                    #if os(iOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                    #else
+                        .frame(minWidth: tool == .merge ? 740 : 680, idealWidth: 920, minHeight: 500, idealHeight: 640)
+                    #endif
                 }
             }
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #else
-                .frame(minWidth: tool == .merge ? 740 : 680, idealWidth: 920, minHeight: 500, idealHeight: 640)
-            #endif
         }
         .task { await load() }
         .task(id: workspace.expiresAt) {
@@ -120,9 +127,11 @@ struct RemoteTool: View {
             Spacer(minLength: 0)
         }
         .padding()
-        .navigationTitle(tool.rawValue)
+        .navigationTitle(inline ? "Session" : tool.rawValue)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) }
+            if !inline {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) }
+            }
         }
         .interactiveDismissDisabled(busy)
     }

@@ -30,8 +30,77 @@ struct SessionDetail: View {
         return false
     }
 
+    private var allowedTabs: [InspectorTab] {
+        guard let session else { return [.changes] }
+        return InspectorTab.available(catalog, in: session)
+    }
+
     private var fileTabs: some View {
-        FileTabStrip(files: panes.files) { present(.files) }
+        FileTabStrip(files: panes.files, available: allowedTabs, activate: activateTab, close: closeTab)
+    }
+
+    private func activateTab(_ choice: InspectorTab) {
+        guard allowedTabs.contains(choice) else { return }
+        taskFocused = false
+        questionFocused = false
+        if choice == .side && panes.tab == .side { panes.select(.history) }
+        panes.files.select(choice)
+    }
+
+    private func closeTab(_ choice: InspectorTab) {
+        let last = panes.files.openTabs.count == 1
+        panes.files.closeTool(choice)
+        if last {
+            panes.inspecting = false
+            panes.select(.history)
+        }
+    }
+
+    private func openTab(_ choice: InspectorTab) {
+        activateTab(choice)
+        if canShowAlongside {
+            panes.showInspector(canDiscuss: catalog.sideChat == true)
+        } else {
+            panes.select(.changes)
+        }
+    }
+
+    private var visibleTool: InspectorTab? {
+        guard session != nil else { return .changes }
+        if canBrowse && (panes.files.viewingBrowser || panes.files.active != nil) { return nil }
+        return allowedTabs.contains(panes.files.selectedTool) ? panes.files.selectedTool : .changes
+    }
+
+    @ViewBuilder private func embeddedTools(showsReview: Bool, size: CGFloat) -> some View {
+        if let session {
+            if showsReview && visibleTool == .files && canBrowse {
+                CodeFileList(browser: panes.files.browser, workspace: workspace, session: id, open: showFile)
+                    .padding(12)
+                    .frame(width: size)
+                    .onAppear { panes.files.prepareBrowser(version: session.version) }
+                    .onChange(of: session.version) { panes.files.prepareBrowser(version: session.version) }
+            }
+            if panes.files.tools.contains(.terminal) && allowedTabs.contains(.terminal) {
+                let visible = showsReview && visibleTool == .terminal
+                Group {
+                    if catalog.allowsShell(session) {
+                        TerminalSheet(workspace: workspace, id: id, catalog: catalog, presented: visible,
+                                      detach: { closeTab(.terminal) })
+                    } else {
+                        RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: .command,
+                                   files: panes.files, inline: true, openFile: { _, _ in })
+                    }
+                }
+                .frame(width: size)
+                .paneVisible(visible)
+            }
+            if showsReview && visibleTool == .side && panes.tab != .side {
+                SideDiscussion(api: workspace.sessions, id: id, model: panes.discussion, active: true,
+                               focused: $questionFocused, focusMode: focusMode,
+                               openFile: canBrowse ? showFile : nil, code: codingAvailable ? showCoding : nil)
+                    .frame(width: size)
+            }
+        }
     }
 
     /// A full-screen cover hides the session owner and tears down audio.
@@ -62,7 +131,7 @@ struct SessionDetail: View {
 
     private var focusMode: Bool {
         #if os(iOS)
-        height == .compact && ((questionFocused && panes.tab == .side)
+        height == .compact && ((questionFocused && (panes.tab == .side || visibleTool == .side))
             || (taskFocused && panes.tab == .history)
             || (panes.tab == .changes && canBrowse && (panes.files.editing || browserFocusMode)))
         #else
@@ -87,8 +156,8 @@ struct SessionDetail: View {
         // During a task the files are retained but the review is what actually opens.
         let browser = canBrowse && panes.files.viewingBrowser && panes.files.preview != nil
         let file = canBrowse && panes.files.active != nil
-        let paneName = browser ? "Browser" : (file ? "Files" : "Changes")
-        let action = browser ? "Show browser alongside" : (file ? "Show file alongside" : "Show changes alongside")
+        let paneName = browser ? "Browser" : (file ? "Files" : (visibleTool?.rawValue ?? "Changes"))
+        let action = file && !browser ? "Show file alongside" : "Show \(paneName.lowercased()) alongside"
         let canOpen = canSplit && !split
         return ZStack(alignment: .trailing) {
             Group {
@@ -125,13 +194,7 @@ struct SessionDetail: View {
 
     private var inspectorBar: some View {
         HStack(spacing: 12) {
-            if canBrowse {
-                fileTabs
-            } else {
-                Label("Changes", systemImage: "doc.on.doc")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-            }
+            fileTabs
             Button("Expand inspector", systemImage: "arrow.up.left.and.arrow.down.right") { panes.select(.changes) }
                 .labelStyle(.iconOnly).help("Expand inspector")
             Button("Close inspector", systemImage: "xmark") { panes.inspecting = false }
@@ -246,6 +309,7 @@ struct SessionDetail: View {
             let showsReview = split || panes.tab == .changes || session == nil
             let browser = panes.files.viewingBrowser && canBrowse ? panes.files.preview : nil
             let activeFile = canBrowse && browser == nil ? panes.files.active : nil
+            let reviewShowing = showsReview && (visibleTool == .changes || visibleTool == .checks)
             let editorFocused = canBrowse && !canSplit && showsReview && panes.files.editing
             let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
             VStack(spacing: 0) {
@@ -270,8 +334,7 @@ struct SessionDetail: View {
                     .padding(.vertical, 9)
                     Divider()
                 }
-                if !split && showsReview && canBrowse && !(focusMode && browserFocusMode)
-                    && (!panes.files.paths.isEmpty || panes.files.preview != nil) {
+                if !split && showsReview && session != nil && !(focusMode && browserFocusMode) {
                     fileTabs.padding(.horizontal, 12).padding(.vertical, 4)
                     Divider()
                 }
@@ -293,11 +356,11 @@ struct SessionDetail: View {
                         api: workspace.sessions, id: id, catalog: catalog, workspace: workspace,
                         refreshID: voiceRefreshID ?? refreshID,
                         isInspector: split,
-                        reviewPresented: (split || panes.tab == .changes) && activeFile == nil && browser == nil,
+                        reviewPresented: reviewShowing, checksOnly: reviewShowing && visibleTool == .checks,
                         submittedTurn: panes.coding.receipt,
                         requestChanges: showCoding,
                         // A hidden iOS list can leave a recycled action in the accessibility tree.
-                        showsTaskControls: showsReview && activeFile == nil && browser == nil
+                        showsTaskControls: reviewShowing
                             && !(panes.tab == .history && codingAvailable),
                         sessionChanged: { item in
                             session = item
@@ -306,10 +369,11 @@ struct SessionDetail: View {
                     )
                     .frame(width: split ? trailing : proxy.size.width)
                     .disabled(panes.coding.busy)
-                    .paneVisible(showsReview && activeFile == nil && browser == nil)
+                    .paneVisible(reviewShowing)
+                    embeddedTools(showsReview: showsReview, size: split ? trailing : proxy.size.width)
                     if showsReview, let browser, let session, catalog.allowsShell(session) {
                         BrowserPane(tab: browser, files: panes.files, workspace: workspace, session: session,
-                                    catalog: catalog, uncovered: tool == nil, debugger: { present(.shell) })
+                                    catalog: catalog, uncovered: tool == nil, debugger: { openTab(.terminal) })
                             .id(browser.id)
                             .frame(width: split ? trailing : proxy.size.width)
                     } else if showsReview, let activeFile, let session {
@@ -323,7 +387,14 @@ struct SessionDetail: View {
                     if split { resizeHandle(layout).padding(.trailing, trailing) }
                 }
             }
+            .onChange(of: allowedTabs) {
+                if session != nil { panes.files.reconcileTools(allowedTabs) }
+            }
+            .onChange(of: panes.files.selection) {
+                if visibleTool != .side { questionFocused = false }
+            }
             .onChange(of: panes.tab) {
+                if panes.tab == .side && visibleTool == .side { panes.files.select(.changes) }
                 if panes.tab != .history {
                     taskFocused = false
                     voiceCall?.preparing = false
@@ -358,7 +429,9 @@ struct SessionDetail: View {
         #endif
         .toolbar {
             if let session, catalog.allowsEditing(session) {
-                Button("Files", systemImage: "folder") { present(.files) }
+                Button("Files", systemImage: "folder") {
+                    if canShowAlongside { openTab(.files) } else { present(.files) }
+                }
                     .keyboardShortcut("o")
                 let merge = catalog.mergePreview == true && catalog.allowsManagedReview(session)
                 let guest = !catalog.extensions(for: session).isEmpty
@@ -381,7 +454,8 @@ struct SessionDetail: View {
                     let debugOnly = shell && !catalog.allowsCommand(session)
                     let title = debugOnly ? "Debugger" : (shell ? "Terminal" : "Run command")
                     Button(title, systemImage: debugOnly ? "ladybug" : "terminal") {
-                        present(shell ? .shell : .command)
+                        if canShowAlongside { openTab(.terminal) }
+                        else { present(shell ? .shell : .command) }
                     }.keyboardShortcut("`")
                 }
             }

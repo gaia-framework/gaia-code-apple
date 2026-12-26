@@ -231,7 +231,7 @@ credentials or starting a second run. The server rechecks your access.
 
 In **Files**, browse 250 paths per page or search the entire repository
 by any part of a path, regardless of capitalization. Search results include
-the path to distinguish duplicate names. **Open file** (+) returns to your
+the path to distinguish duplicate names. **Files** in the **+** menu returns to your
 search and page while the session version is unchanged. Refresh restarts
 the search if the checkout changes. Paired
 connections to older hosts may still transfer the complete tree initially.
@@ -266,10 +266,11 @@ These details load on demand. Use the separate file button to open the
 current version when editing is available. Copy a command or its output
 using the button beside it.
 
-When the latest turn reports context use, the ring by the composer shows
-how much usable input space the last model request used. **≈** marks an
-estimate. Tap the ring for the context window, output reserve, snapshot
-time and measurement details. Missing samples and samples older than the
+When the latest turn reports context use, the ring in the composer shows
+how much of the input budget the last request used. Tap or click it for
+the percentage, token counts, output reserve and capture time. **≈** marks
+an estimate. VoiceOver can read the percentage without opening the details.
+Missing samples and samples older than the
 last compaction show as unavailable in **Inspect run details**. Run totals
 are cumulative and never used to estimate context.
 
@@ -304,6 +305,18 @@ Each mode keeps a separate draft. Return inserts a line break. Use the up arrow 
 ⌘Return in the composer to ask. Choose **Expand composer** for more writing
 space. Collapsing it keeps the draft. You can keep typing while GAIA answers.
 
+Activity starts at the latest messages. Scroll up to reach earlier messages,
+or use **Earlier messages** and **Newer messages** at the page boundaries.
+**First message** lets you jump directly to the beginning of a long session.
+The down arrow returns to the latest reply. Switching pages keeps your draft.
+Use **Earlier voice messages** inside **Call history** for longer recordings.
+
+Use **+** in the inspector to open **Changes**, **Checks**, **Files**,
+**Terminal** or **Side chat** when your workspace allows them. Selecting
+an open tool returns to its tab. Scroll the tab row for more documents.
+Closing a terminal tab detaches it. Use **End terminal** to discard the
+isolated copy. Side chat and Discuss use the same conversation and draft.
+
 When there’s room on Mac or iPad, use the inspector button at the right
 end of the session tabs (⌥⌘I) to keep changes, a file or a browser preview
 beside the conversation. Close the inspector from the same position. Drag the divider
@@ -326,7 +339,7 @@ A new task revision automatically returns the session to the active lists.
 
 With interactive access, choose **Files** (⌘O) or a document reference
 under a discussion answer. Each file opens in a tab beside **Changes**.
-Choose **+** to open another file. On wide screens, continue the
+Choose **+** then **Files** to open another file. On wide screens, continue the
 conversation beside the file. On compact screens, switch between
 **Files**, **Activity** and **Discuss**.
 

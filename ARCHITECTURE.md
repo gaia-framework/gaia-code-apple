@@ -27,6 +27,12 @@ workspace owns its coding controls, while Assistant uses the inline
 follow-up in the shared review. Stop confirmations expire on version
 changes, including when a queued request arrives.
 
+[InspectorTab](GaiaCode/Models/InspectorTab.swift) identifies tools separately
+from byte-exact document paths. SessionFiles owns tab selection and reconciles
+the open tools with current workspace permissions. Checks uses the same
+verified snapshot and decision sheet as Changes. An inactive terminal pauses
+its poll loop. A hidden browser releases its stream.
+
 ## Conversation lifecycle
 
 [CodingTurnModel](GaiaCode/ViewModels/Sessions/CodingTurnModel.swift)
@@ -39,6 +45,12 @@ approval or resends the draft.
 
 [SessionHistory](GaiaCode/Views/Sessions/SessionHistory.swift) keeps
 earlier turns lazy and renders the active turn at its measured height.
+[ConversationWindow](GaiaCode/ViewModels/Sessions/ConversationWindow.swift)
+retains up to three 40-turn pages with absolute ordinals for identity,
+read aloud and anchor restoration. A fresh latest snapshot can replace
+overlapping turns while the reader stays in an earlier page. The paired
+client requests only one page of saved calls at a time and keeps playback
+bound to the exact recording ID.
 The shared review package displays provider summaries where they arrived,
 loads each operation's saved evidence on demand and reveals its header in
 the timeline. Context information refers only to the latest valid input

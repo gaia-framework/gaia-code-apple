@@ -6,9 +6,14 @@ import SwiftUI
 struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     let revision: Revision
     var keepPositionOnResize = false
+    var jump: ConversationWindow.Jump?
+    var loadEdge: ((ConversationWindow.Direction) -> Void)?
+    var jumpToFirst: (() -> Void)?
+    var returnToLatest: (() -> Void)?
     @ViewBuilder let content: () -> Content
     @State private var followsLatest = true
     @State private var pendingAnchor: Namespace.ID?
+    @Namespace private var beginning
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -20,6 +25,7 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                 let coordinateSpace = space
                 #endif
                 ScrollView {
+                    Color.clear.frame(height: 0).id(beginning)
                     if #available(macOS 15, *) {
                         content()
                     } else {
@@ -45,6 +51,17 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     reader.scrollTo(anchor, anchor: UnitPoint(x: 0.5, y: 0.28))
                 }
                 .timelineAnchors(keepPositionOnResize: keepPositionOnResize)
+                .modifier(TimelinePaging(load: loadEdge, followsLatest: $followsLatest))
+                .onChange(of: jump) {
+                    guard let jump else { return }
+                    if jump.turn == 0 && jump.alignTop {
+                        reader.scrollTo(beginning, anchor: .top)
+                    } else if let turn = jump.turn {
+                        reader.scrollTo(turn, anchor: jump.alignTop ? .top : .bottom)
+                    } else {
+                        reader.scrollTo(space, anchor: .bottom)
+                    }
+                }
                 .scrollDismissesKeyboard(.interactively)
                 #if os(iOS)
                 // Measure the keyboard resize and distance to the end together.
@@ -66,24 +83,60 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                 }
                 #endif
                 .onChange(of: revision) {
-                    if followsLatest { reader.scrollTo(space, anchor: .bottom) }
+                    if followsLatest && returnToLatest == nil { reader.scrollTo(space, anchor: .bottom) }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if !followsLatest {
-                        Button("Latest", systemImage: "arrow.down") {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                                reader.scrollTo(space, anchor: .bottom)
+                    if !followsLatest || returnToLatest != nil {
+                        HStack(spacing: 8) {
+                            if let jumpToFirst {
+                                Button("First message", systemImage: "arrow.up.to.line", action: jumpToFirst)
+                                    .accessibilityIdentifier("history.first")
+                                    .help("First message")
+                                    .buttonStyle(.bordered)
                             }
+                            Button("Latest", systemImage: "arrow.down") {
+                                if let returnToLatest { returnToLatest(); return }
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                                    reader.scrollTo(space, anchor: .bottom)
+                                }
+                            }
+                            .accessibilityLabel("Go to latest")
+                            .help("Go to latest")
+                            .buttonStyle(.borderedProminent)
                         }
                         .labelStyle(.iconOnly)
                         .buttonBorderShape(.circle)
-                        .accessibilityLabel("Go to latest")
-                        .help("Go to latest")
-                        .buttonStyle(.borderedProminent)
                         .padding(8)
                     }
                 }
             }
+        }
+    }
+}
+
+/// Only page after a user scroll. Keyboard layout, disclosure expansion and
+/// programmatic anchor restoration must never request another page.
+private struct TimelinePaging: ViewModifier {
+    let load: ((ConversationWindow.Direction) -> Void)?
+    @Binding var followsLatest: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(macOS 15, *), let load {
+            content.onScrollPhaseChange { previous, current, context in
+                guard current == .idle, previous == .interacting || previous == .decelerating else { return }
+                let geometry = context.geometry
+                // On hardware the keyboard can change the viewport in the same
+                // frame as a drag. Use the settled position for the jump controls.
+                followsLatest = geometry.contentSize.height <= geometry.visibleRect.maxY + 32
+                guard geometry.contentSize.height > geometry.containerSize.height + 32 else { return }
+                if geometry.visibleRect.minY <= 24 {
+                    load(.older)
+                } else if geometry.visibleRect.maxY >= geometry.contentSize.height - 24 {
+                    load(.newer)
+                }
+            }
+        } else {
+            content
         }
     }
 }

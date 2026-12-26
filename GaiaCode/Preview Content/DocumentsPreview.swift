@@ -327,6 +327,15 @@
             }
         }
 
+        /// Generate only the requested range, just like a paged deployment.
+        private func historyPage(at start: Int) -> [String: Any] {
+            let turns = (start..<min(start + 40, 100_000)).map { index in
+                ["prompt": "Review the calendar change for item \(index + 1).",
+                 "summary": "Calendar item \(index + 1) passed.", "model": "Standard"]
+            }
+            return ["history": turns, "historyStart": start, "historyTotal": 100_000]
+        }
+
         func response(for request: URLRequest, url: URL) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
@@ -346,6 +355,12 @@
             case "capabilities": return DocumentsProtocol.capabilities(browser: browserEnabled)
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
             case "calendar": result = session
+            case "history" where CommandLine.arguments.contains("--fixture-scale"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                guard let edge = query?.first, let value = edge.value.flatMap(Int.init),
+                      (0...100_000).contains(value),
+                      edge.name == "before" || edge.name == "start" else { throw URLError(.badURL) }
+                result = historyPage(at: edge.name == "before" ? max(0, value - 40) : value)
             case "permissions" where policy != nil && request.httpMethod == "POST":
                 let body = try Self.payload(request)
                 guard body.count == 2, body["version"] as? Int == version,
@@ -769,6 +784,10 @@
                     result["review"] = nil
                 }
                 result["history"] = history
+            }
+            if CommandLine.arguments.contains("--fixture-scale") {
+                result.merge(historyPage(at: 99_960)) { _, value in value }
+                result["message"] = nil
             }
             if withQuestion {
                 result["compaction"] = [

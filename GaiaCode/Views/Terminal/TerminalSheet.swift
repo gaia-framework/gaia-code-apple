@@ -5,6 +5,8 @@ struct TerminalSheet: View {
     let workspace: CodeWorkspaceClient
     let id: String
     let catalog: CodeCapabilities
+    var presented = true
+    var detach: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var lease: CodeShell?
@@ -26,133 +28,158 @@ struct TerminalSheet: View {
         return "Expires after \(duration) idle · No network"
     }
 
-    private var ready: Bool { !busy && problem == nil && lease != nil && phase == .active }
+    private var ready: Bool { presented && !busy && problem == nil && lease != nil && phase == .active }
 
     private var debugOnly: Bool { lease?.debugOnly == true }
     private var showsInput: Bool { lease != nil && !debugging && !debugOnly }
     private var endTitle: String { debugOnly ? "End session" : "End terminal" }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: compactInput ? 4 : 10) {
-                if !compactInput {
-                    Label(lifetime, systemImage: "clock")
-                        .font(.callout.weight(.medium))
-                }
-                if !focused {
-                    Text(
-                        debugOnly
-                            ? "Debug an isolated copy. End the debugger session before opening a new terminal."
-                            : "Changes are discarded. Output shows the most recent 32 KB. Detach to return before expiration."
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-                if !focused, let lease {
-                    Text("Revision \(lease.revision.prefix(12))").font(.caption.monospaced())
-                }
-                if debugging, let lease, supportsDebugging(lease) {
-                    DebuggerControls(
-                        lease: lease, ready: ready,
-                        scope: DebuggerPreferences.Scope(
-                            server: workspace.apiRoot, authority: catalog.draftScope, session: id),
-                        read: { path in try await source(path, in: lease) },
-                        files: { query, direction, page in
-                            try await files(query, moving: direction, from: page, in: lease)
-                        },
-                        send: { action in Task { await debug(action) } }
-                    )
-                    .id(lease.id)
-                } else if debugOnly {
-                    Label("No debugger available for this snapshot", systemImage: "ladybug")
-                } else if lease == nil && problem == nil {
-                    ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    transcript
-                }
-                if let problem {
-                    Text(problem).font(.callout).textSelection(.enabled)
-                    Button("Reconnect") { Task { await connect() } }.disabled(busy)
-                }
-                if showsInput {
+        Group {
+            if let detach {
+                VStack(spacing: 0) {
                     HStack {
-                        TextField("Enter a line", text: $input)
-                            .font(.system(.body, design: .monospaced))
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                                .textInputAutocapitalization(.never)
-                            #endif
-                            .focused($focused)
-                            .onSubmit { Task { await send(interrupt: false) } }
-                            .disabled(problem != nil || phase != .active)
-                        Button("Send", systemImage: "arrow.up.circle.fill") {
-                            Task { await send(interrupt: false) }
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderedProminent)
-                        .help("Send line")
-                        .disabled(!ready || !CodeShell.accepts(input))
+                        Button("Detach", action: detach).disabled(busy)
+                        Spacer()
+                        debuggerButton
                     }
-                    #if os(iOS)
-                        .controlSize(compactInput ? .regular : .large)
-                    #endif
-                    if !CodeShell.accepts(input) { Text("Send one line without control characters.").font(.caption) }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+                    controls
                 }
-                HStack {
-                    if showsInput {
-                        Button("Ctrl+C") { Task { await send(interrupt: true) } }
-                            .disabled(!ready)
-                            .keyboardShortcut(".", modifiers: .command)
-                            .accessibilityLabel("Interrupt command")
-                            .help("Interrupt command")
-                    }
-                    #if os(iOS)
-                    if showsInput && focused {
-                        Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.bordered)
-                    }
-                    #endif
-                    if busy { ProgressView().controlSize(.small) }
-                    Spacer()
-                    Button(endTitle, role: .destructive) { confirming = true }
-                        .disabled(lease == nil || busy)
-                        .confirmationDialog(
-                            "End this session and discard the isolated copy?", isPresented: $confirming,
-                            titleVisibility: .visible
-                        ) {
-                            Button(endTitle, role: .destructive) { Task { await close() } }
+            } else {
+                NavigationStack {
+                    controls
+                        .navigationTitle(debugOnly ? "Debugger" : "Terminal")
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Detach") { dismiss() }.disabled(busy)
+                            }
+                            ToolbarItem(placement: .primaryAction) { debuggerButton }
                         }
+                        #if os(iOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                        #endif
+                        .interactiveDismissDisabled(busy)
+                        #if os(macOS)
+                        .frame(minWidth: 640, minHeight: 440)
+                        #endif
                 }
             }
-            .padding(.horizontal)
-            .padding(.vertical, compactInput ? 4 : 10)
-            .navigationTitle(debugOnly ? "Debugger" : "Terminal")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Detach") { dismiss() }.disabled(busy) }
-                if let lease, !debugOnly, supportsDebugging(lease) {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(debugging ? "Line input" : "Debugger", systemImage: debugging ? "terminal" : "ladybug") {
-                            debugging.toggle()
-                            focused = !debugging
-                        }.disabled(busy || lease.debug?.state.active == true)
-                    }
-                }
-            }
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .interactiveDismissDisabled(busy)
-            #if os(macOS)
-                .frame(minWidth: 640, minHeight: 440)
-            #endif
         }
-        .task {
-            if lease == nil && problem == nil { await connect() }
+        .onChange(of: presented) { if !presented { focused = false } }
+        .task(id: presented) {
+            if presented && lease == nil && problem == nil { await connect() }
         }
         .task(id: ready ? generation : nil) {
             if ready { await poll() }
         }
+    }
+
+    @ViewBuilder private var debuggerButton: some View {
+        if let lease, !debugOnly, supportsDebugging(lease) {
+            Button(debugging ? "Line input" : "Debugger", systemImage: debugging ? "terminal" : "ladybug") {
+                debugging.toggle()
+                focused = !debugging
+            }
+            .disabled(busy || lease.debug?.state.active == true)
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: compactInput ? 4 : 10) {
+            if !compactInput {
+                Label(lifetime, systemImage: "clock")
+                    .font(.callout.weight(.medium))
+            }
+            if !focused {
+                Text(
+                    debugOnly
+                        ? "Debug an isolated copy. End the debugger session before opening a new terminal."
+                        : "Changes are discarded. Output shows the most recent 32 KB. Detach to return before expiration."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            if !focused, let lease {
+                Text("Revision \(lease.revision.prefix(12))").font(.caption.monospaced())
+            }
+            if debugging, let lease, supportsDebugging(lease) {
+                DebuggerControls(
+                    lease: lease, ready: ready,
+                    scope: DebuggerPreferences.Scope(
+                        server: workspace.apiRoot, authority: catalog.draftScope, session: id),
+                    read: { path in try await source(path, in: lease) },
+                    files: { query, direction, page in
+                        try await files(query, moving: direction, from: page, in: lease)
+                    },
+                    send: { action in Task { await debug(action) } }
+                )
+                .id(lease.id)
+            } else if debugOnly {
+                Label("No debugger available for this snapshot", systemImage: "ladybug")
+            } else if lease == nil && problem == nil {
+                ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                transcript
+            }
+            if let problem {
+                Text(problem).font(.callout).textSelection(.enabled)
+                Button("Reconnect") { Task { await connect() } }.disabled(busy)
+            }
+            if showsInput {
+                HStack {
+                    TextField("Enter a line", text: $input)
+                        .font(.system(.body, design: .monospaced))
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                        #endif
+                        .focused($focused)
+                        .onSubmit { Task { await send(interrupt: false) } }
+                        .disabled(problem != nil || phase != .active)
+                    Button("Send", systemImage: "arrow.up.circle.fill") {
+                        Task { await send(interrupt: false) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderedProminent)
+                    .help("Send line")
+                    .disabled(!ready || !CodeShell.accepts(input))
+                }
+                #if os(iOS)
+                    .controlSize(compactInput ? .regular : .large)
+                #endif
+                if !CodeShell.accepts(input) { Text("Send one line without control characters.").font(.caption) }
+            }
+            HStack {
+                if showsInput {
+                    Button("Ctrl+C") { Task { await send(interrupt: true) } }
+                        .disabled(!ready)
+                        .keyboardShortcut(".", modifiers: .command)
+                        .accessibilityLabel("Interrupt command")
+                        .help("Interrupt command")
+                }
+                #if os(iOS)
+                if showsInput && focused {
+                    Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.bordered)
+                }
+                #endif
+                if busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button(endTitle, role: .destructive) { confirming = true }
+                    .disabled(lease == nil || busy)
+                    .confirmationDialog(
+                        "End this session and discard the isolated copy?", isPresented: $confirming,
+                        titleVisibility: .visible
+                    ) {
+                        Button(endTitle, role: .destructive) { Task { await close() } }
+                    }
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, compactInput ? 4 : 10)
     }
 
     private var transcript: some View {
@@ -186,7 +213,9 @@ struct TerminalSheet: View {
                 && (opened.debugOnly == true || debugging || opened.debug?.state.active == true)
             lease = opened
             problem = nil
-            focused = !debugging
+            focused = presented && !debugging
+        } catch is CancellationError {
+            return
         } catch {
             problem = "The session is busy or unavailable. Check the session and try again."
         }
@@ -295,7 +324,7 @@ struct TerminalSheet: View {
         do {
             try await workspace.closeShell(current, sessionID: id)
             lease = nil
-            dismiss()
+            if let detach { detach() } else { dismiss() }
         } catch { problem = "Couldn’t confirm closure. Reconnect to check the terminal." }
     }
 }

@@ -40,7 +40,12 @@ final class MultiFileUITests: XCTestCase {
     }
 
     private func open(_ path: String, in app: XCUIApplication, initial: Bool = false, search: Bool = false) {
-        tap(app.buttons[initial ? "Files" : "tabs.open"])
+        if initial {
+            tap(app.buttons["Files"])
+        } else {
+            tap(app.buttons["tabs.open"])
+            tap(app.buttons["tabs.add.Files"])
+        }
         if search {
             let query = app.textFields["code.files.search"]
             XCTAssertTrue(query.waitForExistence(timeout: 8))

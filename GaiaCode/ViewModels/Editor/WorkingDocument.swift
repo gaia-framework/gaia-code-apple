@@ -84,6 +84,55 @@ final class WorkingDocument: Identifiable {
 /// closing or loss of authority can remove a dirty buffer.
 @MainActor @Observable
 final class SessionFiles {
+    private(set) var tools: [InspectorTab] = [.changes]
+    private(set) var selectedTool = InspectorTab.changes
+
+    var selection: InspectorSelection {
+        if viewingBrowser { return .browser }
+        if let active { return .file(active) }
+        return .tool(selectedTool)
+    }
+
+    var openTabs: [InspectorSelection] {
+        tools.map(InspectorSelection.tool) + tabs.map(InspectorSelection.file) + (preview == nil ? [] : [.browser])
+    }
+
+    func select(_ tool: InspectorTab) {
+        guard !writes.invalidated else { return }
+        if viewingBrowser {
+            viewingBrowser = false
+            preview?.model.setVisible(false)
+        }
+        current?.deactivate()
+        active = nil
+        if !tools.contains(tool) { tools.append(tool) }
+        selectedTool = tool
+    }
+
+    func closeTool(_ tool: InspectorTab) {
+        guard let index = tools.firstIndex(of: tool) else { return }
+        tools.remove(at: index)
+        if selectedTool == tool {
+            if !tools.isEmpty {
+                selectedTool = tools[min(index, tools.count - 1)]
+            } else if active == nil && !viewingBrowser, let next = recent.first {
+                open(next.value)
+            } else if active == nil && preview != nil {
+                presentBrowser()
+            } else if active == nil {
+                select(.changes)
+            }
+        }
+    }
+
+    func reconcileTools(_ allowed: [InspectorTab]) {
+        tools.removeAll { !allowed.contains($0) }
+        if !tools.contains(selectedTool) && active == nil {
+            selectedTool = tools.first ?? .changes
+            if tools.isEmpty { tools.append(.changes) }
+        }
+    }
+
     var preview: BrowserTab?
     var viewingBrowser = false
 
@@ -97,6 +146,7 @@ final class SessionFiles {
         preview?.model.invalidate()
         preview = nil
         viewingBrowser = false
+        if active == nil && !tools.contains(selectedTool) { select(.changes) }
     }
 
     private(set) var tabs = [FilePath]()
@@ -175,6 +225,10 @@ final class SessionFiles {
         if viewingBrowser {
             viewingBrowser = false
             preview?.model.setVisible(false)
+        }
+        if path == nil {
+            selectedTool = .changes
+            if !tools.contains(.changes) { tools.append(.changes) }
         }
         let next = path.map(FilePath.init)
         if next != active { current?.deactivate() }

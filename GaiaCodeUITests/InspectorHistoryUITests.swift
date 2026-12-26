@@ -1,0 +1,98 @@
+#if os(iOS)
+import XCTest
+
+@MainActor
+final class InspectorHistoryUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    private func launch(_ fixture: String) {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-effort", fixture]
+        app.launch()
+        XCTAssertTrue(app.buttons["turn.send"].waitForExistence(timeout: 16))
+    }
+
+    private func capture(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let element = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 7), file: file, line: line)
+        element.tap()
+    }
+
+    private func choose(_ name: String) {
+        tap("tabs.open")
+        let choice = app.buttons["tabs.add.\(name)"]
+        if choice.waitForExistence(timeout: 1) {
+            choice.tap()
+        } else {
+            app.buttons[name].firstMatch.tap()
+        }
+    }
+
+    func testInspectorToolAndDocumentTabs() {
+        launch("--fixture-browser")
+        let split = app.buttons["Show changes alongside"]
+        if split.exists { split.tap() }
+        else { app.segmentedControls.buttons["Changes"].firstMatch.tap() }
+        tap("tabs.open")
+        XCTAssertTrue(app.buttons["Checks"].firstMatch.waitForExistence(timeout: 4))
+        capture("Tabs")
+        app.buttons["Checks"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tabs.select.Checks"].waitForExistence(timeout: 5))
+        capture("Checks")
+        choose("Files")
+        XCTAssertTrue(app.buttons["README.md"].waitForExistence(timeout: 6))
+        app.buttons["README.md"].tap()
+        let document = app.buttons["tabs.select.README.md"]
+        XCTAssertTrue(document.wait(for: \.isSelected, toEqual: true, timeout: 8))
+        let content = app.buttons["Edit"].firstMatch
+        if content.waitForExistence(timeout: 2) {
+            XCTAssertLessThan(content.frame.minY - document.frame.maxY, 80)
+        }
+        capture("Document")
+        choose("Side chat")
+        XCTAssertTrue(app.buttons["tabs.select.Side chat"].waitForExistence(timeout: 6))
+        capture("Discussion")
+        choose("Terminal")
+        XCTAssertTrue(app.buttons["Detach"].waitForExistence(timeout: 5))
+        capture("Terminal")
+        tap("tabs.close.Terminal")
+        XCTAssertTrue(app.buttons["tabs.select.Side chat"].wait(for: \.isSelected, toEqual: true, timeout: 6))
+        tap("tabs.close.Side chat")
+        choose("Checks")
+        XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.Checks").count, 1)
+        tap("tabs.close.Checks")
+        XCTAssertFalse(app.buttons["tabs.select.Checks"].exists)
+        XCTAssertTrue(document.exists)
+    }
+
+    func testLongHistoryStartsAtLatestAndPreservesTheDraft() {
+        launch("--fixture-scale")
+        let last = app.staticTexts["Calendar item 100000 passed."]
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let draft = app.descendants(matching: .any)["turn.prompt"].firstMatch
+        draft.tap()
+        draft.typeText("My next change")
+        capture("Latest")
+        for _ in 0..<3 {
+            if app.buttons["history.first"].isHittable { break }
+            app.swipeDown(velocity: .fast)
+        }
+        tap("history.first")
+        capture("Requested")
+        let first = app.staticTexts["Calendar item 1 passed."]
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        capture("Beginning")
+        app.buttons["Go to latest"].tap()
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(draft.value as? String, "My next change")
+        capture("Returned")
+    }
+}
+#endif

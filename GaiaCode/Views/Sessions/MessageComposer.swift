@@ -135,7 +135,7 @@ struct MessageComposer<Options: View>: View {
                 #if os(iOS)
                 if let voice, width == .compact && !compact { callButton(voice) }
                 if width == .compact, let context {
-                    CodeContextIndicator(session: context) { if !compact { focused = false } }.padding(.horizontal, 4)
+                    CodeContextIndicator(session: context) { if !compact { focused = false } }
                 }
                 if !compact && focused && width == .compact && intent != .ask { hideKeyboard }
                 #endif
@@ -148,10 +148,10 @@ struct MessageComposer<Options: View>: View {
             if !compact {
                 HStack(spacing: 2) {
                     options()
-                    if width != .compact, let context {
-                        CodeContextIndicator(session: context) { if !compact { focused = false } }.padding(.leading, 6)
-                    }
                     Spacer(minLength: 0)
+                    if width != .compact, let context {
+                        CodeContextIndicator(session: context) { if !compact { focused = false } }
+                    }
                     if let voice, width != .compact { callButton(voice) }
                     #if os(iOS)
                     if focused && (width != .compact || intent == .ask) { hideKeyboard }
