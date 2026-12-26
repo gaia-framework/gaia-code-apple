@@ -30,6 +30,7 @@ final class SessionPanes {
     private(set) var tab = Pane.history
     private var conversation = Pane.history
     var inspecting = false
+    let historyWindow = ConversationWindow()
     let discussion: SideDiscussionViewModel
     let coding: CodingTurnModel
     var files = SessionFiles()

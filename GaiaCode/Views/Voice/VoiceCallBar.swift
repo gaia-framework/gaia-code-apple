@@ -10,7 +10,9 @@ struct VoiceCallBar: View {
     let permissions: CodeSession.Permissions?
     var returnToChat: (() -> Void)?
     var cancel: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var settings = false
+    @State private var commands = false
     @State private var typing = false
     @FocusState private var editing: Bool
 
@@ -19,7 +21,7 @@ struct VoiceCallBar: View {
     }
 
     private var title: String {
-        guard let model, let choice = speech.preferences.call else { return "Saved calls" }
+        guard let model, let choice = speech.callingChoice else { return "Saved calls" }
         let voice = model.voices.first { $0.id == choice.voice }?.label ?? choice.voice
         return "\(model.label) · \(voice)"
     }
@@ -37,9 +39,8 @@ struct VoiceCallBar: View {
                     HStack {
                         Label(problem, systemImage: "exclamationmark.triangle")
                             .font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Dismiss", systemImage: "xmark") { call.error = nil }
-                            .labelStyle(.iconOnly)
+                        Spacer(minLength: 0)
+                        icon("Dismiss", symbol: "xmark") { call.error = nil }
                     }
                 }
             }
@@ -48,8 +49,11 @@ struct VoiceCallBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.accentColor.opacity(0.065))
             .sheet(isPresented: $settings) { CodeSettingsView(model: speech) }
+            .popover(isPresented: $commands) {
+                VoiceCommandGuide(microphoneOnly: model?.textInput != true)
+            }
             .onChange(of: call.active) {
-                if !call.active { editing = false; typing = false }
+                if !call.active { editing = false; typing = false; commands = false }
             }
             .privacySensitive()
             Divider()
@@ -57,43 +61,52 @@ struct VoiceCallBar: View {
     }
 
     @ViewBuilder private var setup: some View {
-        HStack {
+        HStack(spacing: 4) {
             Label(title, systemImage: "headphones")
-                .font(.callout.weight(.semibold)).lineLimit(1)
+                .font(.callout.weight(.semibold)).lineLimit(2)
+                .help(title)
             Spacer(minLength: 4)
-            Button("Settings", systemImage: "gearshape") { settings = true }
+            icon("Settings", symbol: "gearshape") { settings = true }
                 .accessibilityIdentifier("voice.settings")
-                .labelStyle(.iconOnly)
-            Button("Close voice controls", systemImage: "xmark") {
+            icon("Close voice controls", symbol: "xmark") {
                 call.preparing = false
                 speech.stop()
                 cancel?()
             }
             .accessibilityIdentifier("voice.close")
-            .labelStyle(.iconOnly)
         }
-        .buttonStyle(.borderless)
-        .controlSize(.large)
 
-        if let model, let choice = speech.preferences.call {
-            Text("“Code task,” followed by a request, submits work with current permissions. GAIA shares task history and input with \(SpeechOptions.displayName(model.provider)) and saves transcripts and assistant audio.")
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            if permissions?.active == true {
-                Text([permissions?.debug == true ? "Session debugging on" : nil,
-                      permissions?.autoApprove == true ? "Eligible tools auto-approved" : nil]
-                    .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption.weight(.semibold))
+        if let model, let choice = speech.callingChoice {
+            // Keep Start and Close reachable even in a short window at larger text sizes.
+            ViewThatFits(in: .vertical) {
+                disclosure(model).fixedSize(horizontal: false, vertical: true)
+                ScrollView { disclosure(model) }
+                    .scrollIndicators(.visible)
             }
-            HStack {
-                helpMenu
-                Spacer()
+            .frame(maxHeight: typeSize.isAccessibilitySize ? 132 : 108, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                commandButton(compact: typeSize >= .xLarge)
+                    #if os(iOS)
+                    .controlSize(.large)
+                    #endif
+                Spacer(minLength: 0)
                 Button("Start call", systemImage: "phone.fill") {
                     speech.startCall(call, choice: choice)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(call.loading || speech.call?.busy == true)
+                #if os(iOS)
+                .controlSize(.large)
+                #endif
+                .layoutPriority(1)
+                .disabled(call.loading || speech.loading || speech.call?.busy == true)
                 .accessibilityIdentifier("voice.start")
+            }
+        } else if speech.loading {
+            ProgressView("Loading voices…").controlSize(.small)
+        } else if speech.status != nil {
+            Button("Retry loading voices", systemImage: "arrow.clockwise") {
+                Task { await speech.reload() }
             }
         } else if let catalog = speech.catalog, !SpeechOptions(catalog.calls).providers.isEmpty {
             Text("Your voice provider is unavailable. Choose another provider in Settings to start a call.")
@@ -104,48 +117,93 @@ struct VoiceCallBar: View {
         }
     }
 
-    private var helpMenu: some View {
-        Menu("Voice commands", systemImage: "questionmark.circle") {
-            Text("“Code task,” then your request, starts work.")
-            Text("“Code status” asks for progress.")
-            Text("“Code answer,” then your reply, answers a pending question.")
-            Text("Say “Approve” or “Reject” with the exact confirmation phrase when prompted for a tool.")
-            Text("Publication requires on-screen approval.")
-            if model?.textInput != true { Text("This model only accepts microphone input.") }
+    private func icon(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .labelStyle(.iconOnly)
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                #else
+                .frame(minWidth: 28, minHeight: 28)
+                #endif
+                .contentShape(Rectangle())
         }
-        .font(.callout)
+        .buttonStyle(.borderless)
+        .help(title)
+    }
+
+    private func disclosure(_ model: CodeSpeech.Model) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("“Code task” starts work with current permissions. \(SpeechOptions.displayName(model.provider)) receives task history and input. GAIA saves transcripts and assistant audio.")
+                .font(.subheadline)
+            if permissions?.active == true {
+                Text([permissions?.debug == true ? "Session debugging on" : nil,
+                      permissions?.autoApprove == true ? "Eligible tools auto-approved" : nil]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption.weight(.semibold))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func commandButton(compact: Bool) -> some View {
+        Button { commands = true } label: {
+            if compact {
+                Label("Voice commands", systemImage: "questionmark.circle").labelStyle(.iconOnly)
+            } else {
+                Label("Voice commands", systemImage: "questionmark.circle")
+                    .font(.callout).multilineTextAlignment(.leading)
+            }
+        }
+        .accessibilityIdentifier("voice.commands")
         .help("Voice commands")
     }
 
     private var active: some View {
-        HStack(spacing: 8) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                status.fixedSize()
+                Spacer(minLength: 0)
+                controls.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                status
+                controls.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
+    private var status: some View {
+        HStack(spacing: 6) {
             if call.state == .connecting || call.state == .ending {
-                ProgressView().controlSize(.small)
+                ProgressView().controlSize(.small).accessibilityHidden(true)
             } else {
                 Image(systemName: call.muted ? "mic.slash.fill" : "waveform")
                     .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
             }
             Text(call.muted && call.state == .listening ? "Muted" : call.state.rawValue)
                 .font(.callout.weight(.medium))
-                .lineLimit(1)
                 .accessibilityIdentifier("voice.state")
-            Spacer(minLength: 0)
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 6) {
             if let returnToChat {
                 Button("Open conversation", systemImage: "bubble.left") { returnToChat() }
                     .labelStyle(.iconOnly)
                     .accessibilityIdentifier("voice.conversation")
                     .help("Open conversation")
             } else {
-                helpMenu
-                    .labelStyle(.iconOnly)
-                    .menuIndicator(.hidden)
-                    .frame(minWidth: 32)
+                commandButton(compact: true)
                 if model?.textInput == true {
-                    Button("Type to call", systemImage: typing ? "keyboard.chevron.compact.down" : "keyboard") {
+                    let keyboardLabel = typing ? "Hide call keyboard" : "Type to call"
+                    Button(keyboardLabel, systemImage: typing ? "keyboard.chevron.compact.down" : "keyboard") {
                         typing.toggle()
-                        editing = typing
                     }
                     .labelStyle(.iconOnly)
+                    .help(keyboardLabel)
                     .accessibilityIdentifier("voice.keyboard")
                     .disabled(call.state != .listening)
                 }
@@ -169,6 +227,7 @@ struct VoiceCallBar: View {
         .buttonStyle(.bordered)
         #if os(iOS)
         .controlSize(.large)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         #else
         .controlSize(.regular)
         #endif
@@ -182,6 +241,7 @@ struct VoiceCallBar: View {
                     .lineLimit(1...3)
                     .textFieldStyle(.roundedBorder)
                     .focused($editing)
+                    .onAppear { editing = true }
                     .disabled(call.pendingText != nil)
                     .accessibilityIdentifier("voice.text")
                 Button("Send to call", systemImage: "arrow.up") {
@@ -192,6 +252,9 @@ struct VoiceCallBar: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.circle)
+                #if os(iOS)
+                .controlSize(.large)
+                #endif
                 .disabled(!call.canSend)
                 .accessibilityIdentifier("voice.send")
             }
@@ -202,5 +265,44 @@ struct VoiceCallBar: View {
                     .foregroundStyle(length > 4000 ? Color.red : .secondary)
             }
         }
+    }
+}
+
+/// A menu of static text clips the longer commands and reads as disabled actions.
+private struct VoiceCommandGuide: View {
+    let microphoneOnly: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Voice commands").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("voice.commands.done")
+            }
+            .padding()
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("**“Code task,”** then your request, starts work.")
+                    Text("**“Code status”** asks for progress.")
+                    Text("**“Code answer,”** then your reply, answers a pending question.")
+                    Text("Say **“Approve”** or **“Reject”** with the exact confirmation phrase when prompted for a tool.")
+                    Text("Publication requires on-screen approval.")
+                    if microphoneOnly { Text("This model only accepts microphone input.") }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+        }
+        .buttonStyle(.automatic)
+        .controlSize(.regular)
+        #if os(macOS)
+        .frame(width: 340, height: 330)
+        #else
+        .presentationDetents([.medium, .large])
+        #endif
     }
 }

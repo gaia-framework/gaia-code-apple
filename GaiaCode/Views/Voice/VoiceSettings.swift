@@ -21,27 +21,50 @@ struct CodeSettingsButton: View {
 struct CodeSettingsView: View {
     @Bindable var model: CodeSpeechSettings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var theme: some View {
+        Picker("Theme", selection: $model.preferences.theme) {
+            ForEach(CodeTheme.allCases, id: \.self) { mode in
+                Text(mode.rawValue.capitalized).tag(mode)
+            }
+        }
+    }
+
+    private func detail(_ label: LocalizedStringKey, _ value: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(label).fixedSize()
+                Spacer(minLength: 8)
+                Text(verbatim: value).foregroundStyle(.secondary).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label)
+                Text(verbatim: value).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Connection") {
-                    LabeledContent("Account", value: model.catalog?.account ?? "Paired account")
-                        .accessibilityElement(children: .combine)
+                    detail("Account", model.catalog?.account ?? "Paired account")
                         .accessibilityIdentifier("voice.account")
-                    LabeledContent("Server", value: model.server)
+                    detail("Server", model.server)
                         .textSelection(.enabled)
                     if let expiration = model.workspace?.expiration {
-                        LabeledContent("Current access", value: expiration.formatted(date: .abbreviated, time: .shortened))
+                        detail("Access expires", expiration.formatted(date: .abbreviated, time: .shortened))
                     }
                 }
                 Section("Appearance") {
-                    Picker("Theme", selection: $model.preferences.theme) {
-                        ForEach(CodeTheme.allCases, id: \.self) { mode in
-                            Text(mode.rawValue.capitalized).tag(mode)
-                        }
+                    if typeSize >= .xxLarge {
+                        theme.pickerStyle(.menu)
+                    } else {
+                        theme.pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                 }
                 if let catalog = model.catalog {
                     VoiceChoices(title: "Read aloud", key: "read", options: SpeechOptions(catalog.tts),
@@ -62,6 +85,12 @@ struct CodeSettingsView: View {
                     }
                 } footer: {
                     Text("Choices apply on this device. Read aloud sends a saved answer to your selected speech provider.")
+                    if let choice = model.callingChoice,
+                       let current = model.catalog?.calls.first(where: { $0.id == choice.id }) {
+                        Text(current.textInput == true
+                             ? "Calls support speech and typed messages."
+                             : "Calls with this model require microphone input.")
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -72,7 +101,9 @@ struct CodeSettingsView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("voice.settings.done")
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("voice.settings.done")
                 }
             }
         }
@@ -106,6 +137,8 @@ struct VoiceChoices: View {
                     }
                 }
                 .accessibilityIdentifier("voice.\(key).provider")
+                .accessibilityLabel("\(title), provider")
+                .accessibilityValue(Text(verbatim: SpeechOptions.displayName(selected.provider)))
                 Picker("Model", selection: Binding(get: { selected.id }, set: { id in
                     guard id != selected.id else { return }
                     selection = models.first { $0.id == id }?.choice()
@@ -115,6 +148,8 @@ struct VoiceChoices: View {
                     }
                 }
                 .accessibilityIdentifier("voice.\(key).model")
+                .accessibilityLabel("\(title), model")
+                .accessibilityValue(Text(verbatim: current.label))
                 Picker("Voice", selection: Binding(get: { selected.voice }, set: {
                     selection = current.choice(voice: $0)
                 })) {
@@ -123,6 +158,8 @@ struct VoiceChoices: View {
                     }
                 }
                 .accessibilityIdentifier("voice.\(key).voice")
+                .accessibilityLabel("\(title), voice")
+                .accessibilityValue(Text(verbatim: current.voices.first(where: { $0.id == selected.voice })?.label ?? selected.voice))
             } else if let selected = selection, !options.providers.isEmpty {
                 Text("\(SpeechOptions.displayName(selected.provider)) is unavailable.")
                     .foregroundStyle(.secondary)

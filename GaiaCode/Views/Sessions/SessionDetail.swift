@@ -48,7 +48,7 @@ struct SessionDetail: View {
     }
 
     private func closeTab(_ choice: InspectorTab) {
-        let last = panes.files.openTabs.count == 1
+        let last = (canBrowse ? panes.files.openTabs.count : panes.files.tools.count) == 1
         panes.files.closeTool(choice)
         if last {
             panes.inspecting = false
@@ -84,11 +84,12 @@ struct SessionDetail: View {
                 let visible = showsReview && visibleTool == .terminal
                 Group {
                     if catalog.allowsShell(session) {
-                        TerminalSheet(workspace: workspace, id: id, catalog: catalog, presented: visible,
+                        TerminalSheet(workspace: workspace, id: id, catalog: catalog, presented: visible && tool == nil,
                                       detach: { closeTab(.terminal) })
                     } else {
                         RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: .command,
-                                   files: panes.files, inline: true, openFile: { _, _ in })
+                                   files: panes.files, inline: true, presented: visible && tool == nil,
+                                   openFile: { _, _ in })
                     }
                 }
                 .frame(width: size)
@@ -166,7 +167,11 @@ struct SessionDetail: View {
                 } else {
                     Picker("Session pane", selection: Binding(get: { panes.tab }, set: panes.select)) {
                         Label("Activity", systemImage: "clock").tag(Pane.history)
-                        if !split { Label(paneName, systemImage: "doc.on.doc").tag(Pane.changes) }
+                        if !split {
+                            // Side chat is already named in the tab strip beside the other tools.
+                            Label(visibleTool == .side ? "Workspace" : paneName, systemImage: "doc.on.doc")
+                                .tag(Pane.changes)
+                        }
                         if catalog.sideChat == true {
                             Label("Discuss", systemImage: "text.bubble").tag(Pane.side)
                         }
@@ -256,7 +261,8 @@ struct SessionDetail: View {
                 VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
                              permissions: item.permissions)
             }
-            SessionHistory(item: item, api: workspace.sessions, openFile: canBrowse ? showFile : nil,
+            SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
+                           openFile: canBrowse ? showFile : nil,
                            showsControls: codingAvailable,
                            insert: codingAvailable && panes.coding.retry == nil && !panes.coding.busy ? addToDraft : nil)
             if codingAvailable {
@@ -454,7 +460,7 @@ struct SessionDetail: View {
                     let debugOnly = shell && !catalog.allowsCommand(session)
                     let title = debugOnly ? "Debugger" : (shell ? "Terminal" : "Run command")
                     Button(title, systemImage: debugOnly ? "ladybug" : "terminal") {
-                        if canShowAlongside { openTab(.terminal) }
+                        if canShowAlongside || panes.files.tools.contains(.terminal) { openTab(.terminal) }
                         else { present(shell ? .shell : .command) }
                     }.keyboardShortcut("`")
                 }

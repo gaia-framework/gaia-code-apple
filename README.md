@@ -124,7 +124,8 @@ On supported models, its keyboard button lets you type to the voice
 assistant separately from your coding draft. Live transcripts appear
 beside task updates. The controls stay available as you open Files,
 switch to Changes or use the terminal. You can still answer questions
-and review tool approvals on screen. Use these phrases during a call.
+and review tool approvals on screen. Open **Voice commands** for examples
+before or during a call.
 
 - “Code task, check the calendar” submits work with the current task
   permissions. Activity opens when GAIA creates the task and the call continues.
@@ -245,18 +246,24 @@ or session, right-click on Mac, or open its **…** menu. Rename a project,
 pin a session or choose **Move to project**. Servers that advertise session
 renaming also let you edit a session title while the agent is working.
 
-When the agent asks a question, tap **Reply requested** to choose a suggestion,
-write a reply, or skip. Choosing a suggestion fills the reply field so you
-can edit it before sending. You can also close the sheet and keep working.
-A reply after the turn finishes may start a follow-up. Skipping never starts
-one. **Activity** shows answered and skipped questions. If sending loses
-its connection, the app checks the latest question before offering to retry.
+When the agent asks a question, open **Reply requested**. Choose a suggestion
+or write your own reply. Switching to a suggestion keeps your typed draft.
+Choose **Continue your draft** to return to it. Use the up arrow on iPhone
+or iPad, or **Send reply** on Mac (⌘Return), to send your choice.
+
+**Close** keeps the question and your draft in the current session. **Skip
+question** dismisses it without sending a reply. If you already chose or
+typed a reply, confirm before discarding it. A late reply may start a
+follow-up. Skipping never does. **Activity** shows answered and skipped
+questions. If the connection drops, the app checks the latest question
+before offering to retry.
 
 **Activity** opens automatically when you select a running session or one
 with a pending question. Expand **Working for** or **Worked for** to see
 progress and tool updates. The latest update stays visible during a run.
-**Show reasoning** appears only for public summaries provided by the server.
-Each summary expands independently at the point where it arrived.
+**Reasoning summary** appears when the server provides a public summary.
+Each summary expands independently at the point where it arrived. When a
+run has more than one, the cards show their order.
 Compaction markers remain in the turn history. Use **… → Inspect run details**
 to see status, times, model, run ID and any reported token counts.
 
@@ -284,8 +291,13 @@ does not approve a tool action.
 Send a follow-up from **Activity**. While the agent is running, the send
 control changes to **Queue follow-up**. Only one follow-up can be queued for
 that run. Its text appears above the keyboard until the server processes it.
-**Stop task** asks for confirmation. **Request changes** on the **Changes**
-tab still provides model selection and debugging options on supported hosts.
+**Stop task** asks for confirmation. If work is queued, **Stop both**
+cancels the current task and its follow-up. If the connection drops during
+Stop, GAIA Code checks the task before offering a retry. Expand **Stopped
+after** to review any recorded activity.
+
+**Request changes** on the **Changes** tab still provides model selection
+and debugging options on supported hosts.
 
 **Changes** opens the branch diff. Select a comparison, then expand a file for original
 and current line numbers. Use the comment button on a current branch line
@@ -309,6 +321,7 @@ Activity starts at the latest messages. Scroll up to reach earlier messages,
 or use **Earlier messages** and **Newer messages** at the page boundaries.
 **First message** lets you jump directly to the beginning of a long session.
 The down arrow returns to the latest reply. Switching pages keeps your draft.
+If a page fails to load, choose **Retry** to request that page again.
 Use **Earlier voice messages** inside **Call history** for longer recordings.
 
 Use **+** in the inspector to open **Changes**, **Checks**, **Files**,

@@ -67,8 +67,15 @@ struct TerminalSheet: View {
                 }
             }
         }
-        .onChange(of: presented) { if !presented { focused = false } }
-        .task(id: presented) {
+        .onChange(of: presented) {
+            if !presented {
+                focused = false
+                confirming = false
+            }
+        }
+        // A rapid tab switch must not cancel an in-flight shell open and race
+        // its replacement. The separate read loop still stops when hidden.
+        .task(id: presented || busy) {
             if presented && lease == nil && problem == nil { await connect() }
         }
         .task(id: ready ? generation : nil) {
@@ -155,7 +162,8 @@ struct TerminalSheet: View {
                 if showsInput {
                     Button("Ctrl+C") { Task { await send(interrupt: true) } }
                         .disabled(!ready)
-                        .keyboardShortcut(".", modifiers: .command)
+                        .keyboardShortcut(ready && (focused || detach == nil)
+                                          ? KeyboardShortcut(".", modifiers: .command) : nil)
                         .accessibilityLabel("Interrupt command")
                         .help("Interrupt command")
                 }
@@ -213,7 +221,9 @@ struct TerminalSheet: View {
                 && (opened.debugOnly == true || debugging || opened.debug?.state.active == true)
             lease = opened
             problem = nil
-            focused = presented && !debugging
+            // A retained tab must not take focus back from the chat composer
+            // when a delayed connection completes.
+            focused = detach == nil && presented && !debugging
         } catch is CancellationError {
             return
         } catch {
@@ -317,7 +327,7 @@ struct TerminalSheet: View {
     }
 
     private func close() async {
-        guard !busy, let current = lease else { return }
+        guard presented, !busy, let current = lease else { return }
         busy = true
         generation = UUID()
         defer { busy = false }

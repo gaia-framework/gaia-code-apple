@@ -11,6 +11,7 @@ struct RemoteTool: View {
     @State private var snapshot: CodeSession?
     let files: SessionFiles
     var inline = false
+    var presented = true
     let openFile: (String, CodeSession) -> Void
     @StateObject private var mergeBrowser = CodeFileBrowser()
     @State private var merge: CodeMergePreview?
@@ -55,7 +56,15 @@ struct RemoteTool: View {
                 }
             }
         }
-        .task { await load() }
+        .onChange(of: presented) {
+            if !presented {
+                editingCommand = false
+                confirmRun = false
+            }
+        }
+        .task(id: presented || busy) {
+            if presented && snapshot == nil { await load() }
+        }
         .task(id: workspace.expiresAt) {
             guard let expiry = workspace.expiration else { return }
             while expiry > Date(), !Task.isCancelled {
@@ -227,7 +236,7 @@ struct RemoteTool: View {
     }
 
     private func run(in snapshot: CodeSession) async {
-        guard !busy && !needsRefresh else { return }
+        guard presented, !busy && !needsRefresh else { return }
         busy = true
         result = nil
         defer { busy = false }

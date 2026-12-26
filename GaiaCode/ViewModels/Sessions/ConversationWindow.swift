@@ -21,7 +21,15 @@ final class ConversationWindow {
     }
 
     private(set) var loading: Direction?
-    private(set) var failure: String?
+    private(set) var failedDirection: Direction?
+    var failure: String? {
+        switch failedDirection {
+        case .older: "Couldn’t load earlier messages."
+        case .newer: "Couldn’t load newer messages."
+        case .beginning: "Couldn’t load the first message."
+        case nil: nil
+        }
+    }
     private(set) var jump: Jump?
     private var retained: Slice?
     @ObservationIgnored private var request = UUID()
@@ -36,18 +44,27 @@ final class ConversationWindow {
         guard let retained, retained.end <= session.turnCount else { return tail }
         // A live request may update the final summary in place. Replace
         // overlapping values without changing indices or disclosure identity.
-        guard retained.end >= tail.start else { return retained }
-        let offset = max(0, tail.start - retained.start)
-        guard offset + tail.turns.count <= Self.limit else { return retained }
-        return Slice(start: min(retained.start, tail.start),
-                     turns: retained.turns.prefix(offset) + tail.turns)
+        guard retained.end >= tail.start, tail.end > retained.start else { return retained }
+        // Keep the reader’s page when a growing tail would push the oldest
+        // turns out. Still refresh the overlapping portion of the live answer.
+        let start = max(retained.start, tail.start)
+        let end = tail.end - retained.start <= Self.limit ? tail.end : retained.end
+        guard start < end else { return retained }
+        var refreshed = retained.turns
+        refreshed.replaceSubrange((start - retained.start)..<(min(end, retained.end) - retained.start),
+                              with: tail.turns[(start - tail.start)..<(end - tail.start)])
+        return Slice(start: retained.start, turns: refreshed)
     }
 
     func latest() {
         cancel()
         retained = nil
-        failure = nil
+        failedDirection = nil
         jump = Jump(turn: nil, alignTop: false)
+    }
+
+    func dismissFailure() {
+        failedDirection = nil
     }
 
     func cancel() {
@@ -66,7 +83,7 @@ final class ConversationWindow {
         let token = UUID()
         request = token
         loading = direction
-        failure = nil
+        failedDirection = nil
         defer { if request == token { loading = nil } }
         let from = direction == .beginning ? 0 : (forward ? current.end : max(0, current.start - Self.pageSize))
         let to = from + min(Self.pageSize, (forward || direction == .beginning ? session.turnCount : current.start) - from)
@@ -103,7 +120,7 @@ final class ConversationWindow {
             }
         } catch {
             if request == token && !Task.isCancelled {
-                failure = "Couldn’t load more messages. Try again."
+                failedDirection = direction
             }
         }
     }

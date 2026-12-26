@@ -5,13 +5,12 @@ import SwiftUI
 struct SessionHistory: View {
     let item: CodeSession
     let api: CodeSessionsClient
+    let window: ConversationWindow
     let openFile: ((String) -> Void)?
 
     var showsControls = false
     var insert: ((String) -> Void)?
     @Environment(\.codeSpeech) private var speech
-
-    @State private var window = ConversationWindow()
 
     private var call: VoiceCallModel? {
         guard let call = speech?.call, call.sessionID == item.id else { return nil }
@@ -39,29 +38,68 @@ struct SessionHistory: View {
         }
     }
 
+    #if os(iOS)
+    private var hitSize: CGFloat { 44 }
+    #else
+    private var hitSize: CGFloat { 28 }
+    #endif
+
     private func navigation(_ direction: ConversationWindow.Direction, page: ConversationWindow.Slice) -> some View {
         let older = direction == .older
-        return VStack(spacing: 6) {
+        let label = older ? "Earlier messages" : "Newer messages"
+        let boundary = Button { load(direction) } label: {
             HStack {
-                Button(older ? "Earlier messages" : "Newer messages", systemImage: older ? "arrow.up" : "arrow.down") {
-                    load(direction)
-                }
-                .accessibilityIdentifier(older ? "history.older" : "history.newer")
+                Label(label, systemImage: older ? "arrow.up" : "arrow.down")
                 if window.loading == direction { ProgressView().controlSize(.small) }
-                Spacer()
-                if older && page.start > 40 {
-                    Button("First message") { load(.beginning) }
-                        .accessibilityIdentifier("history.header.first")
-                }
             }
-            .disabled(window.loading != nil)
-            if let failure = window.failure {
-                Text(failure).foregroundStyle(.secondary)
+            .frame(minHeight: hitSize)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(older ? "history.older" : "history.newer")
+        let first = Button { load(.beginning) } label: {
+            Text("First message").frame(minHeight: hitSize).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("history.header.first")
+
+        return Group {
+            if older && page.start > 40 {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { boundary; Spacer(minLength: 0); first }
+                    VStack(alignment: .leading, spacing: 0) { boundary; first }
+                }
+            } else {
+                boundary
             }
         }
         .font(.callout)
         .buttonStyle(.borderless)
-        .padding(.vertical, 6)
+        .disabled(window.loading != nil)
+        .textSelection(.disabled)
+    }
+
+    @ViewBuilder private var pageStatus: some View {
+        if let direction = window.failedDirection, let message = window.failure {
+            HStack(spacing: 8) {
+                Text(message).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button { load(direction) } label: {
+                    Text("Retry").frame(minHeight: hitSize).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("history.retry")
+                Button { window.dismissFailure() } label: {
+                    Label("Dismiss", systemImage: "xmark").labelStyle(.iconOnly)
+                        .frame(width: hitSize, height: hitSize).contentShape(Rectangle())
+                }
+            }
+            .font(.callout)
+            .buttonStyle(.borderless)
+            .padding(.horizontal)
+            .background(.bar)
+            .onAppear { AccessibilityNotification.Announcement(message).post() }
+        } else if window.loading == .beginning {
+            ProgressView("Loading first message…").controlSize(.small)
+                .frame(maxWidth: .infinity).padding(8).background(.bar)
+        }
     }
 
     var body: some View {
@@ -69,16 +107,18 @@ struct SessionHistory: View {
         let latest = page.end == item.turnCount
         let revision = Revision(version: latest ? item.version : -1, voiceCount: call?.messages.count ?? 0,
                                 expanded: call?.historyExpanded ?? false, callBusy: call?.busy == true)
-        let firstAction: (() -> Void)? = page.start > 0 ? { load(.beginning) } : nil
+        let firstAction: (() -> Void)? = page.start > 0 && window.loading == nil ? { load(.beginning) } : nil
         let latestAction: (() -> Void)? = latest ? nil : { window.latest() }
         ReadingTimeline(revision: revision, keepPositionOnResize: true, jump: window.jump,
-                        loadEdge: { load($0) }, jumpToFirst: firstAction, returnToLatest: latestAction) {
+                        loadEdge: { if window.failure == nil { load($0) } },
+                        jumpToFirst: firstAction, returnToLatest: latestAction) {
             timelineRows(page, latest: latest)
                 .frame(maxWidth: 780, alignment: .leading)
                 .textSelection(.enabled)
                 .padding()
                 .frame(maxWidth: .infinity)
         }
+        .safeAreaInset(edge: .top, spacing: 0) { pageStatus }
         .onDisappear {
             window.cancel()
             speech?.stop(for: item.id)
@@ -110,6 +150,20 @@ struct SessionHistory: View {
         }
     }
 
+    static func showsOutcome(_ item: CodeSession, latest: CodeSession.Turn?) -> Bool {
+        switch item.state {
+        case "stopped":
+            return latest?.activity?.status == "stopped"
+                || CodeTurnView.isStopNotice(latest?.summary) || CodeTurnView.isStopNotice(item.message)
+        case "failed":
+            // CodeState may carry a pending action instead of the failure.
+            return item.approval == nil && item.question == nil && item.compaction?.state != "compacting"
+                && latest?.activity?.status == "failed"
+        default:
+            return false
+        }
+    }
+
     @ViewBuilder private func latestRows(_ page: ConversationWindow.Slice) -> some View {
         // Keep the live turn eagerly measured. Late diffs should
         // not move the disclosure behind the navigation bar.
@@ -119,15 +173,16 @@ struct SessionHistory: View {
                 .id(page.end - 1)
         }
         if let message = item.message, !message.isEmpty, message != page.turns.last?.summary,
+           !(CodeTurnView.isStopNotice(message) && (page.turns.last?.activity?.status == "stopped"
+               || CodeTurnView.isStopNotice(page.turns.last?.summary))),
            !item.isActive || page.turns.last?.activity == nil {
             CodeMessage(message)
         } else if page.turns.isEmpty && !item.isActive {
             Text("No messages yet.").foregroundStyle(.secondary)
         }
-        // A terminal activity already names the outcome and elapsed time.
-        let outcomeShown = (item.state == "stopped" || item.state == "failed")
-            && page.turns.last?.activity?.status == item.state
-        if !outcomeShown && (!showsControls || !item.isActive) { CodeState(item: item) }
+        if (!showsControls || !item.isActive) && !Self.showsOutcome(item, latest: page.turns.last) {
+            CodeState(item: item).accessibilityIdentifier("history.sessionStatus")
+        }
         if let call, let speech {
             VoiceTranscript(call: call, speech: speech, insert: insert)
         }

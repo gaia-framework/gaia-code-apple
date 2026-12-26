@@ -10,12 +10,35 @@ final class ConversationWindowTests: XCTestCase {
         return ["history": turns, "historyStart": start, "historyTotal": total]
     }
 
-    private func snapshot(_ total: Int) throws -> CodeSession {
-        var fields = page(max(0, total - 40), total)
+    private func snapshot(_ total: Int, start: Int? = nil, update: ((inout [[String: String]]) -> Void)? = nil) throws -> CodeSession {
+        var fields = page(start ?? max(0, total - 40), total)
+        if let update {
+            var turns = try XCTUnwrap(fields["history"] as? [[String: String]])
+            update(&turns)
+            fields["history"] = turns
+        }
         fields.merge(["id": "calendar", "title": "Calendar", "repository": "calendar", "branch": "main",
                       "host": "QA", "model": "Standard", "state": "review", "version": 8,
                       "updatedAt": "2026-01-01T00:00:00Z"]) { _, value in value }
         return try JSONDecoder().decode(CodeSession.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    func testStopBadgeStaysUnlessTheLatestMessageStatesTheOutcome() throws {
+        func showsOutcome(_ summary: String, message: String? = nil) throws -> Bool {
+            var fields: [String: Any] = [
+                "id": "calendar", "title": "Calendar", "repository": "calendar", "branch": "main",
+                "host": "QA", "model": "Standard", "state": "stopped", "version": 8,
+                "updatedAt": "2026-01-01T00:00:00Z", "history": [["summary": summary]]
+            ]
+            fields["message"] = message
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            let item = try JSONDecoder().decode(CodeSession.self, from: data)
+            return SessionHistory.showsOutcome(item, latest: item.history?.last)
+        }
+        XCTAssertFalse(try showsOutcome(""))
+        XCTAssertFalse(try showsOutcome("The calendar service stopped."))
+        XCTAssertTrue(try showsOutcome("Task stopped."))
+        XCTAssertTrue(try showsOutcome("", message: "Stopped"))
     }
 
     func testEveryTurnInOneHundredThousandCanBeVisitedWithThreeResidentPages() async throws {
@@ -77,6 +100,38 @@ final class ConversationWindowTests: XCTestCase {
         XCTAssertEqual(window.visible(in: next).start, 0)
         window.latest()
         XCTAssertEqual(window.visible(in: next).turns.last?.summary, "Answer 100001")
+    }
+
+    func testFullWindowRefreshesOverlappingAnswerWhenNewTurnArrives() async throws {
+        let session = try snapshot(160)
+        let window = ConversationWindow()
+        for start in [80, 40] {
+            await window.move(.older, in: session) { _, _ in
+                let data = try JSONSerialization.data(withJSONObject: self.page(start, 160))
+                return try JSONDecoder().decode(CodeSession.HistoryPage.self, from: data)
+            }
+        }
+        let next = try snapshot(161) { turns in turns[38]["summary"] = "Finished" }
+        let page = window.visible(in: next)
+        XCTAssertEqual(page.start, 40)
+        XCTAssertEqual(page.end, 160)
+        XCTAssertEqual(page.turns.last?.summary, "Finished")
+        window.latest()
+        XCTAssertEqual(window.visible(in: next).turns.last?.prompt, "Question 160")
+    }
+
+    func testPartialSnapshotDoesNotHideNewerPagesOrLoseFailedDirection() async throws {
+        let session = try snapshot(95, start: 0)
+        let window = ConversationWindow()
+        await window.move(.newer, in: session) { _, _ in throw URLError(.timedOut) }
+        XCTAssertEqual(window.failedDirection, .newer)
+        await window.move(.newer, in: session) { _, start in
+            XCTAssertEqual(start, 40)
+            let data = try JSONSerialization.data(withJSONObject: self.page(40, 95))
+            return try JSONDecoder().decode(CodeSession.HistoryPage.self, from: data)
+        }
+        XCTAssertNil(window.failure)
+        XCTAssertEqual(window.visible(in: session).turns.last?.prompt, "Question 79")
     }
 
     func testTabsDeduplicateRetainFilesAndRemoveRevokedTools() async {

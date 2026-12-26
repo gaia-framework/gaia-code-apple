@@ -744,6 +744,12 @@ final class ConversationUITests: XCTestCase {
         let app = launchActivity(running: true, lostStop: true)
         stopActivity(app, captureName: "LostStop")
         XCTAssertFalse(app.buttons["code.question"].exists)
+        let work = app.buttons["code.run.work"]
+        XCTAssertTrue(work.label.contains("Stopped after"), work.label)
+        XCTAssertFalse(app.staticTexts["Task stopped."].exists)
+        XCTAssertFalse(app.staticTexts["Stopped"].exists)
+        work.tap()
+        XCTAssertTrue(app.staticTexts["Testing meetings that cross midnight."].waitForExistence(timeout: 5))
     }
 
     private func stopActivity(_ app: XCUIApplication, queued: Bool = false, captureName: String) {
@@ -764,6 +770,8 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["turn.send"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.descendants(matching: .any)["turn.queued"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["turn.stop.failure"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["turn.failure"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["history.sessionStatus"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'wasn’t confirmed'")).firstMatch.exists)
         capture(app, captureName)
     }

@@ -38,7 +38,7 @@ final class CodingTurnModel {
     private(set) var busy = false
     private(set) var stopping = false
     private(set) var stopFailure: String?
-    private var submissionFailure: String?
+    private(set) var submissionFailure: String?
 
     var failure: String? { stopFailure ?? submissionFailure }
 
@@ -257,6 +257,11 @@ final class CodingTurnModel {
                 throw NetworkError.invalidResponse
             }
             receipt = result
+            // A confirmed new turn replaces the previous run. Queuing does not.
+            if !request.queued {
+                stopKey = nil
+                stopFailure = nil
+            }
             if prompt.utf8.elementsEqual(request.prompt.utf8) { draft = "" }
             clearDebug()
             choice = nil
@@ -323,10 +328,9 @@ final class CodingTurnModel {
 
             // A fresh stop acknowledges only this attempt. A replayed key can
             // return the current task after another attempt has already begun.
-            let sameAttempt = Snapshot(result).attempt == snapshot.attempt
-            let acknowledged = sameAttempt && ["stopping", "stopped"].contains(result.state)
-            guard resolvesStop(result, for: snapshot),
-                  acknowledged || (prior != nil && !sameAttempt) else {
+            let advanced = prior != nil && Snapshot(result).attempt != snapshot.attempt
+                && resolvesStop(result, for: snapshot)
+            guard result.acknowledgesStop(of: session) || advanced else {
                 throw NetworkError.invalidResponse
             }
 

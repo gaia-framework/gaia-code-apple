@@ -412,6 +412,62 @@ final class CodingTurnModelTests: XCTestCase {
         }
     }
 
+    func testStopWarningIgnoresStaleOrUnidentifiedUpdates() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let running = try session("running", version: 3, attempt: "first")
+        model.draft = "Preserve this"
+        await model.stop(running, using: api, catalog: catalog)
+        for unrelated in [try session("stopped", version: 3, attempt: "first"),
+                          try session("running", version: 4, attempt: "first"),
+                          try session("stopped", version: 4, attempt: " "),
+                          try session("stopped", version: 4, attempt: "first", target: "other"),
+                          try session("stopped", version: 4, attempt: "first", id: "other")] {
+            model.reconcile(unrelated, catalog: catalog)
+            XCTAssertNotNil(model.failure)
+        }
+        model.reconcile(try session("stopped", version: 4, attempt: "first"), catalog: catalog)
+        XCTAssertNil(model.failure)
+        XCTAssertNil(model.receipt)
+        XCTAssertEqual(model.draft, "Preserve this")
+    }
+
+    func testStopAndRefreshDoNotReplaceQueueRetryExplanation() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let running = try session("running", version: 3, attempt: "first")
+        model.draft = "Check the date"
+        let queued = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false))
+        await model.submit(queued, using: api, catalog: catalog)
+        let message = try XCTUnwrap(model.failure)
+        await model.stop(running, using: api, catalog: catalog)
+        XCTAssertNotNil(model.stopFailure)
+        XCTAssertEqual(model.submissionFailure, message)
+        model.reconcile(try session("stopped", version: 4, attempt: "first"), catalog: catalog)
+        XCTAssertNil(model.stopFailure)
+        XCTAssertEqual(model.failure, message)
+        XCTAssertEqual(model.retry?.id, queued.id)
+    }
+
+    func testStopWarningReplacesOldDenialAndEndsWithANewTurn() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let running = try session("running", version: 3, attempt: "first")
+        model.draft = "Check the date"
+        let queued = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false))
+        api.result = .failure(NetworkError.httpError(statusCode: 403, message: "Model unavailable"))
+        await model.submit(queued, using: api, catalog: catalog)
+        XCTAssertNil(model.retry)
+        api.result = .failure(URLError(.timedOut))
+        await model.stop(running, using: api, catalog: catalog)
+        XCTAssertNotNil(model.stopFailure)
+        XCTAssertEqual(model.failure, model.stopFailure)
+        let finished = try session(version: 4)
+        model.reconcile(finished, catalog: catalog)
+        let next = try XCTUnwrap(model.begin(finished, catalog: catalog, hasEdits: false))
+        api.result = .success(try session("running", version: 5, attempt: "second"))
+        await model.submit(next, using: api, catalog: catalog)
+        XCTAssertEqual(model.receipt?.attempt, "second")
+        XCTAssertNil(model.failure)
+    }
+
     func testStopRetryMayReturnANewerAttemptWithoutStoppingIt() async throws {
         let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
         let running = try session("running", version: 3, attempt: "one")

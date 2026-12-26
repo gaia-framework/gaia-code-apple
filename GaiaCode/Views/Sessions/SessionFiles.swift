@@ -43,6 +43,17 @@ struct FileTabStrip: View {
     @State private var availableWidth: CGFloat = 0
     @ScaledMetric(relativeTo: .callout) private var rowHeight: CGFloat = 26
 
+    private var canBrowse: Bool { available.contains(.files) }
+
+    private var selection: InspectorSelection {
+        canBrowse ? files.selection : .tool(available.contains(files.selectedTool) ? files.selectedTool : .changes)
+    }
+
+    private var visibleTools: [InspectorTab] {
+        let tools = files.tools.filter { available.contains($0) }
+        return tools.isEmpty && !canBrowse ? [.changes] : tools
+    }
+
     private var textWidth: CGFloat {
         let ideal: CGFloat = typeSize.isAccessibilitySize ? 164 : 142
         guard availableWidth > 0 else { return ideal }
@@ -54,36 +65,41 @@ struct FileTabStrip: View {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 4) {
-                        ForEach(files.tools, id: \.self) { tool in
+                        ForEach(visibleTools) { tool in
                             toolTab(tool).id(InspectorSelection.tool(tool))
                         }
-                        ForEach(files.tabs) { path in
-                            documentTab(path).id(InspectorSelection.file(path))
-                        }
-                        if files.preview != nil {
-                            browserTab.id(InspectorSelection.browser)
+                        if canBrowse {
+                            ForEach(files.tabs) { path in
+                                documentTab(path).id(InspectorSelection.file(path))
+                            }
+                            if files.preview != nil {
+                                browserTab.id(InspectorSelection.browser)
+                            }
                         }
                     }
                 }
                 .scrollIndicators(.hidden)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
-                .onChange(of: files.selection, initial: true) {
-                    reader.scrollTo(files.selection, anchor: .center)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    availableWidth = width
+                    reader.scrollTo(selection, anchor: .center)
+                }
+                .onChange(of: selection, initial: true) {
+                    reader.scrollTo(selection, anchor: .center)
                 }
             }
             Menu {
                 ForEach(available) { tool in
-                    Button(tool.rawValue, systemImage: tool.symbol) { activate(tool) }
+                    Button(tool.rawValue, systemImage: selection == .tool(tool) ? "checkmark" : tool.symbol) { activate(tool) }
                         .accessibilityIdentifier("tabs.add.\(tool.id)")
                 }
-                if files.preview != nil {
-                    Button("Browser", systemImage: "globe", action: files.presentBrowser)
+                if canBrowse && files.preview != nil {
+                    Button("Browser", systemImage: files.viewingBrowser ? "checkmark" : "globe", action: files.presentBrowser)
                 }
-                if !files.recent.isEmpty {
+                if canBrowse && !files.recent.isEmpty {
                     Menu("Open documents", systemImage: "doc.on.doc") {
                         ForEach(files.recent) { path in
                             Button { files.open(path.value) } label: {
-                                Label(path.value, systemImage: path == files.active ? "checkmark" : DocumentFormat(path.value).icon)
+                                Label(path.value, systemImage: selection == .file(path) ? "checkmark" : DocumentFormat(path.value).icon)
                             }
                         }
                     }
@@ -105,11 +121,12 @@ struct FileTabStrip: View {
     }
 
     private func toolTab(_ tool: InspectorTab) -> some View {
-        let selected = files.selection == .tool(tool)
+        let selected = selection == .tool(tool)
         return HStack(spacing: 0) {
             Button { activate(tool) } label: {
                 Label(tool.rawValue, systemImage: tool.symbol)
                     .lineLimit(1)
+                    .frame(maxWidth: textWidth)
                     .padding(.leading, 8)
                     .frame(minHeight: hitSize)
                     .contentShape(Rectangle())
@@ -127,6 +144,8 @@ struct FileTabStrip: View {
         return HStack(spacing: 0) {
             Button(action: files.presentBrowser) {
                 Label("Browser", systemImage: "globe")
+                    .lineLimit(1)
+                    .frame(maxWidth: textWidth)
                     .padding(.leading, 8)
                     .frame(minHeight: hitSize)
                     .contentShape(Rectangle())

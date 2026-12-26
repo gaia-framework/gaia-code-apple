@@ -758,6 +758,11 @@
                     turn["reasoningEffort"] = "low"
                 }
                 if running && stoppedActivity {
+                    if CommandLine.arguments.contains("--fixture-lost-stop") {
+                        // Older hosts can include the same notice in all three places.
+                        turn["summary"] = "Task stopped."
+                        result["message"] = "Stopped"
+                    }
                     result["attempt"] = "calendar-run"
                     result["state"] = "stopped"
                     result["review"] = nil
@@ -815,7 +820,8 @@
                 if !answered {
                     result["question"] = [
                         "id": "zone", "text": "Which time zone should the calendar use?",
-                        "options": ["Universal time", "Local time"]
+                        "options": CommandLine.arguments.contains("--fixture-free-reply")
+                            ? [] : ["Universal time", "Local time"]
                     ] as [String: Any]
                 }
                 if running { result["compaction"] = nil }

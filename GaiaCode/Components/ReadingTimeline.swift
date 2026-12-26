@@ -17,6 +17,11 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private struct Update: Equatable {
+        let revision: Revision
+        let jump: ConversationWindow.Jump?
+    }
+
     var body: some View {
         ScrollViewReader { reader in
             GeometryReader { viewport in
@@ -52,8 +57,15 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                 }
                 .timelineAnchors(keepPositionOnResize: keepPositionOnResize)
                 .modifier(TimelinePaging(load: loadEdge, followsLatest: $followsLatest))
-                .onChange(of: jump) {
-                    guard let jump else { return }
+                .onChange(of: Update(revision: revision, jump: jump), initial: true) { previous, current in
+                    // Paging onto the live tail changes both values. Preserve the last
+                    // visible turn instead of skipping the newly loaded replies.
+                    if previous.jump == current.jump && previous.revision != current.revision {
+                        if followsLatest && returnToLatest == nil { reader.scrollTo(space, anchor: .bottom) }
+                        return
+                    }
+                    // The initial callback restores the session's anchor after changing tabs.
+                    guard let jump = current.jump else { return }
                     if jump.turn == 0 && jump.alignTop {
                         reader.scrollTo(beginning, anchor: .top)
                     } else if let turn = jump.turn {
@@ -82,9 +94,6 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     }
                 }
                 #endif
-                .onChange(of: revision) {
-                    if followsLatest && returnToLatest == nil { reader.scrollTo(space, anchor: .bottom) }
-                }
                 .overlay(alignment: .bottomTrailing) {
                     if !followsLatest || returnToLatest != nil {
                         HStack(spacing: 8) {
@@ -106,6 +115,9 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                         }
                         .labelStyle(.iconOnly)
                         .buttonBorderShape(.circle)
+                        #if os(iOS)
+                        .controlSize(.large)
+                        #endif
                         .padding(8)
                     }
                 }

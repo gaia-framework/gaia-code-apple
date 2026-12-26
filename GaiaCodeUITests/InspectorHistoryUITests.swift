@@ -72,6 +72,40 @@ final class InspectorHistoryUITests: XCTestCase {
         XCTAssertTrue(document.exists)
     }
 
+    func testHiddenTerminalReleasesKeyboardAndKeepsUnsentLine() {
+        launch("--fixture-browser")
+        let split = app.buttons["Show changes alongside"]
+        if split.exists { split.tap() }
+        else { app.segmentedControls.buttons["Changes"].firstMatch.tap() }
+        choose("Terminal")
+        let input = app.textFields["Enter a line"]
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        input.tap()
+        input.typeText("echo unsent")
+        choose("Checks")
+        XCTAssertTrue(app.buttons["tabs.select.Checks"].wait(for: \.isSelected, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 6))
+        choose("Terminal")
+        XCTAssertTrue(input.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertEqual(input.value as? String, "echo unsent")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    func testClosingSourceTabKeepsActiveBrowser() {
+        launch("--fixture-browser")
+        app.buttons["Files"].firstMatch.tap()
+        let source = app.buttons["launch.html"]
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        source.tap()
+        tap("browser.run")
+        let preview = app.descendants(matching: .any)["browser.preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        tap("tabs.close.launch.html")
+        XCTAssertTrue(app.buttons["tabs.select.launch.html"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tabs.browser"].isSelected)
+        XCTAssertTrue(preview.exists)
+    }
+
     func testLongHistoryStartsAtLatestAndPreservesTheDraft() {
         launch("--fixture-scale")
         let last = app.staticTexts["Calendar item 100000 passed."]
@@ -89,6 +123,10 @@ final class InspectorHistoryUITests: XCTestCase {
         let first = app.staticTexts["Calendar item 1 passed."]
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
         capture("Beginning")
+        app.segmentedControls.buttons["Changes"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tabs.open"].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["Activity"].firstMatch.tap()
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
         app.buttons["Go to latest"].tap()
         XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertEqual(draft.value as? String, "My next change")

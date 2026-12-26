@@ -127,6 +127,13 @@ final class SessionFiles {
 
     func reconcileTools(_ allowed: [InspectorTab]) {
         tools.removeAll { !allowed.contains($0) }
+        // A running turn temporarily removes file access. Keep the working
+        // selection so it can return after review, unless another tab is chosen.
+        if !allowed.contains(.files), active != nil || viewingBrowser {
+            current?.deactivate()
+            selectedTool = .changes
+            if !tools.contains(.changes) { tools.insert(.changes, at: 0) }
+        }
         if !tools.contains(selectedTool) && active == nil {
             selectedTool = tools.first ?? .changes
             if tools.isEmpty { tools.append(.changes) }
@@ -270,7 +277,20 @@ final class SessionFiles {
         tabs.remove(at: index)
         recent.removeAll { $0 == key }
         source.remove(key)
-        if active == key { open((index < tabs.count ? tabs[index] : tabs.last)?.value) }
+        if lastSaved == key { lastSaved = nil }
+        if active == key {
+            let next = index < tabs.count ? tabs[index] : tabs.last
+            if viewingBrowser {
+                // The active file is the browser's return destination, not the
+                // foreground tab. Closing it must not interrupt a live preview.
+                active = next
+                failed = false
+            } else if next == nil, tools.contains(selectedTool) {
+                select(selectedTool)
+            } else {
+                open(next?.value)
+            }
+        }
     }
 
     func showsSource(_ path: String) -> Bool { source.contains(FilePath(path)) }

@@ -49,13 +49,24 @@ struct CodingControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 4 : 8) {
-            if let failure = model.failure {
+            if let warning = model.stopFailure {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .accessibilityIdentifier("turn.stop.failure")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Refresh") { Task { await refresh() } }
+                    .buttonStyle(.bordered)
+                    .disabled(model.busy)
+            }
+            if let failure = model.submissionFailure, model.stopFailure == nil || model.retry != nil {
                 Label(failure, systemImage: "exclamationmark.triangle")
-                    .accessibilityIdentifier(model.stopFailure == nil ? "turn.failure" : "turn.stop.failure")
+                    .accessibilityIdentifier("turn.failure")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Refresh") { Task { await refresh() } }
+                    if model.stopFailure == nil {
+                        Button("Refresh") { Task { await refresh() } }
+                    }
                     if model.retry != nil {
                         Button("Retry") { send(replay: true) }
                             .disabled(!model.canRetry(session, catalog: catalog, hasEdits: hasEdits))

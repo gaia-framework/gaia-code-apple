@@ -9,6 +9,7 @@ struct VoiceTranscript: View {
     let speech: CodeSpeechSettings
     var insert: ((String) -> Void)?
     @Environment(\.pendingCodeActivityAnchor) private var pendingAnchor
+    @Namespace private var historyHeader
     @Namespace private var tail
 
     var body: some View {
@@ -31,6 +32,7 @@ struct VoiceTranscript: View {
                 } label: {
                     Label("Call history", systemImage: "waveform")
                         .font(.subheadline.weight(.medium))
+                        .id(historyHeader)
                 }
             }
             if call.messages.count > call.liveOffset {
@@ -57,20 +59,28 @@ struct VoiceTranscript: View {
             if call.active { pendingAnchor?.wrappedValue = tail }
         }
         .onChange(of: call.historyExpanded) {
-            // A phone may only have room for the disclosure above the
-            // composer. Reveal the saved rows when opening it again.
-            if call.historyExpanded && !call.busy { pendingAnchor?.wrappedValue = tail }
+            // An expanded recent call can be several screens below the saved
+            // history. Keep the disclosure and its first rows together.
+            if call.historyExpanded && !call.busy { pendingAnchor?.wrappedValue = historyHeader }
         }
         .privacySensitive()
     }
 
     private func pageLink(earlier: Bool) -> some View {
-        Button(earlier ? "Earlier voice messages" : "Newer voice messages",
-               systemImage: earlier ? "arrow.up" : "arrow.down") {
+        Button {
             guard let workspace = speech.workspace else { return }
             if let id = call.sessionID { speech.stop(for: id) }
             Task { await call.browseHistory(using: workspace, earlier: earlier) }
+        } label: {
+            Label(earlier ? "Earlier voice messages" : "Newer voice messages",
+                  systemImage: earlier ? "arrow.up" : "arrow.down")
+                .multilineTextAlignment(.leading)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #endif
+                .contentShape(Rectangle())
         }
+        .accessibilityIdentifier(earlier ? "voice.history.earlier" : "voice.history.newer")
         .disabled(call.loading || speech.workspace == nil)
         .buttonStyle(.borderless)
     }
@@ -85,12 +95,8 @@ struct VoiceTranscript: View {
                 DisclosureGroup {
                     rows(group.messages)
                 } label: {
-                    HStack {
+                    metadata(at: group.messages.first?.at) {
                         Text(group.messages.first?.callId == nil ? "Earlier messages" : "Voice call")
-                        if let start = timestamp(group.messages.first?.at) {
-                            Text(start.formatted(date: .abbreviated, time: .shortened))
-                                .foregroundStyle(.secondary)
-                        }
                     }
                     .font(.subheadline)
                 }
@@ -102,6 +108,16 @@ struct VoiceTranscript: View {
         guard let value else { return nil }
         return (try? Date(value, strategy: .iso8601)) ??
             (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+    }
+
+    private func metadata<Title: View>(at time: String?, alignment: HorizontalAlignment = .leading,
+                                       @ViewBuilder title: () -> Title) -> some View {
+        let date = timestamp(time).map { Text($0.formatted(date: .abbreviated, time: .shortened)) }
+        let label = title()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { label; date }.fixedSize()
+            VStack(alignment: alignment, spacing: 2) { label; date }
+        }
     }
 
     private func rows(_ messages: ArraySlice<CodeSpeech.Message>) -> some View {
@@ -126,14 +142,12 @@ struct VoiceTranscript: View {
         ForEach(VoiceTranscriptRow.rows(messages)) { row in
             let outgoing = row.speaker == "user"
             VStack(alignment: outgoing ? .trailing : .leading, spacing: 5) {
-                HStack {
+                metadata(at: row.at, alignment: outgoing ? .trailing : .leading) {
                     Label(row.receipt ? "Task status" : (row.speaker == "user" ? "You" : "Voice assistant"),
                           systemImage: row.receipt ? "terminal" : (row.speaker == "user" ? "mic" : "waveform"))
-                        .font(.caption.weight(.semibold))
-                    if let date = timestamp(row.at) {
-                        Text(date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
-                    }
+                        .fontWeight(.semibold)
                 }
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 if outgoing {
                     CodeUserMessage(question: row.text)
@@ -189,7 +203,12 @@ private struct TranscriptDisclosureStyle: DisclosureGroupStyle {
                         .font(.caption.weight(.semibold))
                         .accessibilityHidden(true)
                 }
+                .multilineTextAlignment(.leading)
+                #if os(iOS)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                #else
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                #endif
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

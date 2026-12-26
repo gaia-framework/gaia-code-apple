@@ -202,6 +202,30 @@ final class CodingTurnUITests: XCTestCase {
         capture("Draft after reasoning change")
     }
 
+    func testVoiceCommandsAndQuestionStayAvailableDuringCall() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-effort",
+                               "--fixture-activity", "--fixture-running", "--fixture-question"]
+        app.launch()
+        tap(app.buttons["voice.open"])
+        tap(app.buttons["voice.commands"])
+        let done = app.buttons["voice.commands.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        capture("CommandGuide")
+        tap(done)
+        tap(app.buttons["voice.start"])
+        let mute = app.buttons["voice.mute"]
+        XCTAssertTrue(mute.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        tap(app.buttons["code.question"])
+        tap(app.buttons["Local time"])
+        tap(app.buttons["code.question.send"])
+        XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(mute.isEnabled)
+        capture("VoiceSession")
+        tap(app.buttons["voice.end"])
+        XCTAssertTrue(app.buttons["voice.end"].waitForNonExistence(timeout: 8))
+    }
+
     func testNewSessionTaskField() {
         launch()
         tap(app.buttons["New session"])
@@ -301,6 +325,11 @@ final class CodingTurnUITests: XCTestCase {
         XCTAssertTrue(send.wait(for: \.label, toEqual: "Send task", timeout: 10))
         XCTAssertFalse(queued.exists)
         XCTAssertEqual(picker.value as? String, sol)
+        // A server without activity details can report the outcome as plain text.
+        XCTAssertTrue(app.staticTexts["Task stopped."].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["history.sessionStatus"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["turn.failure"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["turn.stop.failure"].firstMatch.exists)
         capture("Stopped")
     }
 
