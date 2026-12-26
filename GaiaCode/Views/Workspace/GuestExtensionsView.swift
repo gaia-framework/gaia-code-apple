@@ -112,11 +112,22 @@ struct GuestEvidence: View {
         return VStack(alignment: .leading, spacing: 8) {
             Label("Web page layout", systemImage: "safari").font(.subheadline.weight(.medium))
             Text(verbatim: report.title).font(.headline)
-            Text("\(report.viewport.capitalized) · \(report.width) px viewport · \(report.content) px content")
-                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-            Label(
-                overflow > 0 ? "Web page exceeds the test viewport by \(overflow) px" : "Web page fits the test viewport",
-                systemImage: overflow > 0 ? "exclamationmark.triangle" : "checkmark.circle")
+            if let requested = report.requestedWidth, requested != report.width {
+                Text("\(report.viewport.capitalized) · \(report.content) px content")
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                Label("The page used a \(report.width) px viewport. Expected \(requested) px.",
+                      systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
+                if overflow > 0 {
+                    Text("Content exceeds the measured viewport by \(overflow) px.")
+                }
+            } else {
+                Text("\(report.viewport.capitalized) · \(report.width) px viewport · \(report.content) px content")
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                Label(
+                    overflow > 0 ? "Web page exceeds the test viewport by \(overflow) px" : "Web page fits the test viewport",
+                    systemImage: overflow > 0 ? "exclamationmark.triangle" : "checkmark.circle")
+            }
             Text("Images without alt text · \(report.missingAlt)")
             if let capture {
                 Image(decorative: capture, scale: 1).resizable().scaledToFit()

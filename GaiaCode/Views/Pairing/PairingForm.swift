@@ -53,7 +53,7 @@ struct PairingForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://gaia.example.com/api/v1", text: entry($address))
+                    TextField("Server", text: entry($address), prompt: Text(verbatim: "https://gaia.example.com/api/v1"))
                         .accessibilityLabel("GAIA server address")
                         .autocorrectionDisabled()
                         .focused($focus, equals: .server)

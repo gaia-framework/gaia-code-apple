@@ -75,12 +75,15 @@
                 if CommandLine.arguments.contains("--guest"), let guest {
                     GuestExtensionsView(options: [guest], revision: "123456789abc") { item in
                         guard item == guest else { throw NetworkError.invalidResponse }
-                        let pageWidth = CommandLine.arguments.contains("--fits") ? 390 : 419
+                        let mismatch = CommandLine.arguments.contains("--viewport-mismatch")
+                        let fits = CommandLine.arguments.contains("--fits")
+                        let viewport = mismatch ? 980 : 390
+                        let content = mismatch || fits ? viewport : 419
                         return try JSONDecoder().decode(
                             CodeCommandResult.self,
                             from: Data(
                                 """
-                                {"exitCode":0,"output":"{\\"title\\":\\"Clock demo · Test web page\\",\\"viewport\\":\\"phone\\",\\"width\\":390,\\"content\\":\(pageWidth),\\"missingAlt\\":2,\\"url\\":\\"file:///work/home.html\\"}",
+                                {"exitCode":\(fits && !mismatch ? 0 : 1),"output":"{\\"title\\":\\"Clock demo · Test web page\\",\\"viewport\\":\\"phone\\",\\"requestedWidth\\":390,\\"width\\":\(viewport),\\"content\\":\(content),\\"missingAlt\\":0,\\"url\\":\\"file:///work/home.html\\"}",
                                  "session":{"id":"preview","title":"Demo","repository":"Clock","branch":"main","host":"Preview",
                                  "model":"test","state":"review","version":2,"updatedAt":"2026-01-01T00:00:00Z"}}
                                 """.utf8))

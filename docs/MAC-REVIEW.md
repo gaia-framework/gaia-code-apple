@@ -34,7 +34,7 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
 
 1. Use the HTTPS origin supplied separately. In Safari open **/code** on that origin. Continue through the tunnel landing page if present. Use **Continue with Microsoft** and the owner's approved development account in Assistant. Leave the Assistant session signed in. Do not share credentials, codes, browser cookies or tokens.
 2. The QA deployment has its own database. Wait a few seconds for the repository grants on first login, then choose **Check again** or reload. Reopen **/code** if the sign-in flow returned to Chat. If the target names differ from the ones below, stop and confirm the deployment before running anything.
-3. Select **Pair GAIA Code**. Launch the native app without test arguments. Choose **Pair with GAIA** and enter the displayed HTTPS address ending in **/api/v1** plus the private one-time code. Choose **Connect**. Use a fresh code for each device within its displayed lifetime. Save offline work before pairing. The app uses a separate Code session and has no direct Microsoft sign-in.
+3. Select **Pair GAIA Code**. Launch the native app without test arguments. Choose **Pair with GAIA** and enter the displayed HTTPS address ending in **/api/v1**. Confirm the example disappears. Use the **Copy** button beside **Pairing code** in Assistant and paste into the secure field. The web field masks the code by default. Choose **Connect**. Use a fresh code for each device within its displayed lifetime. Save offline work before pairing. The app uses a separate Code session and has no direct Microsoft sign-in.
 4. If pairing fails, check the full API suffix, tunnel availability and expiry. An anonymous GET to **/api/v1/code/capabilities** should return 401. A 200 HTML page there is the wrong route. On expiry copy unsaved work, choose **Pair again** and reopen the session. Use **Disconnect** at the end. Revoke any leftover test sessions from Assistant.
 5. The test owner runs the normal web frontend on port 3000 and the Code-enabled backend on 3001 behind the tunnel. A phone's localhost points to itself. No Mac backend, local agent, GitHub installation, or provider keys are needed for these managed repositories. Do not enable publication, change sign-in settings or add external network access for this review.
 
@@ -69,6 +69,7 @@ xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" \
 | --- | --- |
 | `--ui-test-workspace --guest` | Choose Mobile layout and Run extension. The 419 px page intentionally exceeds its 390 px test viewport by 29 px. |
 | `--ui-test-workspace --guest --fits` | Same steps, successful fit |
+| `--ui-test-workspace --guest --viewport-mismatch` | Choose Mobile layout and run the extension. Expect a warning that the page used 980 px when the test requested 390 px, even though its content fits 980 px. |
 | `--ui-test-conversation` | Long history, Latest, rotation, copy and wrap |
 | `--ui-test-editor` | Editing and protected draft recovery |
 | `--ui-test-documents` | Follow the README.md links to report.csv and index.html. Switch Preview and Source, then edit a Markdown block in Page and save to the fixture. |

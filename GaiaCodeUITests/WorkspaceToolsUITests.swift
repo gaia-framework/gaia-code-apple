@@ -66,19 +66,25 @@
 
         @MainActor
         func testGuestShowsCommandAndInertBrowserEvidence() {
-            checkWebPage(fits: false, expected: "Web page exceeds the test viewport by 29 px")
+            checkWebPage(expected: "Web page exceeds the test viewport by 29 px")
         }
 
         @MainActor
         func testGuestShowsPageFittingViewport() {
-            checkWebPage(fits: true, expected: "Web page fits the test viewport")
+            checkWebPage(arguments: ["--fits"], expected: "Web page fits the test viewport")
         }
 
         @MainActor
-        private func checkWebPage(fits: Bool, expected: String) {
+        func testGuestWarnsWhenThePageUsesADifferentViewport() {
+            checkWebPage(arguments: ["--viewport-mismatch"],
+                         expected: "The page used a 980 px viewport. Expected 390 px.")
+        }
+
+        @MainActor
+        private func checkWebPage(arguments: [String] = [], expected: String) {
             continueAfterFailure = false
             let app = XCUIApplication()
-            app.launchArguments = ["--ui-test-workspace", "--guest"] + (fits ? ["--fits"] : [])
+            app.launchArguments = ["--ui-test-workspace", "--guest"] + arguments
             app.launch()
             let choose = app.buttons["guest.choose"]
             XCTAssertTrue(choose.waitForExistence(timeout: 15))
@@ -88,6 +94,13 @@
             app.buttons["Run extension"].tap()
             XCTAssertTrue(app.staticTexts["Clock demo · Test web page"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts[expected].waitForExistence(timeout: 5))
+            if arguments.contains("--viewport-mismatch") {
+                XCTAssertFalse(app.staticTexts["Web page fits the test viewport"].exists)
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "Viewport mismatch"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
             XCTAssertFalse(app.buttons["Run extension"].exists)
             XCTAssertFalse(app.staticTexts["scan /work/home.html"].isHittable)
             let details = app.buttons["Reviewed command"]
