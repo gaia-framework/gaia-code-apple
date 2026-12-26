@@ -154,7 +154,9 @@ final class ConversationUITests: XCTestCase {
         capture(app, "ArchiveHead")
         earlier.tap()
         let head = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Calendar review, part 1.")).firstMatch
+        let second = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Calendar review, part 2.")).firstMatch
         XCTAssertTrue(head.waitForExistence(timeout: 6))
+        XCTAssertTrue(second.waitForExistence(timeout: 6))
         XCTAssertFalse(earlier.exists)
         let entries = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "2026"))
         XCTAssertEqual(entries.count, 2)
@@ -167,9 +169,13 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(latest.isHittable)
         latest.tap()
         XCTAssertTrue(app.buttons["voice.replay"].waitForExistence(timeout: 5))
-        XCTAssertFalse(head.exists)
+        // The first spoken question remains in the compact call preview.
+        // The corresponding reply must disappear with the transcript.
+        XCTAssertTrue((older.value as? String)?.contains("Calendar review, part 1.") == true)
+        XCTAssertFalse(second.exists)
         older.tap()
         XCTAssertTrue(head.waitForExistence(timeout: 5))
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["voice.replay"].exists)
 
         let next = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Calendar review, part 7.")).firstMatch
@@ -254,6 +260,73 @@ final class ConversationUITests: XCTestCase {
             XCTAssertTrue(app.buttons["voice.end"].waitForNonExistence(timeout: 8))
             app.terminate()
         }
+    }
+
+    func testGroupedQuestionsStayEditableThroughAConversation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-activity",
+                               "--fixture-running", "--fixture-effort", "--fixture-question", "--fixture-question-group"]
+        app.launch()
+        XCTAssertTrue(app.buttons["voice.open"].waitForExistence(timeout: 15))
+        app.buttons["voice.open"].tap()
+        let start = app.buttons["voice.start"]
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        start.tap()
+        let mute = app.buttons["voice.mute"]
+        XCTAssertTrue(mute.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let banner = app.buttons["code.question"]
+        XCTAssertTrue(banner.isHittable)
+        capture(app, "GroupCall")
+        banner.tap()
+        XCTAssertTrue(app.buttons["Local time"].waitForExistence(timeout: 5))
+        let sheetMute = app.buttons["voice.sheet.mute"]
+        let sheetEnd = app.buttons["voice.sheet.end"]
+        XCTAssertTrue(sheetMute.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(sheetEnd.isHittable)
+        XCTAssertTrue(app.staticTexts["code.questions.voiceHint"].exists)
+        capture(app, "GroupCallControls")
+        app.buttons["Local time"].tap()
+        app.buttons["code.questions.next"].tap()
+        XCTAssertTrue(app.staticTexts["Draft from voice"].waitForExistence(timeout: 5))
+        sheetMute.tap()
+        XCTAssertTrue(sheetMute.wait(for: \.label, toEqual: "Unmute", timeout: 4))
+        capture(app, "GroupByVoice")
+        app.buttons["code.question.close"].tap()
+        XCTAssertTrue(mute.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(mute.label, "Unmute")
+        banner.tap()
+        XCTAssertTrue(sheetMute.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        sheetMute.tap()
+        XCTAssertTrue(sheetMute.wait(for: \.label, toEqual: "Mute", timeout: 4))
+        sheetEnd.tap()
+        XCTAssertTrue(sheetEnd.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Draft from voice"].waitForExistence(timeout: 5))
+        app.buttons["code.questions.previous"].tap()
+        XCTAssertTrue(app.buttons["Local time"].isSelected)
+    }
+
+    func testEndingCallInToolReviewLeavesDecisionPending() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-activity",
+                               "--fixture-running", "--fixture-effort", "--fixture-approval"]
+        app.launch()
+        XCTAssertTrue(app.buttons["voice.open"].waitForExistence(timeout: 15))
+        app.buttons["voice.open"].tap()
+        let start = app.buttons["voice.start"]
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        start.tap()
+        XCTAssertTrue(app.buttons["voice.mute"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        app.buttons["code.approval"].tap()
+        let end = app.buttons["voice.sheet.end"]
+        XCTAssertTrue(end.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.buttons["voice.sheet.mute"].isHittable)
+        capture(app, "CallApprovalSheet")
+        end.tap()
+        XCTAssertTrue(end.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["code.approval.approve"].isHittable)
+        XCTAssertTrue(app.buttons["code.approval.reject"].isHittable)
     }
 
     func testNewTaskVoiceDelegationOpensSession() {

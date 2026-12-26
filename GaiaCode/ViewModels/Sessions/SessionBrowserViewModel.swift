@@ -54,6 +54,8 @@ final class SessionPanes {
 
 @MainActor @Observable
 final class SessionBrowserViewModel {
+    let questionDrafts = QuestionDraftStore()
+
     var catalog: CodeCapabilities? {
         didSet {
             guard let oldValue else { return }

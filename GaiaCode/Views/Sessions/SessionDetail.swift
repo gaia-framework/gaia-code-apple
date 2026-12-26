@@ -11,6 +11,7 @@ struct SessionDetail: View {
     @Binding var preferredWidth: Double
     let refreshID: UUID
     let refresh: () async -> Void
+    var questionDrafts = QuestionDraftStore()
     let changed: (CodeSession) -> Void
     @State private var regularTool: Tool?
     @State private var inCallTool: Tool?
@@ -22,6 +23,12 @@ struct SessionDetail: View {
         guard let call = speech?.call, call.sessionID == id else { return nil }
         return call
     }
+
+    private var decisionCallBar: CodeDecisionCallBar? {
+        guard let voiceCall, voiceCall.busy else { return nil }
+        return CodeDecisionCallBar(observing: voiceCall) { VoiceDecisionBar(call: voiceCall) }
+    }
+
     @State private var canShowAlongside = false
     @State private var openedFile = false
 
@@ -480,7 +487,8 @@ struct SessionDetail: View {
             if let session {
                 CodeSessionActivity(
                     api: workspace.sessions, session: session, catalog: catalog,
-                    historyVisible: panes.tab == .history
+                    historyVisible: panes.tab == .history,
+                    questionDrafts: questionDrafts.storage(server: workspace.apiRoot, catalog: catalog, session: session)
                 ) { result in
                     if let result, let current = self.session, result.supersedes(current) {
                         self.session = result
@@ -488,9 +496,18 @@ struct SessionDetail: View {
                     }
                     Task { await refresh() }
                 }
+                .environment(\.codeDecisionCallBar, decisionCallBar)
             }
         }
         .accessibilityHidden(tool != nil)
+        .onChange(of: session?.question.flatMap { $0.items == nil ? nil : $0.id }) { previous, _ in
+            if let previous, session != nil {
+                Task {
+                    await questionDrafts.completed(server: workspace.apiRoot, authority: catalog.draftScope,
+                                                   session: id, group: previous)
+                }
+            }
+        }
         .task(id: speech?.catalog == nil ? nil : session?.id) {
             await loadCallHistory()
         }

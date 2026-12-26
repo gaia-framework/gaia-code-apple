@@ -1,3 +1,4 @@
+import Foundation
 import GaiaSDK
 
 /// A contiguous range preserves transcript order even for imported or
@@ -44,6 +45,20 @@ struct VoiceTranscriptRow: Identifiable {
         clipID = message.speaker == "assistant" && message.clip == true ? message.id : nil
     }
 
+    private var matchKey: String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Realtime speech sometimes quotes the entire status. Only use this
+    /// fallback to find an existing receipt, never to rewrite a transcript.
+    private static func unquoted(_ text: String) -> String? {
+        guard (text.first == "\"" && text.last == "\"") || (text.first == "“" && text.last == "”") else {
+            return nil
+        }
+        let inner = text.dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        return inner.isEmpty ? nil : inner
+    }
+
     static func rows(_ messages: ArraySlice<CodeSpeech.Message>) -> [Self] {
         var rows = [Self]()
         var pending = [String: Int]()
@@ -56,12 +71,15 @@ struct VoiceTranscriptRow: Identifiable {
                 rows.append(row)
                 continue
             }
-            let key = row.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            let earlier = row.receipt ? nil : pending.removeValue(forKey: key)
-            if let index = earlier ?? rows.indices.last, !rows[index].paired,
+            let key = row.matchKey
+            let echo = row.receipt ? nil : unquoted(key)
+            let earlier = row.receipt ? nil : (pending[key] ?? echo.flatMap { pending[$0] })
+            let candidate = earlier ?? rows.indices.last
+            if let index = candidate, !rows[index].paired,
                rows[index].callID == row.callID, rows[index].speaker == "assistant",
                rows[index].clipID == nil || row.clipID == nil, row.receipt != rows[index].receipt,
-               rows[index].text.split(whereSeparator: \.isWhitespace).joined(separator: " ") == key {
+               earlier != nil || rows[index].matchKey == key || (echo != nil && rows[index].matchKey == echo) {
+                if earlier != nil { pending.removeValue(forKey: rows[index].matchKey) }
                 rows[index].receipt = true
                 rows[index].clipID = rows[index].clipID ?? row.clipID
                 rows[index].paired = true

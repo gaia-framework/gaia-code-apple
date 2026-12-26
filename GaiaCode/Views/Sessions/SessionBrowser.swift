@@ -195,7 +195,8 @@ struct SessionBrowser: View {
                 SessionDetail(
                     workspace: workspace, id: selected, catalog: catalog, panes: model.panes,
                     toolPresented: $toolPresented,
-                    preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load
+                    preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load,
+                    questionDrafts: model.questionDrafts
                 ) { version in
                     model.update(version)
                 }.id(selected).privacySensitive()
@@ -370,6 +371,7 @@ struct SessionBrowser: View {
             confirmUnprotected = true
             return
         }
+        await model.questionDrafts.disconnect(server: workspace.apiRoot, authority: model.catalog?.draftScope)
         model.clearDocuments()
         do {
             try await workspace.logout()

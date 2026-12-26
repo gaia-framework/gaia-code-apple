@@ -40,8 +40,75 @@ final class QuestionSheetUITests: XCTestCase {
         add(banner)
         #endif
         press(app.buttons["code.question"])
-        XCTAssertTrue(app.buttons["code.question.send"].waitForExistence(timeout: 5))
+        let ready = flags.contains("--fixture-question-group") ? "code.questions.next" : "code.question.send"
+        XCTAssertTrue(app.buttons[ready].waitForExistence(timeout: 5))
     }
+
+    func testGroupPreservesEachDraftAndRecoversAfterLostSubmissionReceipt() {
+        launch(["--fixture-question-group", "--fixture-lost-answer", "--fixture-approval"])
+        press(app.buttons["Local time"])
+        capture("GroupFirst")
+        press(app.buttons["code.questions.next"])
+        let field = app.descendants(matching: .any)["code.question.answer"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Team")
+        #if os(iOS)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.2)).tap()
+        #else
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.2)).click()
+        #endif
+        field.typeText(" calendar")
+        capture("GroupTyped")
+        press(app.buttons["code.question.close"])
+        XCTAssertTrue(app.buttons["code.question.close"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["code.approval"].exists)
+        press(app.buttons["code.question"])
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Team calendar")
+        press(app.buttons["code.questions.previous"])
+        XCTAssertTrue(app.buttons["Local time"].isSelected)
+        press(app.buttons["code.questions.review"])
+        let submit = app.buttons["code.questions.submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertFalse(submit.isEnabled)
+        capture("GroupIncomplete")
+        press(app.buttons["code.questions.edit.2"])
+        let skip = app.buttons["code.question.skip"]
+        press(skip)
+        press(skip)
+        press(skip)
+        press(app.buttons["code.questions.review"])
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        capture("GroupReview")
+        press(submit)
+        XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["code.approval"].exists)
+    }
+
+    #if os(iOS)
+    func testGroupDraftSurvivesRelaunchAndRestoresSpokenReply() {
+        app.launchEnvironment["GAIA_EDITOR_TEST_SCOPE"] = UUID().uuidString
+        launch(["--fixture-question-group"])
+        press(app.buttons["Local time"])
+        press(app.buttons["code.questions.next"])
+        let field = app.descendants(matching: .any)["code.question.answer"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Team")
+        press(app.buttons["code.question.skip"])
+        press(app.buttons["code.question.close"])
+        XCTAssertTrue(app.buttons["code.question.close"].waitForNonExistence(timeout: 5))
+        app.terminate()
+        launch(["--fixture-question-group"])
+        XCTAssertTrue(app.buttons["Undo skip"].waitForExistence(timeout: 6)
+                      || app.buttons["code.question.skip"].label == "Undo skip")
+        capture("GroupRestored")
+        press(app.buttons["code.questions.voice"])
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Team")
+        press(app.buttons["code.questions.previous"])
+        XCTAssertTrue(app.buttons["Local time"].isSelected)
+    }
+    #endif
 
     func testClosingDoesNotSendOrSkipSelection() {
         launch()

@@ -217,6 +217,9 @@ final class CodingTurnUITests: XCTestCase {
         let mute = app.buttons["voice.mute"]
         XCTAssertTrue(mute.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         tap(app.buttons["code.question"])
+        XCTAssertTrue(app.buttons["voice.sheet.end"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.buttons["voice.sheet.mute"].isHittable)
+        capture("VoiceSingleQuestion")
         tap(app.buttons["Local time"])
         tap(app.buttons["code.question.send"])
         XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 8))

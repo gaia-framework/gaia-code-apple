@@ -125,6 +125,32 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(rows.last?.clipID, "reply")
     }
 
+    func testSpeechMatchesOneOuterQuotePairOnlyWithinThePendingReceiptTurn() throws {
+        let input = Data(#"""
+        [
+          {"id":"first","speaker":"assistant","text":"Started.","callId":"a","kind":"status"},
+          {"id":"second","speaker":"assistant","text":"Read \"hello.js\"?","callId":"a","kind":"status"},
+          {"id":"straight","speaker":"assistant","text":"\"Started.\"","callId":"a","kind":"speech","clip":true},
+          {"id":"curly","speaker":"assistant","text":"“Read \"hello.js\"?”","callId":"a","kind":"speech","clip":true},
+          {"id":"repeat","speaker":"assistant","text":"“Started.”","callId":"a","kind":"speech","clip":true},
+          {"id":"third","speaker":"assistant","text":"Waiting","callId":"a","kind":"status"},
+          {"id":"mismatch","speaker":"assistant","text":"\"Waiting”","callId":"a","kind":"speech","clip":true},
+          {"id":"nested","speaker":"assistant","text":"“\"Waiting\"”","callId":"a","kind":"speech","clip":true},
+          {"id":"other","speaker":"assistant","text":"“Waiting?”","callId":"a","kind":"speech","clip":true},
+          {"id":"user","speaker":"user","text":"Repeat","callId":"a"},
+          {"id":"later","speaker":"assistant","text":"“Waiting”","callId":"a","kind":"speech","clip":true}
+        ]
+        """#.utf8)
+        let messages = try JSONDecoder().decode([CodeSpeech.Message].self, from: input)
+        let rows = VoiceTranscriptRow.rows(messages[...])
+        XCTAssertEqual(rows.map(\.id), ["first", "second", "repeat", "third", "mismatch", "nested", "other", "user", "later"])
+        XCTAssertEqual(rows[0].clipID, "straight")
+        XCTAssertEqual(rows[1].clipID, "curly")
+        XCTAssertEqual(rows[1].text, "Read \"hello.js\"?")
+        XCTAssertEqual(rows[2].text, "“Started.”")
+        XCTAssertNil(rows[3].clipID)
+    }
+
     func testOnlyExactAdjacentLegacyAssistantReceiptsMergeAndKeepClipID() throws {
         let fixture = Data(#"""
         [

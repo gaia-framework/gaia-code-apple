@@ -90,7 +90,8 @@ struct VoiceTranscript: View {
                         let open = isSelected(group, latest: groups.last?.id)
                         let title = stamp(group.messages.first?.at)
                             ?? (group.messages.first?.callId == nil ? "Earlier messages" : "Voice call")
-                        CallHistoryButton(title: title, icon: "phone", expanded: open) {
+                        let preview = open ? nil : group.messages.first { $0.speaker == "user" }?.text
+                        CallHistoryButton(title: title, icon: "phone", preview: preview, expanded: open) {
                             selected = open ? .none : .containing(group.id)
                         }
                         if open { rows(group.messages) }
@@ -214,6 +215,7 @@ private struct CallHistoryButton: View {
     let title: String
     let icon: String
     var detail: String?
+    var preview: String?
     let expanded: Bool
     let toggle: () -> Void
 
@@ -238,12 +240,22 @@ private struct CallHistoryButton: View {
             let layout = textSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                 : AnyLayout(HStackLayout(spacing: 10))
-            layout {
-                heading.layoutPriority(1)
-                if let detail {
-                    Text(detail)
-                        .font(.caption)
+            VStack(alignment: .leading, spacing: 4) {
+                layout {
+                    heading.layoutPriority(1)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let preview {
+                    Text(verbatim: preview)
+                        .font(.callout)
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 24)
                 }
             }
             .multilineTextAlignment(.leading)
@@ -254,6 +266,7 @@ private struct CallHistoryButton: View {
         .textSelection(.disabled)
         .foregroundStyle(.secondary)
         .accessibilityLabel(Text(title))
-        .accessibilityValue(Text([detail, expanded ? "Expanded" : "Collapsed"].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityValue(Text([detail, preview, expanded ? "Expanded" : "Collapsed"]
+            .compactMap { $0 }.joined(separator: ", ")))
     }
 }

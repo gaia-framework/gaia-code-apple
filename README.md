@@ -131,8 +131,15 @@ before or during a call.
   permissions. Activity opens when GAIA creates the task and the call continues.
 - If asked to confirm a read-back, check the words before saying
   “Confirm instruction” or “Cancel instruction”.
-- “Code status” asks for progress. “Code answer,” followed by your reply,
-  answers a pending question.
+- “Code status” asks for progress. “Code answer” followed by your reply
+  answers a single question. For grouped questions it drafts an answer to
+  the current spoken question and advances. “Code skip question” skips one.
+- Say “Code previous question” or “Code next question” to move within a group.
+  “Code review answers” reads back the voice drafts. “Code submit answers”
+  submits them together. If you changed a reply in the sheet, use **Submit all**
+  there to include the on-device edits.
+- Mute or end the call directly in a question or tool approval sheet. Ending
+  the call keeps the sheet open and your replies available for review.
 - If asked to authorize an eligible tool, say “Approve” or “Reject”
   followed by the exact confirmation phrase. Review publication on screen.
 
@@ -257,6 +264,18 @@ typed a reply, confirm before discarding it. A late reply may start a
 follow-up. Skipping never does. **Activity** shows answered and skipped
 questions. If the connection drops, the app checks the latest question
 before offering to retry.
+
+When several questions arrive together, use the arrows beside **1 of 3**
+to switch questions. Each keeps its own draft and **Undo skip** brings
+back a skipped answer. Open **Review** to edit any response. **Submit all**
+becomes available once every question is answered or explicitly skipped.
+Submitting answers never approves a tool. Voice drafts fill untouched
+questions. **Restore voice draft** returns to the spoken reply after a local edit.
+
+On a paired server that provides a draft scope, grouped drafts use the
+device-only Keychain and can reopen after a restart. Disconnecting clears
+these drafts for that account. If draft storage is unavailable, keep the
+current session open while answering.
 
 **Activity** opens automatically when you select a running session or one
 with a pending question. Expand **Working for** or **Worked for** to see

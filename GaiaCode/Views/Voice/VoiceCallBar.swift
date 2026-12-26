@@ -173,20 +173,7 @@ struct VoiceCallBar: View {
         }
     }
 
-    private var status: some View {
-        HStack(spacing: 6) {
-            if call.state == .connecting || call.state == .ending {
-                ProgressView().controlSize(.small).accessibilityHidden(true)
-            } else {
-                Image(systemName: call.muted ? "mic.slash.fill" : "waveform")
-                    .foregroundStyle(.tint)
-                    .accessibilityHidden(true)
-            }
-            Text(call.muted && call.state == .listening ? "Muted" : call.state.rawValue)
-                .font(.callout.weight(.medium))
-                .accessibilityIdentifier("voice.state")
-        }
-    }
+    private var status: some View { CallStatus(call: call) }
 
     private var controls: some View {
         HStack(spacing: 6) {
@@ -208,21 +195,7 @@ struct VoiceCallBar: View {
                     .disabled(call.state != .listening)
                 }
             }
-            Button(call.muted ? "Unmute" : "Mute", systemImage: call.muted ? "mic.fill" : "mic.slash.fill") {
-                call.toggleMute()
-            }
-            .labelStyle(.iconOnly)
-            .help(call.muted ? "Unmute" : "Mute")
-            .disabled(call.state != .listening)
-            .accessibilityIdentifier("voice.mute")
-            Button("End call", systemImage: "phone.down.fill", role: .destructive) { call.end() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .foregroundStyle(.white)
-                .help("End call")
-                .disabled(!call.active)
-                .accessibilityIdentifier("voice.end")
+            CallActions(call: call)
         }
         .buttonStyle(.bordered)
         #if os(iOS)
@@ -285,14 +258,29 @@ private struct VoiceCommandGuide: View {
             .padding()
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("**“Code task,”** then your request, starts work.")
-                    Text("**“Code status”** asks for progress.")
-                    Text("**“Code answer,”** then your reply, answers a pending question.")
-                    Text("Say **“Approve”** or **“Reject”** with the exact confirmation phrase when prompted for a tool.")
-                    Text("Publication requires on-screen approval.")
+                VStack(alignment: .leading, spacing: 16) {
+                    section("Tasks", icon: "terminal") {
+                        Text("**“Code task”** followed by your request starts work.")
+                        Text("**“Code status”** asks for progress.")
+                        Text("**“Code answer”** followed by a reply answers a single question.")
+                    }
+                    Divider()
+                    section("Grouped questions", icon: "questionmark.bubble") {
+                        Text("**“Code answer”** saves a draft for the spoken question. **“Code skip question”** leaves it unanswered. Both move to the next question.")
+                        Text("Move with **“Code previous question”** or **“Code next question.”**")
+                        Text("Say **“Code review answers”** to check your voice drafts, then **“Code submit answers”** to send them together.")
+                        Text("Changes typed in the question sheet stay on this device. Use Submit all there to include them.")
+                            .foregroundStyle(.secondary)
+                    }
+                    Divider()
+                    section("Approvals", icon: "checkmark.shield") {
+                        Text("Say **“Approve”** or **“Reject”** with the exact confirmation phrase when prompted for a tool.")
+                        Text("Publication requires on-screen approval.")
+                    }
                     if microphoneOnly { Text("This model only accepts microphone input.") }
                 }
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
@@ -300,9 +288,18 @@ private struct VoiceCommandGuide: View {
         .buttonStyle(.automatic)
         .controlSize(.regular)
         #if os(macOS)
-        .frame(width: 340, height: 330)
+        .frame(width: 390, height: 510)
         #else
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         #endif
+    }
+
+    private func section<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
     }
 }

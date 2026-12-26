@@ -127,7 +127,7 @@
             ]
             var catalog: [String: Any] = [
                 "enabled": true, "version": 1, "canCreate": true, "canReview": true, "sideChat": true,
-                "routines": true, "workflows": true, "interactive": true, "questions": true,
+                "routines": true, "workflows": true, "interactive": true, "questions": true, "groupedQuestions": true,
                 "renameSessions": true, "draftScope": "fixture-documents-\(scope.uuidString)"
             ]
             if browser { target["shell"] = true }
@@ -211,6 +211,7 @@
         private var queued: Turn?
         private var version = 1
         private let withQuestion = CommandLine.arguments.contains("--fixture-question")
+        private let grouped = CommandLine.arguments.contains("--fixture-question-group")
         private var answered = false
         private var queuedActivity: String?
         private var policy: [String: Bool]?
@@ -459,10 +460,20 @@
                 result = session
             case "answer" where withQuestion && !answered && request.httpMethod == "POST":
                 let reply = try Self.payload(request)
-                let expectSkip = CommandLine.arguments.contains("--fixture-skip")
-                guard reply["questionId"] as? String == "zone", reply.count == 2,
-                      expectSkip ? (reply["skip"] as? Bool == true) : (reply["answer"] as? String == "Local time")
-                else { throw URLError(.badServerResponse) }
+                if grouped {
+                    guard reply["questionId"] as? String == "week", reply.count == 2,
+                          let entries = reply["answers"] as? [[String: Any]],
+                          entries.map(\.count) == [2, 2, 2],
+                          entries.compactMap({ $0["id"] as? String }) == ["zone", "title", "notify"],
+                          entries[0]["answer"] as? String == "Local time",
+                          entries[1]["answer"] as? String == "Team calendar",
+                          entries[2]["skip"] as? Bool == true else { throw URLError(.badServerResponse) }
+                } else {
+                    let expectSkip = CommandLine.arguments.contains("--fixture-skip")
+                    guard reply["questionId"] as? String == "zone", reply.count == 2,
+                          expectSkip ? (reply["skip"] as? Bool == true) : (reply["answer"] as? String == "Local time")
+                    else { throw URLError(.badServerResponse) }
+                }
                 version += 1
                 answered = true
                 if CommandLine.arguments.contains("--fixture-lost-answer") {
@@ -817,7 +828,19 @@
                 result["compaction"] = [
                     "state": answered ? "compacted" : "compacting", "at": "2026-01-01T00:00:00Z"
                 ]
-                if !answered, CommandLine.arguments.contains("--fixture-long-question") {
+                if !answered, grouped {
+                    let items: [[String: Any]] = [
+                        ["id": "zone", "text": "Which time zone should the calendar use?",
+                         "options": ["Universal time", "Local time"]],
+                        ["id": "title", "text": "What should we call the calendar?",
+                         "options": [], "draft": "Team"],
+                        ["id": "notify", "text": "Who should receive calendar reminders?",
+                         "options": ["Everyone", "Only the organizer"]]
+                    ]
+                    result["question"] = [
+                        "id": "week", "text": "Calendar settings", "options": [], "items": items
+                    ] as [String: Any]
+                } else if !answered, CommandLine.arguments.contains("--fixture-long-question") {
                     result["question"] = [
                         "id": "zone",
                         "text": """
