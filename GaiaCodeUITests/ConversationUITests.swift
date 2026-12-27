@@ -530,6 +530,22 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Send"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
         XCTAssertTrue(picker.wait(for: \.isHittable, toEqual: true, timeout: 5))
         capture(app, "NewSessionTyping")
+
+        let hideKeyboard = app.buttons["code.prompt.hideKeyboard"]
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 4))
+            XCTAssertTrue(hideKeyboard.isHittable)
+            XCTAssertLessThanOrEqual(hideKeyboard.frame.maxY, prompt.frame.minY)
+            hideKeyboard.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(hideKeyboard.waitForNonExistence(timeout: 3))
+            XCTAssertEqual(prompt.value as? String, "Check the entry file.")
+            prompt.tap()
+            XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 4))
+        } else {
+            XCTAssertFalse(hideKeyboard.exists)
+        }
+
         picker.tap()
         XCTAssertTrue(app.buttons["code.model.done"].waitForExistence(timeout: 5))
         let reason = app.buttons["High"].firstMatch
