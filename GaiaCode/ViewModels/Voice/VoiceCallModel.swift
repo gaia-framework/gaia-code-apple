@@ -258,27 +258,43 @@ final class VoiceCallModel {
                     return true
                 } catch { return false }
             }.value
-            if closed { retainSavedTail(using: client) }
+            if closed { refreshSavedTail(using: client, epoch: epoch) }
             if !closed && error == nil {
                 error = "The microphone is off. Couldn’t confirm that the server closed the call."
             }
         }
     }
 
-    /// Ending the call must not wait on another network round trip. Trim only
-    /// after the archive confirms the same tail, and never move an open reader.
-    private func retainSavedTail(using client: CodeWorkspaceClient) {
-        guard let sessionID, messages.count > VoiceHistoryWindow.pageSize else { return }
-        let expected = messages.suffix(VoiceHistoryWindow.pageSize).map(\.id)
+    /// The provider can finalize a caption or recording during hangup, after
+    /// the last exchange. Fetch it without holding up dismissal or redial.
+    private func refreshSavedTail(using client: CodeWorkspaceClient, epoch: UUID) {
+        guard let sessionID else { return }
         archiveRefresh = Task { [weak self] in
-            guard let page = try? await client.callHistoryPage(sessionID: sessionID),
-                  !Task.isCancelled, page.before != nil, page.messages.map(\.id) == expected,
-                  let self, !self.historyExpanded, self.state == .ended else { return }
-            self.messages = page.messages
-            self.liveOffset = page.messages.count
-            self.olderCursor = page.before
-            self.positions.removeAll(keepingCapacity: false)
+            guard !Task.isCancelled, let page = try? await client.callHistoryPage(sessionID: sessionID),
+                  !Task.isCancelled, let self, self.generation == epoch, self.state == .ended else { return }
+            self.reconcileSavedTail(page)
         }
+    }
+
+    func reconcileSavedTail(_ page: CodeSpeech.HistoryPage) {
+        guard !page.messages.isEmpty else { return }
+        // Rows before the new boundary are still reachable by cursor. Keep
+        // the current view if someone opened history while the request ran.
+        let start = page.before.map { positions[$0] ?? messages.endIndex } ?? 0
+        if historyExpanded, archived == nil, start > 0 {
+            archived = VoiceHistoryWindow(messages: messages, before: olderCursor, after: messages.last?.id)
+        }
+
+        // Prefer the archive's order and recording metadata. Some hosts can
+        // still be catching up, so retain live rows missing within this page.
+        let saved = Set(page.messages.map(\.id))
+        let pending = messages[start...].filter { !saved.contains($0.id) }
+        messages = page.messages
+        olderCursor = page.before
+        positions = Dictionary(uniqueKeysWithValues: messages.enumerated().map { ($0.element.id, $0.offset) })
+        liveOffset = 0
+        for message in pending { receive(message) }
+        liveOffset = messages.count
     }
 
     private func streamEvents(client: CodeWorkspaceClient, id: String, device: CodeCallAudio, simulated: Bool) async throws {

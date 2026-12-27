@@ -96,6 +96,9 @@ struct SessionHistory: View {
             window.cancel()
             speech?.stop(for: item.id)
         }
+        .onChange(of: page.start..<page.end) { _, turns in
+            speech?.stopEvictedAnswer(for: item.id, visibleTurns: turns)
+        }
         .onChange(of: call?.preparing) {
             if call?.preparing == true { window.latest() }
         }

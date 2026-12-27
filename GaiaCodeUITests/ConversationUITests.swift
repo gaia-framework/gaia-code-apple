@@ -146,6 +146,33 @@ final class ConversationUITests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "Keep these notes.\nThe new regression test covers events near midnight.")
     }
 
+    func testHangupFetchesTheFinalRecordingWithoutReopeningTheTask() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-final-call", "--fixture-activity"]
+        app.launch()
+        let history = app.buttons["Call history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 15))
+        app.buttons["voice.open"].tap()
+        app.buttons["voice.start"].tap()
+        let greeting = app.staticTexts["Which test would you like to discuss?"]
+        let final = app.staticTexts["Final calendar recording."]
+        XCTAssertTrue(greeting.waitForExistence(timeout: 8))
+        XCTAssertFalse(final.exists)
+        let end = app.buttons["voice.end"]
+        end.tap()
+        XCTAssertTrue(end.waitForNonExistence(timeout: 7))
+        history.tap()
+        XCTAssertTrue(final.waitForExistence(timeout: 6))
+        XCTAssertTrue(greeting.exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "voice.replay").count, 1)
+        let replay = app.buttons["voice.replay"]
+        replay.tap()
+        XCTAssertTrue(replay.wait(for: \.label, toEqual: "Stop playing original voice recording", timeout: 5))
+        replay.tap()
+        XCTAssertTrue(replay.wait(for: \.label, toEqual: "Play original voice recording", timeout: 5))
+    }
+
     func testEarlierCallJoinsAcrossPages() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -1,9 +1,23 @@
 #if DEBUG
 import AVFoundation
+import os
 import XCTest
 @testable import GaiaCode
 
 final class CallAudioTests: XCTestCase {
+    #if os(iOS)
+    func testPlaybackHandoffWaitsForPreviouslyQueuedCallTeardown() async {
+        let released = OSAllocatedUnfairLock(initialState: false)
+        CallAudioGraphQueue.audioSession.async {
+            // Represent the blocking native stop on the graph queue.
+            Thread.sleep(forTimeInterval: 0.02)
+            released.withLock { $0 = true }
+        }
+        await CallAudioGraphQueue.audioSession.waitForPendingCommands()
+        XCTAssertTrue(released.withLock { $0 })
+    }
+    #endif
+
     @MainActor
     func testAudioGraphControlKeepsTimerPriorityWhenCalledFromMain() async {
         let queue = CallAudioGraphQueue()

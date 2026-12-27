@@ -120,7 +120,18 @@ final class CodingTurnModel {
                 .replacingOccurrences(of: "\r", with: "\n")
             addition = "> " + lines.replacingOccurrences(of: "\n", with: "\n> ") + "\n\n"
         }
-        let updated = prompt.isEmpty ? addition : draft + "\n\n" + addition
+        return appendToDraft(addition, separator: "\n\n")
+    }
+
+    func insertTranscript(_ text: String, from source: CodeSession, into session: CodeSession,
+                          catalog: CodeCapabilities) -> InsertionResult {
+        guard Self.sameTask(source, session), acceptsHistory(session, catalog: catalog) else { return .unavailable }
+        return appendToDraft(text, separator: "\n")
+    }
+
+    private func appendToDraft(_ addition: String, separator: String) -> InsertionResult {
+        guard addition.utf16.count <= Self.limit else { return .tooLong }
+        let updated = prompt.isEmpty ? addition : draft + separator + addition
         guard updated.utf16.count <= Self.limit else { return .tooLong }
         draft = updated
         historyInsertion = UUID()

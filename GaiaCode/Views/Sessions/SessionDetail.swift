@@ -265,6 +265,7 @@ struct SessionDetail: View {
     }
 
     @ViewBuilder private func activity(_ item: CodeSession) -> some View {
+        let acceptsHistory = panes.coding.acceptsHistory(item, catalog: catalog)
         VStack(spacing: 0) {
             if inCallTool == nil, let speech, let voiceCall {
                 VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
@@ -273,9 +274,8 @@ struct SessionDetail: View {
             SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
                            openFile: canBrowse ? showFile : nil,
                            showsControls: codingAvailable,
-                           insert: codingAvailable && panes.coding.retry == nil && !panes.coding.busy ? addToDraft : nil,
-                           compose: panes.coding.acceptsHistory(item, catalog: catalog)
-                               ? { compose($0, from: item) } : nil)
+                           insert: acceptsHistory ? { addToDraft($0, from: item) } : nil,
+                           compose: acceptsHistory ? { compose($0, from: item) } : nil)
             if codingAvailable {
                 CodingControls(api: workspace.sessions, session: item, catalog: catalog,
                                files: panes.files, model: panes.coding, focused: $taskFocused,
@@ -336,13 +336,19 @@ struct SessionDetail: View {
         Task { await call.history(using: workspace) }
     }
 
-    private func addToDraft(_ text: String) {
-        guard codingAvailable, panes.coding.retry == nil, !panes.coding.busy else { return }
-        if !panes.coding.draft.isEmpty { panes.coding.draft += "\n" }
-        panes.coding.draft += text
-        voiceCall?.preparing = false
-        voiceCall?.historyExpanded = false
-        showCoding()
+    private func addToDraft(_ text: String, from source: CodeSession) {
+        guard panes.tab == .history, let session, session.id.utf8.elementsEqual(id.utf8) else { return }
+        switch panes.coding.insertTranscript(text, from: source, into: session, catalog: catalog) {
+        case .inserted:
+            voiceCall?.preparing = false
+            voiceCall?.historyExpanded = false
+            showCoding()
+            taskFocused = true
+        case .tooLong:
+            insertionTooLong = true
+        case .unavailable:
+            break
+        }
     }
 
     var body: some View {

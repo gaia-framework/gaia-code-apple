@@ -99,6 +99,20 @@ final class ConversationWindowTests: XCTestCase {
         XCTAssertEqual(window.visible(in: updated).turns.last?.summary, "Answer 100000")
     }
 
+    func testLiveUpdatesDoNotJumpFromAnOlderPageWhileLoadingItsNeighbor() {
+        let older = ConversationWindow.Jump(turn: 40, alignTop: true)
+        let latest = TimelineUpdate(revision: 1, jump: nil, atLatestPage: true)
+        let arrived = TimelineUpdate(revision: 2, jump: older, atLatestPage: false)
+        let browsing = TimelineUpdate(revision: 3, jump: older, atLatestPage: false)
+        XCTAssertFalse(arrived.shouldFollow(from: latest))
+        XCTAssertFalse(browsing.shouldFollow(from: arrived))
+        // A full window that just lost its live tail should still follow it.
+        let full = TimelineUpdate(revision: 2, jump: older, atLatestPage: true)
+        XCTAssertTrue(browsing.shouldFollow(from: full))
+        let update = TimelineUpdate(revision: 3, jump: older, atLatestPage: true)
+        XCTAssertTrue(update.shouldFollow(from: full))
+    }
+
     func testPageFailureCancellationAndLiveTail() async throws {
         let session = try snapshot(100_001)
         let window = ConversationWindow()

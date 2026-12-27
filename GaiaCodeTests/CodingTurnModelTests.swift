@@ -166,6 +166,23 @@ final class CodingTurnModelTests: XCTestCase {
         XCTAssertEqual(api.calls.map(\.route), ["steer", "steer", "steer"])
     }
 
+    func testTranscriptInsertionKeepsDraftAndSelectionWhenTooLongOrUnavailable() throws {
+        let model = CodingTurnModel(), task = try session(), catalog = try grants()
+        let notes = String(repeating: "x", count: CodingTurnModel.limit - 3)
+        model.draft = notes
+        XCTAssertEqual(model.insertTranscript("📆", from: task, into: task, catalog: catalog), .inserted)
+        let insertion = try XCTUnwrap(model.historyInsertion)
+        XCTAssertEqual(model.draft, notes + "\n📆")
+        XCTAssertEqual(model.length, CodingTurnModel.limit)
+        XCTAssertEqual(model.insertTranscript("A", from: task, into: task, catalog: catalog), .tooLong)
+        let full = try session("running", attempt: "a", pending: "Already queued")
+        XCTAssertEqual(model.insertTranscript("A", from: task, into: full, catalog: catalog), .unavailable)
+        let other = try session(id: "other")
+        XCTAssertEqual(model.insertTranscript("A", from: task, into: other, catalog: catalog), .unavailable)
+        XCTAssertEqual(model.historyInsertion, insertion)
+        XCTAssertEqual(model.draft, notes + "\n📆")
+    }
+
     func testDraftReusePreservesRawTextAndQuotesEveryReplyLineWithoutSending() throws {
         let model = CodingTurnModel(), task = try session(), catalog = try grants()
         model.draft = " \n\t"

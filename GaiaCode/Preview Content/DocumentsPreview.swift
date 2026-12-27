@@ -207,6 +207,7 @@
 
         private var attempt = UUID().uuidString
         private var stopID: UUID?
+        private var finalizedCall: String?
         private var stopped: [Turn] = []
         private var active: Turn?
         private var queued: Turn?
@@ -348,7 +349,10 @@
                 guard url.host == "voice.documents.invalid" || CommandLine.arguments.contains("--fixture-voice")
                 else { throw URLError(.unsupportedURL) }
                 let body = request.httpMethod == "POST" ? try Self.payload(request) : [:]
-                return try VoicePreview.response(url: url, body: body)
+                if url.lastPathComponent == "stop", CommandLine.arguments.contains("--fixture-final-call") {
+                    finalizedCall = body["id"] as? String
+                }
+                return try VoicePreview.response(url: url, body: body, finalizedCall: finalizedCall)
             }
             let result: [String: Any]
             switch url.lastPathComponent {

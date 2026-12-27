@@ -5,6 +5,12 @@ import AVFoundation
 actor CodeClipPlayer {
     func play(_ data: Data) async throws {
         try Task.checkCancellation()
+        #if os(iOS)
+        // Hangup revokes capture synchronously, but the old graph can still
+        // be deactivating this session when the user requests a recording.
+        await CallAudioGraphQueue.audioSession.waitForPendingCommands()
+        try Task.checkCancellation()
+        #endif
         let player = try AVAudioPlayer(data: data)
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
@@ -13,6 +19,7 @@ actor CodeClipPlayer {
         defer { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
         #endif
 
+        try Task.checkCancellation()
         guard player.play() else { throw CallAudioError.unavailable }
         defer { player.stop() }
         while player.isPlaying {

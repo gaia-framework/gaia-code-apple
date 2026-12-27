@@ -1,6 +1,18 @@
 import GaiaCodeReview
 import SwiftUI
 
+struct TimelineUpdate<Revision: Equatable>: Equatable {
+    let revision: Revision
+    let jump: ConversationWindow.Jump?
+    let atLatestPage: Bool
+
+    func shouldFollow(from previous: Self) -> Bool {
+        // A page change owns its scroll anchor. While loading a newer page,
+        // reaching the bottom of an older one doesn't mean we're at the live tail.
+        previous.jump == jump && previous.revision != revision && (previous.atLatestPage || atLatestPage)
+    }
+}
+
 /// An update follows the tail only if the reader is already there. A single
 /// end marker works for both lazy chat rows and rolling terminal buffers.
 struct ReadingTimeline<Revision: Equatable, Content: View>: View {
@@ -16,11 +28,6 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
     @State private var pendingAnchor: Namespace.ID?
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private struct Update: Equatable {
-        let revision: Revision
-        let jump: ConversationWindow.Jump?
-    }
 
     var body: some View {
         ScrollViewReader { reader in
@@ -101,10 +108,8 @@ struct ReadingTimeline<Revision: Equatable, Content: View>: View {
                     }
                 }
                 #endif
-                .onChange(of: Update(revision: revision, jump: jump)) { previous, current in
-                    // A page change restores its own scroll anchor, even when it reaches the live tail.
-                    guard previous.jump == current.jump, previous.revision != current.revision,
-                          followsLatest else { return }
+                .onChange(of: TimelineUpdate(revision: revision, jump: jump, atLatestPage: atLatestPage)) { previous, current in
+                    guard followsLatest, current.shouldFollow(from: previous) else { return }
                     if atLatestPage {
                         reader.scrollTo(space, anchor: .bottom)
                     } else {

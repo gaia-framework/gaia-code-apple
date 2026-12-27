@@ -7,7 +7,7 @@ struct VoiceHistoryWindow {
     let before: String?
     let after: String?
 
-    static let pageSize = 80
+    static let pageSize = CodeSpeech.HistoryPage.limit
     private static let capacity = 2 * pageSize
 
     init(messages: [CodeSpeech.Message], before: String?, after: String? = nil) {

@@ -67,7 +67,11 @@ struct VoiceTranscriptRow: Identifiable {
             if row.callID == nil || rows.last?.callID != row.callID || row.speaker != "assistant" {
                 pending.removeAll(keepingCapacity: true)
             }
-            guard row.speaker == "assistant" else {
+            // The usual spoken answer follows a user question. Avoid splitting
+            // and rejoining its entire text on each live update unless there
+            // is a receipt it could match.
+            guard row.speaker == "assistant",
+                  row.receipt || !pending.isEmpty || rows.last?.receipt == true else {
                 rows.append(row)
                 continue
             }

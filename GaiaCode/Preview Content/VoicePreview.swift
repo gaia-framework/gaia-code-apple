@@ -3,7 +3,7 @@ import Foundation
 
 /// Private, local UI automation fixture. Neither microphone input nor network is required.
 enum VoicePreview {
-    static func response(url: URL, body: [String: Any]) throws -> Data {
+    static func response(url: URL, body: [String: Any], finalizedCall: String? = nil) throws -> Data {
         let result: [String: Any]
         switch url.lastPathComponent {
         case "speech":
@@ -45,12 +45,16 @@ enum VoicePreview {
             }
             result = ["audio": silence.base64EncodedString(), "mimeType": "audio/wav", "parts": reading ? 2 : 1]
         case "history":
-            let latest: [[String: Any]] = [
+            var latest: [[String: Any]] = [
                 ["id": "saved-question", "callId": "saved-call", "text": "What changed in the calendar?", "speaker": "user",
                  "at": "2026-12-24T09:41:00.000Z"],
                 ["id": "saved-answer", "callId": "saved-call", "text": "Meetings now use the local day. All twelve calendar tests passed.",
                  "speaker": "assistant", "clip": true, "at": "2026-12-24T09:41:02.000Z"]
             ]
+            if let finalizedCall {
+                latest.append(["id": "answer-final", "callId": finalizedCall, "speaker": "assistant",
+                               "text": "Final calendar recording.", "clip": true, "at": "2026-12-25T10:43:11.000Z"])
+            }
             if CommandLine.arguments.contains("--fixture-long-call") {
                 result = try history(url, latest: latest)
             } else {

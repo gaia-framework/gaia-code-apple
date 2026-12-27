@@ -67,6 +67,51 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
+    func testHangupAddsTheFinalClipAndUpdatesExistingRowsWithoutLosingLiveText() throws {
+        let call = VoiceCallModel(sessionID: "calendar")
+        let decoder = JSONDecoder()
+        let live = Data(#"""
+        [
+          {"id":"first","speaker":"assistant","callId":"a","text":"First.","at":"2026-01-01T12:00:01.000Z"},
+          {"id":"pending","speaker":"user","callId":"a","text":"Continue.","at":"2026-01-01T12:00:02.000Z"}
+        ]
+        """#.utf8)
+        for row in try decoder.decode([CodeSpeech.Message].self, from: live) { call.receive(row) }
+        let saved = Data(#"""
+        {"messages":[
+          {"id":"first","speaker":"assistant","callId":"a","text":"First.","clip":true,"at":"2026-01-01T12:00:01.000Z"},
+          {"id":"final","speaker":"assistant","callId":"a","text":"Final.","clip":true,"at":"2026-01-01T12:00:03.000Z"}
+        ]}
+        """#.utf8)
+        let page = try decoder.decode(CodeSpeech.HistoryPage.self, from: saved)
+        call.reconcileSavedTail(page)
+        call.reconcileSavedTail(page)
+        XCTAssertEqual(call.liveOffset, 3)
+        XCTAssertEqual(call.savedRows.map(\.id), ["first", "pending", "final"])
+        XCTAssertEqual(VoiceTranscriptRow.rows(call.savedRows).compactMap(\.clipID), ["first", "final"])
+        XCTAssertFalse(call.hasEarlier)
+    }
+
+    @MainActor
+    func testHangupMovesThePageBoundaryWithoutMovingAnOpenReader() throws {
+        let call = VoiceCallModel(sessionID: "calendar")
+        let rows = (0...80).map { ["id": String($0), "text": "Line \($0)", "speaker": "assistant"] }
+        let data = try JSONSerialization.data(withJSONObject: ["messages": rows])
+        let messages = try JSONDecoder().decode(CodeSpeech.HistoryPage.self, from: data).messages
+        for row in messages.dropLast() { call.receive(row) }
+        call.historyExpanded = true
+        let saved = try JSONSerialization.data(withJSONObject: ["messages": Array(rows.dropFirst()), "before": "1"])
+        call.reconcileSavedTail(try JSONDecoder().decode(CodeSpeech.HistoryPage.self, from: saved))
+        XCTAssertEqual(call.savedRows.map(\.id), messages.dropLast().map(\.id))
+        XCTAssertTrue(call.hasLater)
+        XCTAssertFalse(call.hasEarlier)
+        call.historyExpanded = false
+        XCTAssertEqual(call.savedRows.map(\.id), messages.dropFirst().map(\.id))
+        XCTAssertTrue(call.hasEarlier)
+        XCTAssertFalse(call.hasLater)
+    }
+
+    @MainActor
     func testLateTranscriptUsesCallTimeAndEqualTimestampsKeepArrivalOrder() throws {
         let input = Data(#"""
         [
@@ -186,6 +231,31 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(settings.playback, response)
         settings.disconnect()
         XCTAssertNil(settings.playback)
+        XCTAssertNil(settings.playbackError)
+    }
+
+    @MainActor
+    func testAnswerEvictionStopsOnlyTheMissingTurnInTheCurrentSession() async {
+        let settings = CodeSpeechSettings()
+        await settings.connect(DocumentsPreview.fixtureWorkspace(voice: true), scope: nil)
+        let answer = CodeSpeechSettings.Playback.answer("calendar", 99960)
+        settings.toggle(answer)
+        settings.stopEvictedAnswer(for: "calendar", visibleTurns: 99960..<100000)
+        settings.stopEvictedAnswer(for: "calendar", visibleTurns: 99880..<100000)
+        settings.stopEvictedAnswer(for: "other", visibleTurns: 99840..<99960)
+        XCTAssertEqual(settings.playback, answer)
+
+        settings.stopEvictedAnswer(for: "calendar", visibleTurns: 99840..<99960)
+        XCTAssertNil(settings.playback)
+        settings.toggle(answer)
+        settings.stopEvictedAnswer(for: "calendar", visibleTurns: 99961..<100001)
+        XCTAssertNil(settings.playback)
+
+        let clip = CodeSpeechSettings.Playback.clip("calendar", "saved-answer")
+        settings.toggle(clip)
+        settings.stopEvictedAnswer(for: "calendar", visibleTurns: 99961..<100001)
+        XCTAssertEqual(settings.playback, clip)
+        settings.disconnect()
         XCTAssertNil(settings.playbackError)
     }
 

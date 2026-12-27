@@ -160,6 +160,13 @@ final class CodeSpeechSettings {
         stop()
     }
 
+    /// Paging can remove the answer's Stop button while its session stays open.
+    func stopEvictedAnswer(for sessionID: String, visibleTurns: Range<Int>) {
+        guard case let .answer(session, turn) = playback,
+              session == sessionID, !visibleTurns.contains(turn) else { return }
+        stop()
+    }
+
     func stop() {
         // Keep the cancelling task until it releases the audio session.
         // A new selection waits for that teardown before starting playback.
