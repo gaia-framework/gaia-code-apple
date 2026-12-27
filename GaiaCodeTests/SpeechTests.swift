@@ -190,6 +190,48 @@ final class SpeechTests: XCTestCase {
         XCTAssertNil(settings.playbackError)
     }
 
+    func testVoiceProcessingCanRecoverOnlyOneStartupStop() {
+        let now = ContinuousClock.now
+        var startup = CallAudioStartup(now: now)
+        XCTAssertTrue(startup.allowRestart(now: now + .milliseconds(160)))
+        XCTAssertFalse(startup.allowRestart(now: now + .milliseconds(225)))
+
+        var settled = CallAudioStartup(now: now)
+        XCTAssertFalse(settled.allowRestart(now: now + .seconds(2)))
+    }
+
+    func testHangupRevokesMutedInputAndLateCallbacks() throws {
+        let input = VoiceInput()
+        input.listen(true)
+        let token = try XCTUnwrap(input.token)
+        input.listen(false)
+        XCTAssertTrue(input.active)
+        XCTAssertTrue(input.revoke())
+        XCTAssertFalse(input.revoke())
+        input.listen(true)
+        input.append(Data(count: 4_800), token: token)
+        XCTAssertNil(try input.packet())
+        XCTAssertNil(input.token)
+        XCTAssertFalse(input.active)
+    }
+
+    #if os(iOS)
+    func testStartupMayReuseOnlyTheSameRouteAndHardwareFormat() {
+        func route(rate: Double = 48_000, output: String = "speaker") -> CallAudioRoute {
+            CallAudioRoute(inputs: ["mic"], outputs: [output], sampleRate: rate, inputChannels: 1,
+                           outputChannels: 1, category: .playAndRecord, mode: .voiceChat)
+        }
+        let speaker = route()
+        XCTAssertTrue(speaker.permits(.categoryChange, current: speaker))
+        XCTAssertTrue(speaker.permits(.routeConfigurationChange, current: speaker))
+        XCTAssertFalse(speaker.permits(.oldDeviceUnavailable, current: speaker))
+        XCTAssertFalse(speaker.permits(.newDeviceAvailable, current: speaker))
+        XCTAssertFalse(speaker.permits(.routeConfigurationChange, current: route(rate: 24_000)))
+        XCTAssertFalse(speaker.permits(.categoryChange, current: route(output: "headphones")))
+        XCTAssertFalse(speaker.permits(nil, current: speaker))
+    }
+    #endif
+
     func testSlowExchangePreservesTheWholeUtteranceInOrder() throws {
         let input = VoiceInput()
         XCTAssertNil(input.token)
