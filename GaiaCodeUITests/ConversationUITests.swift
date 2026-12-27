@@ -22,7 +22,11 @@ final class ConversationUITests: XCTestCase {
         // The application crop can retain portrait bounds on a landscape iPad.
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         #else
-        let image = XCTAttachment(screenshot: app.screenshot())
+        guard app.state == .runningForeground else {
+            XCTFail("GAIA Code lost the foreground before the capture.")
+            return
+        }
+        let image = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         #endif
         image.name = name
         image.lifetime = .keepAlways
@@ -62,6 +66,7 @@ final class ConversationUITests: XCTestCase {
         read.tap()
         XCTAssertTrue(read.wait(for: \.label, toEqual: "Read aloud", timeout: 4))
         let prompt = app.descendants(matching: .any)["turn.prompt"].firstMatch
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 5))
         prompt.tap()
         prompt.typeText("Keep these notes.")
         app.buttons["voice.open"].tap()

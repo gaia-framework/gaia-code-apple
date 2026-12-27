@@ -261,8 +261,10 @@ private struct VoiceCommandGuide: View {
                 VStack(alignment: .leading, spacing: 16) {
                     section("Tasks", icon: "terminal") {
                         Text("**“Code task”** followed by your request starts work.")
+                        Text("**“Code steer”** guides the current task.")
                         Text("**“Code status”** asks for progress.")
                         Text("**“Code answer”** followed by a reply answers a single question.")
+                        Text("When GAIA reads back a task, update or answer, check what it heard. Say **“confirm instruction”** or **“cancel instruction”**.")
                     }
                     Divider()
                     section("Grouped questions", icon: "questionmark.bubble") {

@@ -58,7 +58,7 @@ final class CallEnduranceTests: XCTestCase {
 
         var attempts = 0
         var pauses = [Duration]()
-        let result = try await frame.deliver {
+        let result = try await frame.deliver { frame in
             attempts += 1
             XCTAssertEqual(frame.pcm, first)
             if attempts == 1 { throw URLError(.notConnectedToInternet) }
@@ -90,7 +90,7 @@ final class CallEnduranceTests: XCTestCase {
             now += .milliseconds(milliseconds)
         }
 
-        let ack = try await frame.deliver {
+        let ack = try await frame.deliver { frame in
             attempts += 1
             XCTAssertEqual(frame.pcm, original)
             XCTAssertEqual(frame.attemptDeadline(now: now), now + .milliseconds(1500))
@@ -120,7 +120,7 @@ final class CallEnduranceTests: XCTestCase {
         let frame = try VoiceFrameDelivery(input: input, text: nil, muted: false)
         var attempts = 0
         do {
-            try await frame.deliver {
+            try await frame.deliver { _ in
                 attempts += 1
                 throw URLError(.networkConnectionLost)
             } retry: { _ in
@@ -142,6 +142,63 @@ final class CallEnduranceTests: XCTestCase {
     }
 
     @MainActor
+    func testMuteDuringCredentialRenewalContinuesWithAnEmptyPoll() async throws {
+        let input = VoiceInput()
+        input.listen(true)
+        input.append(Data(repeating: 1, count: 4_800), token: try XCTUnwrap(input.token))
+        let next = Data(repeating: 2, count: 4_800)
+        let start = ContinuousClock.now
+        let frame = try VoiceFrameDelivery(input: input, text: nil, muted: false, now: start)
+        var attempts = 0
+        var uploads = 0
+
+        let result = try await frame.deliver { candidate in
+            attempts += 1
+            if attempts == 1 {
+                input.listen(false)
+                input.listen(true)
+                input.append(next, token: try XCTUnwrap(input.token))
+            }
+
+            try candidate.beforeUpload()
+            uploads += 1
+            XCTAssertNil(candidate.pcm)
+            XCTAssertNil(candidate.text)
+            XCTAssertEqual(candidate.attemptDeadline(now: start + .seconds(3)), start + .milliseconds(3500))
+            return "ack"
+        } retry: { _ in XCTFail("An unsent frame does not require transport recovery") }
+
+        XCTAssertEqual(result, "ack")
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(uploads, 1)
+        XCTAssertEqual(try input.packet(), next)
+    }
+
+    @MainActor
+    func testMuteCannotReplaceAnUploadAfterAmbiguousDelivery() async throws {
+        let input = VoiceInput()
+        input.listen(true)
+        input.append(Data(repeating: 1, count: 4_800), token: try XCTUnwrap(input.token))
+        let frame = try VoiceFrameDelivery(input: input, text: nil, muted: false)
+        var attempts = 0
+        var uploads = 0
+
+        do {
+            try await frame.deliver { candidate in
+                attempts += 1
+                if attempts == 2 { input.listen(false) }
+                try candidate.beforeUpload()
+                uploads += 1
+                throw URLError(.networkConnectionLost)
+            } retry: { _ in }
+            XCTFail("An acknowledged frame might already own this sequence")
+        } catch CallAudioError.interrupted {}
+
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(uploads, 1)
+    }
+
+    @MainActor
     func testMuteWhileReconnectingPermanentlyInvalidatesThePendingPCM() async throws {
         let input = VoiceInput()
         input.listen(true)
@@ -150,7 +207,7 @@ final class CallEnduranceTests: XCTestCase {
 
         var attempts = 0
         do {
-            try await frame.deliver {
+            try await frame.deliver { _ in
                 attempts += 1
                 throw URLError(.networkConnectionLost)
             } retry: { _ in
@@ -179,7 +236,7 @@ final class CallEnduranceTests: XCTestCase {
         for (failure, expected) in cases {
             var attempts = 0
             do {
-                try await frame.deliver {
+                try await frame.deliver { _ in
                     attempts += 1
                     throw failure
                 } retry: { _ in }

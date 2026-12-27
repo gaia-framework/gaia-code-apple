@@ -35,10 +35,14 @@ final class CodingTurnUITests: XCTestCase {
     }
 
     private func capture(_ title: String) {
-        #if os(macOS)
-        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-        #else
+        #if targetEnvironment(simulator)
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        #else
+        guard app.state == .runningForeground else {
+            XCTFail("GAIA Code lost the foreground before the capture.")
+            return
+        }
+        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         #endif
         attachment.name = "Turns · " + title
         attachment.lifetime = .keepAlways
@@ -102,6 +106,44 @@ final class CodingTurnUITests: XCTestCase {
             XCTAssertEqual(close.frame.midX, openX, accuracy: 8)
             XCTAssertTrue(prompt.exists)
         }
+    }
+
+    func testSteerAndQueueRemainSeparateAndUndeliveredGuidanceIsReusable() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-running",
+                               "--fixture-steering", "--fixture-effort"]
+        #if os(iOS)
+        XCUIDevice.shared.orientation = .portrait
+        #endif
+        app.launch()
+        let steer = app.buttons["turn.steer"]
+        let queued = app.descendants(matching: .any)["turn.queued"].firstMatch
+        XCTAssertTrue(steer.waitForExistence(timeout: 10))
+        XCTAssertFalse(steer.isEnabled)
+        XCTAssertEqual(send.label, "Queue follow-up")
+        write("Check DST")
+        capture("Steer or queue")
+        tap(steer)
+        XCTAssertTrue(app.descendants(matching: .any)["turn.guidance.pending"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(queued.exists)
+        write("Review reports")
+        tap(send)
+        XCTAssertTrue(queued.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["turn.guidance.applied"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(send.exists)
+        XCTAssertFalse(picker.exists)
+        tap(prompt)
+        prompt.typeText("Check the date boundary")
+        tap(steer)
+        let reuse = app.buttons["turn.guidance.reuse"]
+        XCTAssertTrue(reuse.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["turn.guidance.undelivered"].firstMatch.exists)
+        XCTAssertTrue(queued.label.contains("Review reports"))
+        capture("Guidance receipts")
+        tap(reuse)
+        XCTAssertEqual(prompt.value as? String, "Check the date boundary")
+        XCTAssertTrue(steer.isEnabled)
+        XCTAssertFalse(send.exists)
     }
 
     func testHistoryActionsAppendToFocusedDraftWithoutSending() {

@@ -108,16 +108,53 @@ struct SessionHistory: View {
             if count > 0 {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(page.start..<(page.start + count), id: \.self) { index in
-                        CodeTurnView(turn: turns[index - page.start], api: api, sessionID: item.id,
-                                     latest: false, reader: reader(index), openFile: openFile)
-                            .draftActions(compose)
-                            .id(index)
+                        let turn = turns[index - page.start]
+                        VStack(alignment: .leading, spacing: 12) {
+                            CodeTurnView(turn: turn, api: api, sessionID: item.id,
+                                         latest: false, reader: reader(index), openFile: openFile)
+                                .draftActions(compose)
+                            guidance(turn.steering)
+                        }
+                        .id(index)
                     }
                 }
             }
             if latest {
                 latestRows(page)
             }
+        }
+    }
+
+    @ViewBuilder private func guidance(_ entries: [CodeSession.Guidance]?) -> some View {
+        ForEach(entries ?? []) { entry in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Group {
+                        switch entry.status {
+                        case "pending": Label("Sending guidance", systemImage: "clock")
+                        case "applied": Label("Guidance delivered", systemImage: "checkmark.circle")
+                        case "undelivered": Label("Not delivered", systemImage: "exclamationmark.circle")
+                        default: Label("Guidance", systemImage: "location.north")
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("turn.guidance." + entry.status)
+                    Spacer(minLength: 4)
+                    if entry.status == "undelivered", let compose {
+                        Button("Reuse prompt") { compose(.reusePrompt(entry.prompt)) }
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: hitSize)
+                            .accessibilityHint("Add this guidance to the draft without sending it.")
+                            .accessibilityIdentifier("turn.guidance.reuse")
+                    }
+                }
+                Text(verbatim: entry.prompt).textSelection(.enabled)
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -144,6 +181,7 @@ struct SessionHistory: View {
                 .draftActions(allowQuote: !item.isActive, compose)
                 .id(page.end - 1)
         }
+        guidance(item.steering ?? page.turns.last?.steering)
         if let message = item.message, !message.isEmpty, message != page.turns.last?.summary,
            !(CodeTurnView.isStopNotice(message) && (page.turns.last?.activity?.status == "stopped"
                || CodeTurnView.isStopNotice(page.turns.last?.summary))),

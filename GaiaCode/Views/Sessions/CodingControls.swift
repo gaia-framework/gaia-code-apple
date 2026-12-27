@@ -33,6 +33,9 @@ struct CodingControls: View {
         model.debugEnabled(session, catalog) || model.permissions(session, catalog).debug
     }
     private var queue: Bool { session.canQueue }
+    private var steerable: Bool { catalog.allowsSteer(session) }
+    private var steerOnly: Bool { steerable && !queue }
+    private var canSteer: Bool { model.canSteer(session, catalog: catalog, hasEdits: hasEdits) }
     @State private var modelTitles = CodeModelTitles()
 
     private var choices: [String] {
@@ -80,10 +83,10 @@ struct CodingControls: View {
                 sessionPolicy(permissions)
             }
             if session.isActive { running }
-            if CodingTurnModel.routeAvailable(session, catalog) {
+            if CodingTurnModel.composerAvailable(session, catalog) {
                 if hasEdits {
                     pendingEdits
-                } else if model.modelUnavailable(catalog) {
+                } else if !steerOnly && model.modelUnavailable(catalog) {
                     Label("This model is unavailable. Choose another model.", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.secondary)
                 }
@@ -94,14 +97,16 @@ struct CodingControls: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 MessageComposer(draft: $model.draft, focused: $focused, active: true, compact: compact,
-                                intent: queue ? .queue : .code,
+                                intent: steerOnly ? .steer : (queue ? .queue : .code),
                                 canSend: model.canSend(session, catalog: catalog, hasEdits: hasEdits),
-                                locked: model.busy || model.retry != nil, modelName: displayName(selection), debugging: debugging,
+                                locked: model.busy || model.retry != nil,
+                                modelName: displayName(steerOnly ? session.model : selection), debugging: debugging,
                                 context: session, voice: voice, historyInsertion: model.historyInsertion,
+                                steer: steerable ? { send(steer: true) } : nil, canSteer: canSteer,
                                 submit: { send() }) {
                     if model.busy {
                         ProgressView().controlSize(.small).padding(.leading, 10)
-                    } else {
+                    } else if !steerOnly {
                         if !compact || debugging {
                             ComposerMode(asking: false, switchMode: discuss, queued: queue, debugging: debugging,
                                          toggleDebug: canDebug && !supportsPolicy ? toggleDebug : nil)
@@ -127,6 +132,12 @@ struct CodingControls: View {
                 self.confirmingStop = nil
             }
             model.reconcile(session, catalog: catalog)
+        }
+        // A poll can see the receipt before an interrupted POST finishes.
+        .onChange(of: model.busy) {
+            if !model.busy && model.retry?.steering == true {
+                model.reconcile(session, catalog: catalog)
+            }
         }
         // A routine progress update can advance the version while the user reads.
         .onChange(of: [session.attempt, session.queuedPrompt, session.queuedModel]) {
@@ -238,9 +249,16 @@ struct CodingControls: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(session.model)
                 Spacer(minLength: 0)
-                // Use the same location in the queue composer as in normal turns.
-                // While a follow-up is already queued only the status row remains.
-                if !CodingTurnModel.routeAvailable(session, catalog) {
+                if steerable && !model.stopping {
+                    Button("Steer") { send(steer: true) }
+                        .buttonStyle(.bordered)
+                        .disabled(!canSteer)
+                        .fixedSize()
+                        .help("Guide the current task without changing the queue")
+                        .accessibilityHint("Send the draft to the running task with its current settings.")
+                        .accessibilityIdentifier("turn.steer")
+                }
+                if !CodingTurnModel.composerAvailable(session, catalog) {
                     CodeContextIndicator(session: session) { if !compact { focused = false } }
                 }
                 if session.canStop {
@@ -356,8 +374,9 @@ struct CodingControls: View {
         }
     }
 
-    private func send(replay: Bool = false) {
-        guard let request = model.begin(session, catalog: catalog, hasEdits: hasEdits, replay: replay) else { return }
+    private func send(replay: Bool = false, steer: Bool = false) {
+        guard let request = model.begin(session, catalog: catalog, hasEdits: hasEdits,
+                                        replay: replay, steer: steer) else { return }
         focused = false
         Task {
             await model.submit(request, using: api, catalog: catalog)

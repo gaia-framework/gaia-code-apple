@@ -282,7 +282,7 @@ struct SessionDetail: View {
                                reopen: showFile, refresh: refresh,
                                voice: speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice)
             }
-            if speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.routeAvailable(item, catalog) {
+            if speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.composerAvailable(item, catalog) {
                 Button("Voice call and saved conversation", systemImage: "headphones", action: openVoice)
                     .padding(.bottom, 12)
             }

@@ -32,6 +32,12 @@ private final class TurnFixture: CodingTurnClient {
         return try result.get()
     }
 
+    func steer(_ session: CodeSession, prompt: String, capabilities: CodeCapabilities,
+               requestId: UUID) async throws -> CodeSession {
+        calls.append(("steer", session, prompt, nil, false, requestId))
+        return try result.get()
+    }
+
     func detail(id: String) async throws -> CodeSession {
         reads.append(id)
         guard let latest else { throw URLError(.networkConnectionLost) }
@@ -42,25 +48,122 @@ private final class TurnFixture: CodingTurnClient {
 @MainActor
 final class CodingTurnModelTests: XCTestCase {
     private func grants(create: Bool = true, debug: Bool = true, switching: Bool = true,
-                        target: String = "app") throws -> CodeCapabilities {
+                        target: String = "app", steering: Bool = false) throws -> CodeCapabilities {
         try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
             {"enabled":true,"version":1,"canCreate":\(create),"canReview":true,"interactive":true,
-             "models":["swift","deep"],"turnModels":\(switching),
+             "models":["swift","deep"],"turnModels":\(switching),"steering":\(steering),
              "targets":[{"id":"\(target)","name":"Calendar","branch":"main","host":"QA","agentDebug":\(debug)}]}
             """.utf8))
     }
 
     private func session(_ state: String = "review", version: Int = 1, attempt: String? = nil,
                          pending: String? = nil, target: String = "app", model: String = "swift",
-                         id: String = "task") throws -> CodeSession {
+                         id: String = "task", steerable: Bool? = nil, approval: Bool = false,
+                         guidance: UUID? = nil) throws -> CodeSession {
         var row: [String: Any] = [
             "id": id, "targetId": target, "title": "Fix dates", "repository": "Calendar", "branch": "main",
             "host": "QA", "state": state, "version": version, "model": model, "updatedAt": "2026-01-01T00:00:00Z"
         ]
         row["attempt"] = attempt
         row["queuedPrompt"] = pending
+        row["steerable"] = steerable
+        if approval {
+            row["approval"] = ["id": "approval", "summary": "Allow tool?", "tools": [],
+                               "createdAt": "2026-01-01T00:00:00Z"] as [String: Any]
+        }
+        if let guidance {
+            row["steering"] = [["id": guidance.uuidString, "prompt": "Check DST",
+                                "status": "applied", "at": "2026-01-01T00:00:01Z"]]
+        }
         if pending != nil { row["queuedModel"] = "swift" }
         return try JSONDecoder().decode(CodeSession.self, from: JSONSerialization.data(withJSONObject: row))
+    }
+
+    func testSteerRequiresActiveAttemptAndBothGrantsEvenWithOpenQueue() throws {
+        let model = CodingTurnModel(), catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", steerable: true)
+        model.draft = "Check DST"
+        for inactive in [try session("running", attempt: "a"), try session("running", steerable: true),
+                         try session("stopping", attempt: "a", steerable: true),
+                         try session("review", attempt: "a", steerable: true),
+                         try session("running", attempt: "a", steerable: false),
+                         try session("running", attempt: "a", steerable: true, approval: true)] {
+            XCTAssertNil(model.begin(inactive, catalog: catalog, hasEdits: false, steer: true))
+        }
+        XCTAssertNil(model.begin(active, catalog: try grants(), hasEdits: false, steer: true))
+        XCTAssertNil(model.begin(active, catalog: try grants(target: "other", steering: true), hasEdits: false, steer: true))
+        XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: true, steer: true))
+        model.draft = String(repeating: "🙂", count: 2001)
+        XCTAssertFalse(model.canSteer(active, catalog: catalog, hasEdits: false))
+    }
+
+    func testSteerRechecksPermissionAndBlocksDeniedSnapshot() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", steerable: true)
+        model.draft = "Check DST"
+        let revoked = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
+        await model.submit(revoked, using: api, catalog: try grants())
+        XCTAssertTrue(api.calls.isEmpty)
+        let request = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
+        api.result = .failure(NetworkError.httpError(statusCode: 403, message: nil))
+        await model.submit(request, using: api, catalog: catalog)
+        XCTAssertEqual(model.draft, "Check DST")
+        XCTAssertNil(model.retry)
+        XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
+        let newer = try session("running", version: 2, attempt: "a", steerable: true)
+        model.reconcile(newer, catalog: catalog)
+        XCTAssertTrue(model.canSteer(newer, catalog: catalog, hasEdits: false))
+    }
+
+    func testSteerNeverChangesSelectedQueueSettingsOrConsumesItsSlot() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", steerable: true)
+        model.choose("deep", for: active, catalog: catalog)
+        model.draft = " Check DST "
+        let request = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
+        XCTAssertFalse(request.queued)
+        XCTAssertNil(request.model)
+        XCTAssertNil(request.effort)
+        XCTAssertNil(request.permissions)
+        XCTAssertFalse(request.debug)
+        XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: false))
+        let updated = try session("running", version: 2, attempt: "a", steerable: true, guidance: request.id)
+        api.result = .success(updated)
+        await model.submit(request, using: api, catalog: catalog)
+        XCTAssertEqual(api.calls.map(\.route), ["steer"])
+        XCTAssertEqual(api.calls.first?.prompt, "Check DST")
+        XCTAssertEqual(model.choice, "deep")
+        XCTAssertTrue(model.draft.isEmpty)
+        model.draft = "Next"
+        XCTAssertTrue(try XCTUnwrap(model.begin(updated, catalog: catalog, hasEdits: false)).queued)
+    }
+
+    func testSteerWithFullQueueKeepsDraftOnConflictAndReconcilesLostReceipt() async throws {
+        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", pending: "Next", steerable: true)
+        XCTAssertEqual(model.insert(.reusePrompt("Check DST"), from: active, into: active, catalog: catalog), .inserted)
+        XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: false))
+        let first = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
+        api.result = .failure(NetworkError.httpError(statusCode: 409, message: nil))
+        await model.submit(first, using: api, catalog: catalog)
+        XCTAssertEqual(model.draft, "Check DST")
+        XCTAssertTrue(model.failure?.contains("Not delivered") == true)
+        XCTAssertNil(model.retry)
+        let second = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
+        api.result = .failure(URLError(.timedOut))
+        await model.submit(second, using: api, catalog: catalog)
+        let newer = try session("running", version: 2, attempt: "b", steerable: true)
+        XCTAssertFalse(model.canRetry(newer, catalog: catalog, hasEdits: false))
+        let retry = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, replay: true))
+        XCTAssertEqual(retry.id, second.id)
+        await model.submit(retry, using: api, catalog: catalog)
+        model.reconcile(try session(version: 3, guidance: first.id), catalog: catalog)
+        XCTAssertEqual(model.draft, "Check DST")
+        model.reconcile(try session(version: 4, guidance: second.id), catalog: catalog)
+        XCTAssertNil(model.retry)
+        XCTAssertNil(model.failure)
+        XCTAssertTrue(model.draft.isEmpty)
+        XCTAssertEqual(api.calls.map(\.route), ["steer", "steer", "steer"])
     }
 
     func testDraftReusePreservesRawTextAndQuotesEveryReplyLineWithoutSending() throws {

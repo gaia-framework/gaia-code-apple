@@ -372,10 +372,10 @@ final class VoiceCallModel {
         let frame = try VoiceFrameDelivery(input: input, text: text, muted: muted)
         defer { if reconnecting { reconnecting = false } }
 
-        return try await frame.deliver {
+        return try await frame.deliver { frame in
             try await client.exchangeVoice(id: id, sequence: sequence, pcm: frame.pcm, text: frame.text,
                                            deadline: frame.attemptDeadline()) {
-                try frame.check()
+                try frame.beforeUpload()
             }
         } retry: { delay in
             guard active else { throw CancellationError() }

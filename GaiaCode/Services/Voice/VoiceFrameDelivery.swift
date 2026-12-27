@@ -4,6 +4,8 @@ import GaiaSDK
 /// The server can replay only the most recent acknowledgement. Hold one immutable
 /// frame across a brief handoff and never move the sequence forward on failure.
 struct VoiceFrameDelivery {
+    private struct MutedBeforeUpload: Error {}
+
     private let input: VoiceInput
     private let token: Int?
     private let captureDeadline: ContinuousClock.Instant
@@ -20,6 +22,14 @@ struct VoiceFrameDelivery {
         pcm = text == nil && !muted ? try input.packet() : nil
     }
 
+    private init(pollingAfter frame: Self) {
+        input = frame.input
+        token = nil
+        captureDeadline = frame.captureDeadline
+        pcm = nil
+        text = nil
+    }
+
     func attemptDeadline(now: ContinuousClock.Instant = .now) -> ContinuousClock.Instant {
         min(captureDeadline, now + .milliseconds(1500))
     }
@@ -32,19 +42,36 @@ struct VoiceFrameDelivery {
         guard ContinuousClock.now < captureDeadline else { throw CallAudioError.slowConnection }
     }
 
+    /// Only this preflight can establish that a mute prevented dispatch.
+    /// Transport errors after dispatch may have lost an acknowledgement.
+    func beforeUpload() throws {
+        do {
+            try check()
+        } catch CallAudioError.interrupted {
+            throw MutedBeforeUpload()
+        }
+    }
+
     @MainActor
     func deliver<T>(
-        _ send: () async throws -> T,
+        _ send: (Self) async throws -> T,
         retry: (Duration) async throws -> Void
     ) async throws -> T {
         var failures = 0
+        var frame = self
         while true {
-            try check()
             do {
-                return try await send()
+                try frame.beforeUpload()
+                return try await send(frame)
+            } catch is MutedBeforeUpload {
+                // No bytes reached the network on the first attempt. Use
+                // that sequence for an empty poll, retaining the deadline.
+                // Never change a frame that might already be on the server.
+                guard failures == 0, frame.pcm != nil else { throw CallAudioError.interrupted }
+                frame = Self(pollingAfter: frame)
             } catch {
                 guard let pause = Self.backoff(error, failures: failures) else { throw error }
-                try check()
+                try frame.check()
                 if ContinuousClock.now + pause >= captureDeadline { throw error }
                 failures += 1
                 try await retry(pause)

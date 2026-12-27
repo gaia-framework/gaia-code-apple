@@ -10,6 +10,8 @@ protocol CodingTurnClient: Sendable {
     func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
               capabilities: CodeCapabilities,
                requestId: UUID) async throws -> CodeSession
+    func steer(_ session: CodeSession, prompt: String, capabilities: CodeCapabilities,
+               requestId: UUID) async throws -> CodeSession
     func stop(_ session: CodeSession, requestId: UUID) async throws -> CodeSession
     func detail(id: String) async throws -> CodeSession
 }
@@ -28,7 +30,8 @@ final class CodingTurnModel {
         let id = UUID()
         // Each explicit retry reuses the wire ID but authorizes only one new delivery.
         fileprivate var delivery = UUID()
-        var queued: Bool { session.canQueue }
+        var steering = false
+        var queued: Bool { !steering && session.canQueue }
     }
 
     static let limit = 4_000
@@ -92,10 +95,14 @@ final class CodingTurnModel {
             || (session.canContinue && session.queuedPrompt?.isEmpty != false))
     }
 
+    static func composerAvailable(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
+        routeAvailable(session, catalog) || catalog.allowsSteer(session)
+    }
+
     enum InsertionResult { case inserted, unavailable, tooLong }
 
     func acceptsHistory(_ session: CodeSession, catalog: CodeCapabilities) -> Bool {
-        !busy && retry == nil && current(session) && Self.routeAvailable(session, catalog)
+        !busy && retry == nil && current(session) && Self.composerAvailable(session, catalog)
     }
 
     /// A history action changes only the local follow-up draft. Recheck the
@@ -135,6 +142,13 @@ final class CodingTurnModel {
     }
 
     func reconcile(_ session: CodeSession, catalog: CodeCapabilities) {
+        if let retry, retry.steering, !busy, current(session), Self.sameTask(retry.session, session),
+           session.version > retry.session.version,
+           session.guidance(for: retry.id)?.prompt.utf8.elementsEqual(retry.prompt.utf8) == true {
+            if prompt.utf8.elementsEqual(retry.prompt.utf8) { draft = "" }
+            self.retry = nil
+            submissionFailure = nil
+        }
         // Polling can confirm a lost reply before or after the detail read.
         // Retire only this stop warning, never an unrelated pending delivery.
         if let stopKey, resolvesStop(session, for: stopKey.snapshot) {
@@ -222,9 +236,19 @@ final class CodingTurnModel {
         return !prompt.isEmpty && length <= Self.limit
     }
 
+    func canSteer(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool) -> Bool {
+        if let blocked, blocked.snapshot == Snapshot(session), blocked.deniedModel == nil { return false }
+        return !busy && !hasEdits && retry == nil && current(session) && catalog.allowsSteer(session)
+            && !prompt.isEmpty && length <= Self.limit
+    }
+
     func canRetry(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool) -> Bool {
         guard let retry, !busy, !hasEdits, Self.allowed(session, catalog),
-              current(session), Self.sameTask(retry.session, session), !modelUnavailable(catalog) else { return false }
+              current(session), Self.sameTask(retry.session, session) else { return false }
+        if retry.steering {
+            return catalog.allowsSteer(session) && Snapshot(session).attempt == Snapshot(retry.session).attempt
+        }
+        guard !modelUnavailable(catalog) else { return false }
         if let previous = retry.permissions, previous.active {
             guard Snapshot(retry.session) == Snapshot(session), permissions(session, catalog) == previous else { return false }
         }
@@ -240,12 +264,17 @@ final class CodingTurnModel {
 
     /// Capture the intent before leaving the button action. A follow-up must
     /// never turn into a fresh run if polling advances the session mid-flight.
-    func begin(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool, replay: Bool = false) -> Request? {
+    func begin(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool, replay: Bool = false,
+               steer: Bool = false) -> Request? {
         var request: Request
         if replay {
             guard canRetry(session, catalog: catalog, hasEdits: hasEdits), let retry else { return nil }
             request = retry
             request.delivery = UUID()
+        } else if steer {
+            guard canSteer(session, catalog: catalog, hasEdits: hasEdits) else { return nil }
+            request = Request(session: session, prompt: prompt, model: nil, effort: nil,
+                              permissions: nil, debug: false, steering: true)
         } else {
             guard canSend(session, catalog: catalog, hasEdits: hasEdits) else { return nil }
             let effort = reasoning.parameter(for: choice ?? session.model, in: catalog, previous: session)
@@ -264,7 +293,9 @@ final class CodingTurnModel {
         pendingDelivery = nil
         defer { busy = false }
         // The view can reconcile a newer version or lose access before its Task runs.
-        guard Self.routeAvailable(request.session, catalog), !modelUnavailable(catalog),
+        let available = request.steering ? catalog.allowsSteer(request.session)
+            : Self.routeAvailable(request.session, catalog) && !modelUnavailable(catalog)
+        guard available,
               !request.debug || debugEnabled(request.session, catalog),
               request.permissions?.active != true || request.permissions == permissions(request.session, catalog) else {
             clearDebug()
@@ -273,7 +304,10 @@ final class CodingTurnModel {
         }
         do {
             let result: CodeSession
-            if request.queued {
+            if request.steering {
+                result = try await api.steer(request.session, prompt: request.prompt, capabilities: catalog,
+                                             requestId: request.id)
+            } else if request.queued {
                 result = try await api.queue(request.session, prompt: request.prompt, model: request.model,
                                              reasoningEffort: request.effort, capabilities: catalog, requestId: request.id)
             } else {
@@ -286,17 +320,19 @@ final class CodingTurnModel {
                 throw NetworkError.invalidResponse
             }
             receipt = result
+            if prompt.utf8.elementsEqual(request.prompt.utf8) { draft = "" }
+            retry = nil
+            // Guidance never consumes the settings selected for a future follow-up.
+            if request.steering { return }
             // A confirmed new turn replaces the previous run. Queuing does not.
             if !request.queued {
                 stopKey = nil
                 stopFailure = nil
             }
-            if prompt.utf8.elementsEqual(request.prompt.utf8) { draft = "" }
             clearDebug()
             choice = nil
             reasoning = CodeReasoningPreferences()
             selection = nil
-            retry = nil
         } catch NetworkError.httpError(403, "Model unavailable"), NetworkError.apiError(403, "Model unavailable", _) {
             // The host can remove a model without changing this task's version.
             blocked = (Snapshot(request.session), request.model ?? request.session.model)
@@ -304,9 +340,13 @@ final class CodingTurnModel {
             retry = nil
             submissionFailure = "This model is unavailable. Choose another model."
         } catch NetworkError.httpError(409, _), NetworkError.apiError(409, _, _) {
-            blocked = (Snapshot(request.session), nil)
             clearDebug()
             retry = nil
+            if request.steering {
+                submissionFailure = "Not delivered. Review the task before sending your draft again."
+                return
+            }
+            blocked = (Snapshot(request.session), nil)
             submissionFailure = "The session changed. Refresh and review it before sending."
         } catch {
             if EditorTaskWrites.denied(error) {
@@ -316,9 +356,13 @@ final class CodingTurnModel {
                 submissionFailure = "Access changed. Refresh the session."
             } else {
                 retry = request
-                submissionFailure = request.queued
-                    ? "Queueing wasn’t confirmed. Check Up next before retrying."
-                    : "Sending wasn’t confirmed. Check Activity before retrying."
+                if request.steering {
+                    submissionFailure = "Guidance wasn’t confirmed. Check Activity before retrying."
+                } else {
+                    submissionFailure = request.queued
+                        ? "Queueing wasn’t confirmed. Check Up next before retrying."
+                        : "Sending wasn’t confirmed. Check Activity before retrying."
+                }
             }
         }
     }

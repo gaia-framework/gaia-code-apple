@@ -3,13 +3,14 @@ import GaiaSDK
 import SwiftUI
 
 enum ComposerIntent {
-    case ask, code, queue
+    case ask, code, queue, steer
 
     var title: String {
         switch self {
         case .ask: "Ask"
         case .code: "Send task"
         case .queue: "Queue follow-up"
+        case .steer: "Steer"
         }
     }
 
@@ -18,6 +19,7 @@ enum ComposerIntent {
         case .ask: "Ask about these changes"
         case .code: "Describe a change or check to run"
         case .queue: "Queue a follow-up for this task"
+        case .steer: "Guide the current task"
         }
     }
 
@@ -26,6 +28,7 @@ enum ComposerIntent {
         case .ask: "Ask a question"
         case .code: "Describe a task"
         case .queue: "Add to queue"
+        case .steer: "Guide this task"
         }
     }
 
@@ -34,6 +37,7 @@ enum ComposerIntent {
         case .ask: "Asking a question won’t change files or interrupt the agent."
         case .code: "The agent can change files and run checks in this session."
         case .queue: "The agent will work on this after the current turn."
+        case .steer: "Send guidance to the running task."
         }
     }
 }
@@ -52,11 +56,16 @@ struct MessageComposer<Options: View>: View {
     var context: CodeSession? = nil
     var voice: (() -> Void)? = nil
     var historyInsertion: UUID? = nil
+    var steer: (() -> Void)? = nil
+    var canSteer = false
     let submit: () -> Void
     @ViewBuilder let options: () -> Options
 
     private var prefix: String { intent == .ask ? "discussion" : "turn" }
     private var fieldID: String { intent == .ask ? "session.question" : "turn.prompt" }
+    private var prompt: String {
+        steer != nil && intent == .queue ? "Steer this task or queue a follow-up" : intent.prompt
+    }
 
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -95,7 +104,7 @@ struct MessageComposer<Options: View>: View {
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty {
-                    Text(intent.prompt)
+                    Text(prompt)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 5)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,7 +134,7 @@ struct MessageComposer<Options: View>: View {
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .focused($focused)
-                .accessibilityLabel(intent.prompt)
+                .accessibilityLabel(prompt)
                 .accessibilityIdentifier(fieldID)
             }
         #else
@@ -141,8 +150,8 @@ struct MessageComposer<Options: View>: View {
             // leave little room for a single-line placeholder at large sizes.
             let brief = typeSize.isAccessibilitySize || compact
             ComposerSelection(draft: draft, insertion: historyInsertion) { selection in
-                TextField(intent.prompt, text: $draft, selection: selection,
-                          prompt: Text(brief ? intent.shortPrompt : intent.prompt), axis: .vertical)
+                TextField(prompt, text: $draft, selection: selection,
+                          prompt: Text(brief ? shortPrompt : prompt), axis: .vertical)
             }
             .textFieldStyle(.plain)
             .font(.body)
@@ -154,6 +163,10 @@ struct MessageComposer<Options: View>: View {
             .accessibilityIdentifier(fieldID)
         }
         #endif
+    }
+
+    private var shortPrompt: String {
+        steer != nil && intent == .queue ? "Steer or queue" : intent.shortPrompt
     }
 
     var body: some View {
@@ -178,7 +191,7 @@ struct MessageComposer<Options: View>: View {
                 if compact {
                     if intent != .ask { options().frame(maxWidth: 220) }
                     hideKeyboard
-                    send
+                    if intent != .steer { send }
                 }
             }
             if !compact {
@@ -197,7 +210,7 @@ struct MessageComposer<Options: View>: View {
                         expanded = true
                     }
                     .accessibilityIdentifier(prefix + ".expand")
-                    send
+                    if intent != .steer { send }
                 }
             }
         }
@@ -270,6 +283,7 @@ struct MessageComposer<Options: View>: View {
         case .ask: "Ask about this session"
         case .code: debugging ? "Code with debugging" : "Code"
         case .queue: "Follow-up"
+        case .steer: "Guidance"
         }
     }
 
@@ -278,7 +292,7 @@ struct MessageComposer<Options: View>: View {
             TextEditor(text: $draft)
                 .font(.body)
                 .focused($editingLongDraft)
-                .accessibilityLabel(intent.prompt)
+                .accessibilityLabel(prompt)
                 .accessibilityIdentifier(prefix + ".editor")
                 .scrollDismissesKeyboard(.interactively)
                 .padding()
@@ -312,14 +326,24 @@ struct MessageComposer<Options: View>: View {
                             .help("Collapse and keep draft")
                             .accessibilityIdentifier(prefix + ".collapse")
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(intent.title) {
-                            submit()
-                            expanded = false
+                    ToolbarItemGroup(placement: .confirmationAction) {
+                        if let steer {
+                            Button("Steer") {
+                                steer()
+                                expanded = false
+                            }
+                            .disabled(!canSteer)
+                            .accessibilityIdentifier("turn.editor.steer")
                         }
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(!canSend)
-                        .accessibilityIdentifier(prefix + ".editor.send")
+                        if intent != .steer {
+                            Button(intent.title) {
+                                submit()
+                                expanded = false
+                            }
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .disabled(!canSend)
+                            .accessibilityIdentifier(prefix + ".editor.send")
+                        }
                     }
                 }
         }

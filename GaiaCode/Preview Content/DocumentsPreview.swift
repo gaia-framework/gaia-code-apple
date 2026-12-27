@@ -138,6 +138,7 @@
                 catalog["turnModels"] = true
             }
             catalog["toolApprovals"] = true
+            if CommandLine.arguments.contains("--fixture-steering") { catalog["steering"] = true }
             if CommandLine.arguments.contains("--fixture-effort") {
                 target["agentDebug"] = true
                 catalog["model"] = "Standard"
@@ -214,6 +215,7 @@
         private let grouped = CommandLine.arguments.contains("--fixture-question-group")
         private var answered = false
         private var queuedActivity: String?
+        private var guidance: [[String: String]] = []
         private var policy: [String: Bool]?
         private let running = CommandLine.arguments.contains("--fixture-running")
         private let tools = CommandLine.arguments.contains("--fixture-tools")
@@ -427,12 +429,26 @@
                     throw URLError(.networkConnectionLost)
                 }
                 result = pending
+            case "steer" where running && request.httpMethod == "POST":
+                let body = try Self.payload(request)
+                guard CommandLine.arguments.contains("--fixture-steering"), !waitingForApproval, !stoppedActivity,
+                      body.count == 3, body["attempt"] as? String == "calendar-run",
+                      let id = body["requestId"] as? String, UUID(uuidString: id) != nil,
+                      let prompt = body["prompt"] as? String, !prompt.isEmpty
+                else { throw URLError(.badServerResponse) }
+                if !guidance.contains(where: { $0["id"] == id }) {
+                    guidance.append(["id": id, "prompt": prompt, "at": startedAt.ISO8601Format(),
+                                     "status": queuedActivity == nil ? "pending" : "undelivered"])
+                    version += 1
+                }
+                result = session
             case "queue" where running && request.httpMethod == "POST":
                 let body = try Self.payload(request)
                 guard body["allowDebug"] == nil, queuedActivity == nil, body["attempt"] as? String == "calendar-run",
                       let prompt = body["prompt"] as? String, !prompt.isEmpty
                 else { throw URLError(.badServerResponse) }
                 queuedActivity = prompt
+                for index in guidance.indices { guidance[index]["status"] = "applied" }
                 if effortEnabled {
                     selectedModel = body["model"] as? String ?? "Standard"
                     reasoningEffort = body["reasoningEffort"] as? String
@@ -767,6 +783,13 @@
                 if effortEnabled {
                     result["reasoningEffort"] = "low"
                     turn["reasoningEffort"] = "low"
+                }
+                if CommandLine.arguments.contains("--fixture-steering") {
+                    result["steerable"] = running && !stoppedActivity && !waitingForApproval
+                    if !guidance.isEmpty {
+                        result["steering"] = guidance
+                        turn["steering"] = guidance
+                    }
                 }
                 if running && stoppedActivity {
                     if CommandLine.arguments.contains("--fixture-lost-stop") {
