@@ -4,6 +4,23 @@ import XCTest
 @testable import GaiaCode
 
 final class CallAudioTests: XCTestCase {
+    @MainActor
+    func testAudioGraphControlKeepsTimerPriorityWhenCalledFromMain() async {
+        let queue = CallAudioGraphQueue()
+
+        let immediate = await withCheckedContinuation { done in
+            queue.async { done.resume(returning: qos_class_self().rawValue) }
+        }
+        let delayed = await withCheckedContinuation { done in
+            queue.asyncAfter(deadline: .now() + .milliseconds(1)) {
+                done.resume(returning: qos_class_self().rawValue)
+            }
+        }
+
+        XCTAssertEqual(immediate, QOS_CLASS_DEFAULT.rawValue)
+        XCTAssertEqual(delayed, QOS_CLASS_DEFAULT.rawValue)
+    }
+
     func testInterruptionDropsBufferedAndLateAudioAcrossResume() throws {
         let input = VoiceInput()
         input.listen(true)

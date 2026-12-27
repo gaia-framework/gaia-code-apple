@@ -30,6 +30,15 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
   -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO test
 ~~~
 
+## Check voice playback and interruption
+
+Leave Xcode's Thread Performance Checker enabled. Start a call in the QA app,
+let one reply finish, then interrupt the next reply while it is playing.
+Check that the next reply starts cleanly. Hang up during playback and repeat
+after a reply finishes. Check the test log for priority inversion warnings
+even when the suite passes. The playback timer and graph commands should
+both run at default priority.
+
 ## Connect to the running preview
 
 1. Use the HTTPS origin supplied separately. In Safari open **/code** on that origin. Continue through the tunnel landing page if present. Use **Continue with Microsoft** and the owner's approved development account in Assistant. Leave the Assistant session signed in. Do not share credentials, codes, browser cookies or tokens.

@@ -102,6 +102,10 @@ session without interrupting a recording started in the new session.
 [CodeCallAudio](GaiaCode/Services/Voice/CodeCallAudio.swift) serializes
 engine changes, converts input to 24 kHz mono PCM16 and bounds the microphone
 queue to four seconds. An exchange carries up to 500 ms of input in order.
+[CallAudioGraphQueue](GaiaCode/Services/Voice/CallAudioGraphQueue.swift)
+keeps graph commands at the priority of AVFAudio's playback timer, even
+when a user interrupts speech or hangs up from the main thread. The system
+controls scheduling for the device's render and capture callbacks.
 After a terminal provider reply or exhausted network retries, capture stops
 and already received speech can finish. Hangup stops playback immediately.
 An excessive backlog stops the call with a visible warning. Mute discards

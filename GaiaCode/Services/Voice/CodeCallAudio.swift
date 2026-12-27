@@ -19,7 +19,7 @@ enum CallAudioError: LocalizedError {
 /// One fresh device per call. All engine mutations run on the same serial queue.
 final class CodeCallAudio: @unchecked Sendable {
     let input = VoiceInput()
-    private let queue = DispatchQueue(label: "org.gaiaframework.code.call", qos: .userInitiated)
+    private let queue = CallAudioGraphQueue()
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var observers: [NSObjectProtocol] = []
