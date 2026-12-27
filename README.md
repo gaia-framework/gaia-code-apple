@@ -88,6 +88,12 @@ To check which model received an earlier request, long-press your message
 in Activity or right-click it on Mac. The menu shows the recorded identifier
 when available. On Mac, choose **Select text…** to copy part of a prompt.
 
+In **Activity**, choose **Reuse prompt** under your message or **Quote
+reply** under a completed answer. Each action appends to the current task’s
+draft and places the cursor at the end. Review the result before choosing
+**Send task** or **Queue follow-up**. If the message won’t fit, your draft
+stays unchanged.
+
 Search **Model settings** by provider or model name. Expand a reasoning
 summary in Activity to see it beside the associated work. Select
 **Reasoning** for the selected model. **Automatic** restores its default.

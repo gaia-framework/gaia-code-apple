@@ -51,6 +51,7 @@ struct MessageComposer<Options: View>: View {
     var debugging = false
     var context: CodeSession? = nil
     var voice: (() -> Void)? = nil
+    var historyInsertion: UUID? = nil
     let submit: () -> Void
     @ViewBuilder let options: () -> Options
 
@@ -101,12 +102,31 @@ struct MessageComposer<Options: View>: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
-                TextEditor(text: $draft)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .focused($focused)
-                    .accessibilityLabel(intent.prompt)
-                    .accessibilityIdentifier(fieldID)
+                Group {
+                    if #available(macOS 15, *) {
+                        ComposerSelection(draft: draft, insertion: historyInsertion) { selection in
+                            TextEditor(text: $draft, selection: selection)
+                        }
+                    } else {
+                        TextEditor(text: $draft)
+                            .onChange(of: historyInsertion) {
+                                // macOS 14 has no SwiftUI text selection binding.
+                                Task { @MainActor in
+                                    await Task.yield()
+                                    guard focused, let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+                                          editor.string.utf8.elementsEqual(draft.utf8) else { return }
+                                    let end = NSRange(location: draft.utf16.count, length: 0)
+                                    editor.setSelectedRange(end)
+                                    editor.scrollRangeToVisible(end)
+                                }
+                            }
+                    }
+                }
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .focused($focused)
+                .accessibilityLabel(intent.prompt)
+                .accessibilityIdentifier(fieldID)
             }
         #else
         // Retire the responder on submission. Disabling a focused multiline
@@ -120,13 +140,18 @@ struct MessageComposer<Options: View>: View {
             // Keep the full spoken label when the call and context controls
             // leave little room for a single-line placeholder at large sizes.
             let brief = typeSize.isAccessibilitySize || compact
-            TextField(intent.prompt, text: $draft,
-                      prompt: Text(brief ? intent.shortPrompt : intent.prompt), axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.body)
-                .lineLimit(1...lineLimit)
-                .focused($focused)
-                .accessibilityIdentifier(fieldID)
+            ComposerSelection(draft: draft, insertion: historyInsertion) { selection in
+                TextField(intent.prompt, text: $draft, selection: selection,
+                          prompt: Text(brief ? intent.shortPrompt : intent.prompt), axis: .vertical)
+            }
+            .textFieldStyle(.plain)
+            .font(.body)
+            .lineLimit(1...lineLimit)
+            // Let the history scroll instead of clipping half of a newly
+            // inserted line as the software keyboard takes up space.
+            .fixedSize(horizontal: false, vertical: !compact && !typeSize.isAccessibilitySize && intent != .ask)
+            .focused($focused)
+            .accessibilityIdentifier(fieldID)
         }
         #endif
     }
@@ -302,6 +327,23 @@ struct MessageComposer<Options: View>: View {
         .frame(minWidth: 440, idealWidth: 580, minHeight: 280, idealHeight: 420)
         #endif
         .onAppear { editingLongDraft = true }
+    }
+}
+
+/// Move only on a deliberate history insertion. Normal typing, selection and
+/// task refreshes must not move the user's caret.
+@available(macOS 15, *)
+private struct ComposerSelection<Content: View>: View {
+    let draft: String
+    let insertion: UUID?
+    @ViewBuilder let field: (Binding<TextSelection?>) -> Content
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        field($selection)
+            .onChange(of: insertion) {
+                selection = TextSelection(insertionPoint: draft.endIndex)
+            }
     }
 }
 

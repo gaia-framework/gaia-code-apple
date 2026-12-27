@@ -10,6 +10,7 @@ struct SessionHistory: View {
 
     var showsControls = false
     var insert: ((String) -> Void)?
+    var compose: ((CodeTurnView.DraftAction) -> Void)?
     @Environment(\.codeSpeech) private var speech
 
     private var call: VoiceCallModel? {
@@ -109,6 +110,7 @@ struct SessionHistory: View {
                     ForEach(page.start..<(page.start + count), id: \.self) { index in
                         CodeTurnView(turn: turns[index - page.start], api: api, sessionID: item.id,
                                      latest: false, reader: reader(index), openFile: openFile)
+                            .draftActions(compose)
                             .id(index)
                     }
                 }
@@ -139,6 +141,7 @@ struct SessionHistory: View {
         if let current = page.turns.last {
             CodeTurnView(turn: current, api: api, sessionID: item.id,
                          reader: reader(page.end - 1), openFile: openFile)
+                .draftActions(allowQuote: !item.isActive, compose)
                 .id(page.end - 1)
         }
         if let message = item.message, !message.isEmpty, message != page.turns.last?.summary,

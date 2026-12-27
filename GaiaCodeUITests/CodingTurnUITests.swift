@@ -104,6 +104,26 @@ final class CodingTurnUITests: XCTestCase {
         }
     }
 
+    func testHistoryActionsAppendToFocusedDraftWithoutSending() {
+        launch()
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fix calendar dates'")).firstMatch)
+        let reuse = app.buttons["code.prompt.reuse"].firstMatch
+        let quote = app.buttons["code.answer.quote"].firstMatch
+        XCTAssertTrue(reuse.waitForExistence(timeout: 8))
+        XCTAssertEqual(reuse.label, "Reuse prompt")
+        XCTAssertEqual(quote.label, "Quote reply")
+        tap(reuse)
+        XCTAssertEqual(prompt.value as? String, "Fix the week view.")
+        tap(quote)
+        let expected = "Fix the week view.\n\n> Grouped meetings by local day.\n\n"
+        XCTAssertEqual(prompt.value as? String, expected)
+        prompt.typeText("Continue")
+        XCTAssertEqual(prompt.value as? String, expected + "Continue")
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertEqual(send.label, "Send task")
+        capture("Quoted draft")
+    }
+
     func testActivityOpensFirstAndChangesRetainsTheSession() {
         open(history: true)
         let headings = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Turn ' OR value BEGINSWITH 'Turn '"))

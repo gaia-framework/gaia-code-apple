@@ -33,6 +33,7 @@ final class CodingTurnModel {
 
     static let limit = 4_000
     var draft = ""
+    private(set) var historyInsertion: UUID?
     var reasoning = CodeReasoningPreferences()
     private(set) var choice: String?
     private(set) var busy = false
@@ -89,6 +90,34 @@ final class CodingTurnModel {
     static func routeAvailable(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
         allowed(session, catalog) && (catalog.allowsQueue(session)
             || (session.canContinue && session.queuedPrompt?.isEmpty != false))
+    }
+
+    enum InsertionResult { case inserted, unavailable, tooLong }
+
+    func acceptsHistory(_ session: CodeSession, catalog: CodeCapabilities) -> Bool {
+        !busy && retry == nil && current(session) && Self.routeAvailable(session, catalog)
+    }
+
+    /// A history action changes only the local follow-up draft. Recheck the
+    /// task and queue at the instant of the tap, including after a refresh.
+    func insert(_ action: CodeTurnView.DraftAction, from source: CodeSession,
+                into session: CodeSession, catalog: CodeCapabilities) -> InsertionResult {
+        guard Self.sameTask(source, session), acceptsHistory(session, catalog: catalog) else { return .unavailable }
+        let addition: String
+        switch action {
+        case .reusePrompt(let text):
+            addition = text
+        case .quoteReply(let text):
+            guard text.utf16.count <= Self.limit else { return .tooLong }
+            let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+            addition = "> " + lines.replacingOccurrences(of: "\n", with: "\n> ") + "\n\n"
+        }
+        let updated = prompt.isEmpty ? addition : draft + "\n\n" + addition
+        guard updated.utf16.count <= Self.limit else { return .tooLong }
+        draft = updated
+        historyInsertion = UUID()
+        return .inserted
     }
 
     func choose(_ model: String?, for session: CodeSession, catalog: CodeCapabilities) {

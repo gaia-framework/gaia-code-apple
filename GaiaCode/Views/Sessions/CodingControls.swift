@@ -97,7 +97,7 @@ struct CodingControls: View {
                                 intent: queue ? .queue : .code,
                                 canSend: model.canSend(session, catalog: catalog, hasEdits: hasEdits),
                                 locked: model.busy || model.retry != nil, modelName: displayName(selection), debugging: debugging,
-                                context: session, voice: voice,
+                                context: session, voice: voice, historyInsertion: model.historyInsertion,
                                 submit: { send() }) {
                     if model.busy {
                         ProgressView().controlSize(.small).padding(.leading, 10)

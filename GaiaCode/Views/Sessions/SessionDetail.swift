@@ -123,6 +123,7 @@ struct SessionDetail: View {
     @State private var session: CodeSession?
     @FocusState private var questionFocused: Bool
     @FocusState private var taskFocused: Bool
+    @State private var insertionTooLong = false
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var height
     #endif
@@ -271,7 +272,9 @@ struct SessionDetail: View {
             SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
                            openFile: canBrowse ? showFile : nil,
                            showsControls: codingAvailable,
-                           insert: codingAvailable && panes.coding.retry == nil && !panes.coding.busy ? addToDraft : nil)
+                           insert: codingAvailable && panes.coding.retry == nil && !panes.coding.busy ? addToDraft : nil,
+                           compose: panes.coding.acceptsHistory(item, catalog: catalog)
+                               ? { compose($0, from: item) } : nil)
             if codingAvailable {
                 CodingControls(api: workspace.sessions, session: item, catalog: catalog,
                                files: panes.files, model: panes.coding, focused: $taskFocused,
@@ -285,6 +288,24 @@ struct SessionDetail: View {
             }
         }
         .frame(maxWidth: 820)
+        .alert("Message won’t fit", isPresented: $insertionTooLong) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your draft is unchanged. Shorten it or copy part of the message to stay within 4,000 characters.")
+        }
+    }
+
+    private func compose(_ action: CodeTurnView.DraftAction, from source: CodeSession) {
+        guard panes.tab == .history, let session, session.id.utf8.elementsEqual(id.utf8) else { return }
+        switch panes.coding.insert(action, from: source, into: session, catalog: catalog) {
+        case .inserted:
+            questionFocused = false
+            taskFocused = true
+        case .tooLong:
+            insertionTooLong = true
+        case .unavailable:
+            break
+        }
     }
 
     /// Load a single page of text with the selected task. Starting audio or
