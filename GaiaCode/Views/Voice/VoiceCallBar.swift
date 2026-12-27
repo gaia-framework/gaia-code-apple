@@ -267,7 +267,7 @@ private struct VoiceCommandGuide: View {
                     Divider()
                     section("Grouped questions", icon: "questionmark.bubble") {
                         Text("**“Code answer”** saves a draft for the spoken question. **“Code skip question”** leaves it unanswered. Both move to the next question.")
-                        Text("Move with **“Code previous question”** or **“Code next question.”**")
+                        Text("Say **“Code question two”** to jump to a question by number, or use **“Code previous question”** and **“Code next question.”**")
                         Text("Say **“Code review answers”** to check your voice drafts, then **“Code submit answers”** to send them together.")
                         Text("Changes typed in the question sheet stay on this device. Use Submit all there to include them.")
                             .foregroundStyle(.secondary)

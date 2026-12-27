@@ -56,6 +56,9 @@ final class QuestionSheetUITests: XCTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.2)).tap()
         #else
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.2)).click()
+        // AppKit can select the full voice draft when the field gains focus.
+        // Move to the end explicitly before testing an appended edit.
+        field.typeKey(.rightArrow, modifierFlags: .command)
         #endif
         field.typeText(" calendar")
         capture("GroupTyped")
@@ -79,6 +82,10 @@ final class QuestionSheetUITests: XCTestCase {
         press(skip)
         press(app.buttons["code.questions.review"])
         XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        let edited = app.buttons["code.questions.edit.1"]
+        XCTAssertTrue(edited.label.contains("Team calendar"))
+        XCTAssertTrue(edited.label.contains("Voice draft differs"))
+        XCTAssertFalse(app.buttons["code.questions.edit.0"].label.contains("Voice draft differs"))
         capture("GroupReview")
         press(submit)
         XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 8))

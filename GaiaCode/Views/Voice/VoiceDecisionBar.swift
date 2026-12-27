@@ -39,9 +39,18 @@ struct CallStatus: View {
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
             }
-            Text(call.muted && call.state == .listening ? "Muted" : call.state.rawValue)
-                .font(.callout.weight(.medium))
-                .accessibilityIdentifier("voice.state")
+            ZStack(alignment: .leading) {
+                // Reserve the connected label while muted so narrow windows
+                // don't move End call between rows after tapping the mic.
+                if call.state == .listening {
+                    Text(VoiceCallModel.State.listening.rawValue)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                Text(call.muted && call.state == .listening ? "Muted" : call.state.rawValue)
+                    .accessibilityIdentifier("voice.state")
+            }
+            .font(.callout.weight(.medium))
         }
     }
 }
