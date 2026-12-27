@@ -48,6 +48,11 @@ final class AttachmentUITests: XCTestCase {
     func testPasteRemoveAndOpenSavedImage() {
         let app = start(running: false)
         pasteImage(app)
+        control(app, "code.attachments.preview").tap()
+        XCTAssertTrue(control(app, "code.attachments.image").waitForExistence(timeout: 8))
+        capture(app, name: "Draft image preview")
+        app.buttons["code.attachments.done"].firstMatch.tap()
+        XCTAssertTrue(control(app, "code.attachments.remove").waitForExistence(timeout: 5))
         control(app, "code.attachments.remove").tap()
         XCTAssertTrue(control(app, "code.attachments.remove").waitForNonExistence(timeout: 5))
 
@@ -58,6 +63,10 @@ final class AttachmentUITests: XCTestCase {
         capture(app, name: "History image")
         image.tap()
         XCTAssertTrue(app.buttons["code.attachments.done"].firstMatch.waitForExistence(timeout: 8))
+        let preview = control(app, "code.attachments.image")
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        app.buttons["Zoom in"].firstMatch.tap()
+        XCTAssertEqual(preview.value as? String, 2.0.formatted(.percent))
         capture(app, name: "Expanded image")
     }
 
@@ -148,7 +157,37 @@ final class AttachmentUITests: XCTestCase {
         let usage = control(app, "code.context.usage")
         XCTAssertTrue(usage.waitForExistence(timeout: 8))
         XCTAssertTrue(usage.label.contains("41%"))
+        XCTAssertTrue(control(app, "code.context.agent").label.contains("Date reviewer"))
         capture(app, name: "Agent context")
+    }
+
+    func testAgentConflictAtAccessibilitySize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--ui-test-documents", "--fixture-activity", "--fixture-running",
+            "--fixture-agents", "--fixture-agent-conflict",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"
+        ]
+        app.launch()
+
+        let expand = app.buttons["code.agents.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 16))
+        expand.tap()
+
+        let reviewer = app.buttons["code.agent.open.date-audit"]
+        XCTAssertTrue(reviewer.waitForExistence(timeout: 6))
+        XCTAssertTrue(reviewer.label.contains("Completed"))
+        XCTAssertTrue(reviewer.label.contains("Edit conflict"))
+        XCTAssertLessThanOrEqual(reviewer.frame.maxX, app.frame.maxX + 1)
+        if !reviewer.isHittable { app.swipeUp() }
+        capture(app, name: "Large agent conflict")
+        reviewer.tap()
+
+        let outcome = control(app, "code.agent.integration")
+        XCTAssertTrue(outcome.waitForExistence(timeout: 8))
+        if !outcome.isHittable { app.swipeUp() }
+        capture(app, name: "Conflict details")
     }
 
     func testOpenRunningAgentDirectlyFromActivity() {

@@ -75,7 +75,9 @@ final class QuestionSheetUITests: XCTestCase {
         XCTAssertTrue(submit.waitForExistence(timeout: 5))
         XCTAssertFalse(submit.isEnabled)
         capture("GroupIncomplete")
-        press(app.buttons["code.questions.edit.2"])
+        let unanswered = app.buttons["code.questions.unanswered"]
+        XCTAssertTrue(unanswered.label.contains("3"))
+        press(unanswered)
         let skip = app.buttons["code.question.skip"]
         press(skip)
         press(skip)

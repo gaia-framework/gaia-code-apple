@@ -14,7 +14,7 @@ enum FixtureAgents {
             "team": "Calendar review", "updatedAt": update, "status": running ? "running" : "completed"
         ]
         if !running { tests["summary"] = "The tests cover midnight and both clock changes." }
-        let review: [String: Any] = [
+        var review: [String: Any] = [
             "id": "date-audit", "name": "Date reviewer", "model": "Standard",
             "task": "Find out how the week view groups events.",
             "workspace": "isolated", "integration": "applied",
@@ -26,6 +26,10 @@ enum FixtureAgents {
                 "windowTokens": 16000, "accuracy": "measured", "at": update
             ] as [String: Any]
         ]
+        if CommandLine.arguments.contains("--fixture-agent-conflict") {
+            review["workspace"] = "shared"
+            review["integration"] = "conflict"
+        }
         return [tests, review]
     }
 

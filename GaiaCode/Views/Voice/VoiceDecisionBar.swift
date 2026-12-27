@@ -31,8 +31,8 @@ struct CallStatus: View {
     let call: VoiceCallModel
 
     private var label: String {
-        if call.muted && call.state == .listening { return "Muted" }
         if call.reconnecting && call.active { return "Reconnecting…" }
+        if call.muted && call.state == .listening { return "Muted" }
         return call.state.rawValue
     }
 
@@ -74,6 +74,7 @@ struct CallStatus: View {
                 }
                 Text(label)
                     .accessibilityIdentifier("voice.state")
+                    .accessibilityValue(call.muted && call.reconnecting ? "Microphone muted" : "")
             }
             .font(.callout.weight(.medium))
         }
