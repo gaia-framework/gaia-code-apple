@@ -84,7 +84,7 @@ final class QuestionSheetUITests: XCTestCase {
         XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         let edited = app.buttons["code.questions.edit.1"]
         XCTAssertTrue(edited.label.contains("Team calendar"))
-        XCTAssertTrue(edited.label.contains("Voice draft differs"))
+        XCTAssertTrue(edited.label.contains("Voice draft differs · “Team”"))
         XCTAssertFalse(app.buttons["code.questions.edit.0"].label.contains("Voice draft differs"))
         capture("GroupReview")
         press(submit)

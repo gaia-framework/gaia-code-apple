@@ -10,6 +10,7 @@ final class VoiceCallModel {
         case idle = "Ready to call"
         case connecting = "Connecting…"
         case listening = "Connected"
+        case finishing = "Finishing reply…"
         case ending = "Ending call…"
         case ended = "Call ended"
     }
@@ -42,7 +43,7 @@ final class VoiceCallModel {
     var error: String?
     var draft = ""
 
-    var active: Bool { state == .connecting || state == .listening }
+    var active: Bool { state == .connecting || state == .listening || state == .finishing }
     var busy: Bool { active || state == .ending }
     var prompt: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     var canSend: Bool {
@@ -248,8 +249,8 @@ final class VoiceCallModel {
             try Task.checkCancellation()
             let started = ContinuousClock.now
             let text = pendingText
-            let pcm = text == nil && !muted ? try device.input.packet() : nil
-            let reply = try await exchange(client, id: id, sequence: sequence, pcm: pcm, text: text)
+            let reply = try await exchange(client, id: id, sequence: sequence, input: device.input, text: text)
+
             if let assigned = reply.sessionId {
                 guard !assigned.isEmpty, sessionID == nil || sessionID == assigned else {
                     throw NetworkError.invalidResponse
@@ -266,6 +267,8 @@ final class VoiceCallModel {
                 state = .listening
                 device.input.listen(!muted)
             }
+
+            var terminalError: String?
             for event in reply.events {
                 guard active else { return }
                 switch event {
@@ -277,13 +280,22 @@ final class VoiceCallModel {
                     if VoiceTranscriptRow(message).receipt { receiptID = message.id }
                     receive(message)
                 case .error(let reason):
-                    error = NetworkError.readableServerMessage(reason) ?? "The voice service stopped responding."
-                    return
+                    terminalError = NetworkError.readableServerMessage(reason) ?? "The voice service stopped responding."
                 case .unknown:
                     break
                 }
             }
-            if reply.closed { return }
+
+            if reply.closed || terminalError != nil {
+                guard active else { return }
+                if !simulated {
+                    state = .finishing
+                    await device.finishPlayback()
+                }
+                if active { error = terminalError }
+                return
+            }
+
             try await Task.sleep(until: started.advanced(by: .milliseconds(180)), clock: .continuous)
         }
     }
@@ -311,13 +323,18 @@ final class VoiceCallModel {
     }
 
     private func exchange(
-        _ client: CodeWorkspaceClient, id: String, sequence: Int, pcm: Data?, text: String?
+        _ client: CodeWorkspaceClient, id: String, sequence: Int, input: VoiceInput, text: String?
     ) async throws -> CodeSpeech.Exchange {
+        let token = input.token
+        let pcm = text == nil && !muted ? try input.packet() : nil
+
         do {
             return try await client.exchangeVoice(id: id, sequence: sequence, pcm: pcm, text: text)
         } catch let error as URLError where [.networkConnectionLost, .timedOut].contains(error.code) {
             try Task.checkCancellation()
-            guard active, !muted || pcm == nil else { throw error }
+            // A mute/unmute cycle must invalidate a previously captured packet
+            // even if the microphone is back on by the time a retry is due.
+            guard active, input.active, pcm == nil || (token != nil && token == input.token) else { throw error }
             return try await client.exchangeVoice(id: id, sequence: sequence, pcm: pcm, text: text)
         }
     }

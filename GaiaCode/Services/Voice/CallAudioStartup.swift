@@ -22,8 +22,13 @@ struct CallAudioStartup {
 /// The voice session and tap can use different formats. Check the hardware
 /// route separately from the converter input before reusing either.
 struct CallAudioRoute: Equatable, Sendable {
-    let inputs: [String]
-    let outputs: [String]
+    struct Port: Equatable, Sendable {
+        let uid: String
+        let type: AVAudioSession.Port
+    }
+
+    let inputs: [Port]
+    let outputs: [Port]
     let sampleRate: Double
     let inputChannels: Int
     let outputChannels: Int
@@ -32,9 +37,15 @@ struct CallAudioRoute: Equatable, Sendable {
 
     static func current(_ session: AVAudioSession) -> Self {
         let route = session.currentRoute
-        return Self(inputs: route.inputs.map(\.uid), outputs: route.outputs.map(\.uid),
-                    sampleRate: session.sampleRate, inputChannels: session.inputNumberOfChannels,
-                    outputChannels: session.outputNumberOfChannels, category: session.category, mode: session.mode)
+        return Self(
+            inputs: route.inputs.map { Port(uid: $0.uid, type: $0.portType) },
+            outputs: route.outputs.map { Port(uid: $0.uid, type: $0.portType) },
+            sampleRate: session.sampleRate,
+            inputChannels: session.inputNumberOfChannels,
+            outputChannels: session.outputNumberOfChannels,
+            category: session.category,
+            mode: session.mode
+        )
     }
 
     func permits(_ reason: AVAudioSession.RouteChangeReason?, current: Self) -> Bool {

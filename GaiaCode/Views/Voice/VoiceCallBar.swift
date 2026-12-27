@@ -31,7 +31,7 @@ struct VoiceCallBar: View {
             VStack(alignment: .leading, spacing: 6) {
                 if call.busy {
                     active
-                    if typing, call.active, model?.textInput == true { textInput }
+                    if typing, call.state == .listening, model?.textInput == true { textInput }
                 } else if call.preparing {
                     setup
                 }

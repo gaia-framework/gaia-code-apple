@@ -264,6 +264,8 @@ final class ConversationUITests: XCTestCase {
 
     func testGroupedQuestionsStayEditableThroughAConversation() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-activity",
                                "--fixture-running", "--fixture-effort", "--fixture-question", "--fixture-question-group"]
