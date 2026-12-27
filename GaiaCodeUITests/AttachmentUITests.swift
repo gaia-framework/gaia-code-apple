@@ -89,19 +89,31 @@ final class AttachmentUITests: XCTestCase {
         let team = app.buttons["Agent team"].firstMatch
         XCTAssertTrue(team.waitForExistence(timeout: 6))
         team.tap()
-        let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Specialists work together")).firstMatch
-        XCTAssertTrue(hint.waitForExistence(timeout: 6))
+        let workspace = control(app, "code.delegation.workspace")
+        XCTAssertTrue(workspace.waitForExistence(timeout: 6))
+        let shared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Agents edit the task")).firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 6))
         capture(app, name: "Team opt in")
+
+        workspace.tap()
+        app.buttons["Separate worktrees"].firstMatch.tap()
+        let separate = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Agents edit separate")).firstMatch
+        XCTAssertTrue(separate.waitForExistence(timeout: 6))
+        capture(app, name: "Separate worktrees")
+
+        workspace.tap()
+        app.buttons["Advice only"].firstMatch.tap()
+        let advice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Agents advise")).firstMatch
+        XCTAssertTrue(advice.waitForExistence(timeout: 6))
 
         picker.tap()
         app.buttons["Subagents"].firstMatch.tap()
-        XCTAssertTrue(hint.waitForNonExistence(timeout: 5))
-        let standard = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Specialists analyze")).firstMatch
-        XCTAssertTrue(standard.waitForExistence(timeout: 5))
+        XCTAssertTrue(advice.waitForExistence(timeout: 5))
 
         picker.tap()
         app.buttons["Off"].firstMatch.tap()
-        XCTAssertTrue(standard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(workspace.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(advice.exists)
         XCTAssertFalse(app.buttons["Send"].isEnabled)
     }
 
@@ -116,15 +128,44 @@ final class AttachmentUITests: XCTestCase {
         expand.tap()
         capture(app, name: "Agent activity")
         app.buttons["code.agents.details"].tap()
+        let assignment = control(app, "code.agent.details.date-audit")
+        XCTAssertTrue(assignment.waitForExistence(timeout: 8))
+        capture(app, name: "Agent assignments")
+        assignment.tap()
         let context = app.buttons["code.agent.context"]
         XCTAssertTrue(context.waitForExistence(timeout: 8))
-        capture(app, name: "Agent assignments")
-        if !context.isHittable { app.swipeUp() }
+        XCTAssertTrue(control(app, "code.agent.integration").exists)
+        let previous = app.buttons["code.agent.earlier"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 8))
+        capture(app, name: "Agent transcript")
+        if !previous.isHittable { app.swipeUp() }
+        previous.tap()
+        XCTAssertTrue(previous.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Trace the date grouping logic."].waitForExistence(timeout: 6))
+        capture(app, name: "Agent previous page")
+        if !context.isHittable { app.swipeDown() }
         context.tap()
         let usage = control(app, "code.context.usage")
         XCTAssertTrue(usage.waitForExistence(timeout: 8))
         XCTAssertTrue(usage.label.contains("41%"))
         capture(app, name: "Agent context")
+    }
+
+    func testOpenRunningAgentDirectlyFromActivity() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-running", "--fixture-agents"]
+        app.launch()
+        let expand = app.buttons["code.agents.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 16))
+        expand.tap()
+        app.buttons["code.agent.open.test-review"].tap()
+        XCTAssertTrue(app.staticTexts["Running the calendar tests."].waitForExistence(timeout: 8))
+        capture(app, name: "Running agent")
+        app.buttons["code.agent.refresh"].tap()
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Running the calendar tests.").count, 1)
+        app.buttons["code.agents.done"].tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 6))
     }
 }
 #endif

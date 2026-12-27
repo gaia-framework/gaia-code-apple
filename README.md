@@ -153,6 +153,23 @@ Ending the call or leaving it stops microphone capture. Submitted coding
 work can continue. Check Activity before repeating a command after an
 interruption. A server without Code speech keeps text workflows available.
 
+### Agents and workspaces
+
+When creating a task, choose **Subagents** for independent assignments
+or **Agent team** for coordinated work. Delegation starts off. The same
+choice applies to tasks you start by voice.
+
+- **Shared workspace** is the default when supported. Workers edit the
+  task files together. Revision checks protect newer changes.
+- **Separate worktrees** lets the lead inspect each draft before importing
+  it. For a linked local checkout, temporary server worktrees contain
+  only files shared by the lead and worker drafts.
+- **Advice only** leaves file access with the lead.
+
+In **Activity**, select a worker to read its assignment and public
+conversation, inspect file changes, or check its own context usage.
+The context ring in the composer still refers to the lead.
+
 ### Changes and follow-ups
 
 If you have pending file edits, choose **Review edits** to reopen the file,

@@ -143,6 +143,8 @@
             catalog["toolApprovals"] = true
             if FixtureAgents.enabled {
                 catalog["delegationModes"] = ["standard", "team"]
+                catalog["agentEdits"] = true
+                catalog["sharedAgentEdits"] = true
             }
             if FixtureMedia.enabled {
                 catalog["mediaInputs"] = ["Standard": ["image", "audio"], "Focused": ["video"]]
@@ -366,6 +368,8 @@
             }
             let result: [String: Any]
             switch url.lastPathComponent {
+            case _ where FixtureAgents.enabled && url.path.contains("/calendar/agents/") && request.httpMethod == "GET":
+                result = try FixtureAgents.transcript(url, start: startedAt)
             case "attachments" where request.httpMethod == "POST":
                 result = try media.receive(Self.payload(request))
             case _ where url.path.contains("/calendar/attachments/") && request.httpMethod == "GET":

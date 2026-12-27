@@ -328,7 +328,7 @@ struct CodingControls: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 Label(name, systemImage: "cpu").font(.subheadline).foregroundStyle(.secondary)
                                 if let items = session.queuedAttachments {
-                                    SavedCodeAttachments(items, api: api, sessionID: session.id)
+                                    SavedCodeAttachments(items, api: api, sessionID: session.id, alignment: .leading)
                                 }
                                 Text(verbatim: next).textSelection(.enabled)
                             }
