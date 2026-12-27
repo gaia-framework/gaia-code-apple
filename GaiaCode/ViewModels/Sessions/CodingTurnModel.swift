@@ -6,10 +6,11 @@ import Observation
 protocol CodingTurnClient: Sendable {
     func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
               capabilities: CodeCapabilities?,
-              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID) async throws -> CodeSession
+              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID,
+              attachments: [CodeAttachmentFile]) async throws -> CodeSession
     func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
-              capabilities: CodeCapabilities,
-               requestId: UUID) async throws -> CodeSession
+               capabilities: CodeCapabilities, requestId: UUID,
+               attachments: [CodeAttachmentFile]) async throws -> CodeSession
     func steer(_ session: CodeSession, prompt: String, capabilities: CodeCapabilities,
                requestId: UUID) async throws -> CodeSession
     func stop(_ session: CodeSession, requestId: UUID) async throws -> CodeSession
@@ -31,11 +32,13 @@ final class CodingTurnModel {
         // Each explicit retry reuses the wire ID but authorizes only one new delivery.
         fileprivate var delivery = UUID()
         var steering = false
+        var attachments: [CodeAttachmentFile] = []
         var queued: Bool { !steering && session.canQueue }
     }
 
     static let limit = 4_000
     var draft = ""
+    let media = CodeAttachmentDraft()
     private(set) var historyInsertion: UUID?
     var reasoning = CodeReasoningPreferences()
     private(set) var choice: String?
@@ -245,11 +248,13 @@ final class CodingTurnModel {
         guard !busy, !hasEdits, retry == nil, blocked?.snapshot.version != session.version,
               current(session), Self.routeAvailable(session, catalog), !modelUnavailable(catalog) else { return false }
         return !prompt.isEmpty && length <= Self.limit
+            && media.ready(for: catalog.attachmentKinds(for: choice ?? session.model))
     }
 
     func canSteer(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool) -> Bool {
         if let blocked, blocked.snapshot == Snapshot(session), blocked.deniedModel == nil { return false }
         return !busy && !hasEdits && retry == nil && current(session) && catalog.allowsSteer(session)
+            && media.ready(for: [])
             && !prompt.isEmpty && length <= Self.limit
     }
 
@@ -259,7 +264,8 @@ final class CodingTurnModel {
         if retry.steering {
             return catalog.allowsSteer(session) && Snapshot(session).attempt == Snapshot(retry.session).attempt
         }
-        guard !modelUnavailable(catalog) else { return false }
+        guard !modelUnavailable(catalog), media.ids == retry.attachments.map(\.id),
+              media.ready(for: catalog.attachmentKinds(for: retry.model ?? retry.session.model)) else { return false }
         if let previous = retry.permissions, previous.active {
             guard Snapshot(retry.session) == Snapshot(session), permissions(session, catalog) == previous else { return false }
         }
@@ -291,7 +297,8 @@ final class CodingTurnModel {
             let effort = reasoning.parameter(for: choice ?? session.model, in: catalog, previous: session)
             let policy = session.canContinue && catalog.sessionPermissions == true ? permissions(session, catalog) : nil
             request = Request(session: session, prompt: prompt, model: choice, effort: effort,
-                              permissions: policy, debug: policy?.debug != true && debugEnabled(session, catalog))
+                              permissions: policy, debug: policy?.debug != true && debugEnabled(session, catalog),
+                              attachments: media.files)
         }
         pendingDelivery = request.delivery
         busy = true
@@ -306,7 +313,10 @@ final class CodingTurnModel {
         // The view can reconcile a newer version or lose access before its Task runs.
         let available = request.steering ? catalog.allowsSteer(request.session)
             : Self.routeAvailable(request.session, catalog) && !modelUnavailable(catalog)
+        let kinds = catalog.attachmentKinds(for: request.model ?? request.session.model)
         guard available,
+              media.ids == request.attachments.map(\.id),
+              media.ready(for: kinds),
               !request.debug || debugEnabled(request.session, catalog),
               request.permissions?.active != true || request.permissions == permissions(request.session, catalog) else {
             clearDebug()
@@ -320,12 +330,13 @@ final class CodingTurnModel {
                                              requestId: request.id)
             } else if request.queued {
                 result = try await api.queue(request.session, prompt: request.prompt, model: request.model,
-                                             reasoningEffort: request.effort, capabilities: catalog, requestId: request.id)
+                                             reasoningEffort: request.effort, capabilities: catalog,
+                                             requestId: request.id, attachments: request.attachments)
             } else {
                 result = try await api.turn(request.session, prompt: request.prompt, model: request.model,
                                             reasoningEffort: request.effort, capabilities: catalog,
                                             allowDebug: request.debug, permissions: request.permissions,
-                                            requestId: request.id)
+                                            requestId: request.id, attachments: request.attachments)
             }
             guard Self.sameTask(result, request.session), result.version > request.session.version, current(result) else {
                 throw NetworkError.invalidResponse
@@ -335,6 +346,7 @@ final class CodingTurnModel {
             retry = nil
             // Guidance never consumes the settings selected for a future follow-up.
             if request.steering { return }
+            media.clearIfSubmitted(request.attachments)
             // A confirmed new turn replaces the previous run. Queuing does not.
             if !request.queued {
                 stopKey = nil
@@ -344,6 +356,10 @@ final class CodingTurnModel {
             choice = nil
             reasoning = CodeReasoningPreferences()
             selection = nil
+        } catch let problem as CodeAttachmentError {
+            clearDebug()
+            retry = nil
+            submissionFailure = problem.localizedDescription
         } catch NetworkError.httpError(403, "Model unavailable"), NetworkError.apiError(403, "Model unavailable", _) {
             // The host can remove a model without changing this task's version.
             blocked = (Snapshot(request.session), request.model ?? request.session.model)

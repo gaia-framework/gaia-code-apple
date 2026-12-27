@@ -100,6 +100,9 @@
                     preferredWidth: $preferredWidth, refreshID: refreshID,
                     refresh: { refreshID = UUID() }, changed: { _ in })
                     .onAppear {
+                        #if targetEnvironment(simulator) && os(iOS)
+                        FixtureMedia.seedClipboard()
+                        #endif
                         if CommandLine.arguments.contains("--fixture-activity") {
                             panes.select(.history)
                         }
@@ -138,6 +141,12 @@
                 catalog["turnModels"] = true
             }
             catalog["toolApprovals"] = true
+            if FixtureAgents.enabled {
+                catalog["delegationModes"] = ["standard", "team"]
+            }
+            if FixtureMedia.enabled {
+                catalog["mediaInputs"] = ["Standard": ["image", "audio"], "Focused": ["video"]]
+            }
             if CommandLine.arguments.contains("--fixture-steering") { catalog["steering"] = true }
             if CommandLine.arguments.contains("--fixture-effort") {
                 target["agentDebug"] = true
@@ -226,6 +235,7 @@
         private var waitingForApproval = CommandLine.arguments.contains("--fixture-approval")
         private let startedAt = Date().addingTimeInterval(-42)
         private var followUp: String?
+        private var media = FixtureMedia()
         private var followUpStartedAt: Date?
         private var activityStoppedAt: Date?
         private var stoppedActivity: Bool { activityStoppedAt != nil }
@@ -356,6 +366,10 @@
             }
             let result: [String: Any]
             switch url.lastPathComponent {
+            case "attachments" where request.httpMethod == "POST":
+                result = try media.receive(Self.payload(request))
+            case _ where url.path.contains("/calendar/attachments/") && request.httpMethod == "GET":
+                return try media.download(url)
             case "00000000-0000-4000-8000-000000000001" where tools:
                 let original = Self.diff.replacingOccurrences(of: "Calendar.current.", with: "Calendar.autoupdatingCurrent.")
                 result = ["patch": original, "truncated": false]
@@ -399,6 +413,7 @@
                     else { throw URLError(.badServerResponse) }
                     policy = body["permissions"] as? [String: Bool]
                 }
+                try media.accept(body)
                 followUp = prompt
                 followUpStartedAt = Date()
                 if effortEnabled {
@@ -451,6 +466,7 @@
                 guard body["allowDebug"] == nil, queuedActivity == nil, body["attempt"] as? String == "calendar-run",
                       let prompt = body["prompt"] as? String, !prompt.isEmpty
                 else { throw URLError(.badServerResponse) }
+                try media.accept(body)
                 queuedActivity = prompt
                 for index in guidance.indices { guidance[index]["status"] = "applied" }
                 if effortEnabled {
@@ -705,6 +721,9 @@
                 "id": "calendar-run", "startedAt": start.ISO8601Format(),
                 "status": running ? "running" : "completed", "entries": entries
             ]
+            if FixtureAgents.enabled {
+                result["agents"] = FixtureAgents.rows(running: running, start: start)
+            }
             if tools {
                 result["context"] = [
                     "inputTokens": 1480, "usableTokens": 4000, "reservedOutputTokens": 1000,
@@ -819,6 +838,7 @@
                     result["review"] = nil
                     result["attempt"] = "calendar-run"
                     result["queuedPrompt"] = queuedActivity
+                    result["queuedAttachments"] = media.sent
                     if effortEnabled && queuedActivity != nil {
                         result["queuedModel"] = selectedModel
                         result["queuedReasoningEffort"] = reasoningEffort
@@ -834,6 +854,7 @@
                     ]
                     if let activityStoppedAt { next["finishedAt"] = activityStoppedAt.ISO8601Format() }
                     var response: [String: Any] = ["prompt": followUp, "model": selectedModel, "activity": next]
+                    response["attachments"] = media.sent
                     if effortEnabled {
                         response["reasoningEffort"] = reasoningEffort
                         result["model"] = selectedModel

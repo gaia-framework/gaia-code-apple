@@ -1,5 +1,5 @@
 import Foundation
-import GaiaCodeReview
+@testable import GaiaCodeReview
 import GaiaSDK
 import XCTest
 @testable import GaiaCode
@@ -9,19 +9,23 @@ private final class TurnFixture: CodingTurnClient {
     var result: Result<CodeSession, Error> = .failure(URLError(.networkConnectionLost))
     var latest: CodeSession?
     var reads = [String]()
+    var files = [[String]]()
     var onStop: (() -> Void)?
     var calls: [(route: String, session: CodeSession, prompt: String?, model: String?, debug: Bool, id: UUID)] = []
 
     func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
               capabilities: CodeCapabilities?,
-              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID) async throws -> CodeSession {
+              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID,
+              attachments: [CodeAttachmentFile]) async throws -> CodeSession {
+        files.append(attachments.map(\.id))
         calls.append(("turn", session, prompt, model, allowDebug, requestId))
         return try result.get()
     }
 
     func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
-              capabilities: CodeCapabilities,
-               requestId: UUID) async throws -> CodeSession {
+               capabilities: CodeCapabilities, requestId: UUID,
+               attachments: [CodeAttachmentFile]) async throws -> CodeSession {
+        files.append(attachments.map(\.id))
         calls.append(("queue", session, prompt, model, false, requestId))
         return try result.get()
     }
@@ -52,6 +56,7 @@ final class CodingTurnModelTests: XCTestCase {
         try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
             {"enabled":true,"version":1,"canCreate":\(create),"canReview":true,"interactive":true,
              "models":["swift","deep"],"turnModels":\(switching),"steering":\(steering),
+             "mediaInputs":{"swift":["image"]},
              "targets":[{"id":"\(target)","name":"Calendar","branch":"main","host":"QA","agentDebug":\(debug)}]}
             """.utf8))
     }
@@ -77,6 +82,74 @@ final class CodingTurnModelTests: XCTestCase {
         }
         if pending != nil { row["queuedModel"] = "swift" }
         return try JSONDecoder().decode(CodeSession.self, from: JSONSerialization.data(withJSONObject: row))
+    }
+
+    func testAttachmentOnlyDraftSurvivesNavigationButNeverRegrant() throws {
+        let browser = SessionBrowserViewModel()
+        let task = try session()
+        let chart = try CodeAttachmentFile(name: "Chart.png", mimeType: "image/png", data: Data([1]))
+        browser.catalog = try grants()
+        browser.show(task)
+        try browser.panes.coding.media.append([chart], kinds: [.image])
+
+        browser.selected = nil
+        browser.selected = "other"
+        XCTAssertTrue(browser.panes.coding.media.ids.isEmpty)
+        browser.selected = task.id
+        XCTAssertEqual(browser.panes.coding.media.ids, [chart.id])
+
+        browser.selected = nil
+        browser.catalog = try grants(target: "other")
+        browser.catalog = try grants()
+        browser.show(task)
+        XCTAssertTrue(browser.panes.coding.media.ids.isEmpty)
+    }
+
+    func testQueueRetryReusesAttachmentsWithoutSteeringOrDiscardingTheDraft() async throws {
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", steerable: true)
+        let chart = try CodeAttachmentFile(name: "Chart.png", mimeType: "image/png", data: Data([1]))
+        model.draft = "Explain this chart."
+        try model.media.append([chart], kinds: [.image])
+
+        model.choose("deep", for: active, catalog: catalog)
+        XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: false))
+        model.choose("swift", for: active, catalog: catalog)
+        XCTAssertFalse(model.canSteer(active, catalog: catalog, hasEdits: false))
+        let first = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false))
+        await model.submit(first, using: api, catalog: catalog)
+
+        XCTAssertEqual(model.media.ids, [chart.id])
+        XCTAssertEqual(model.draft, "Explain this chart.")
+        let retry = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, replay: true))
+        api.result = .success(try session("running", version: 2, attempt: "a", pending: first.prompt))
+        await model.submit(retry, using: api, catalog: catalog)
+
+        XCTAssertEqual(api.calls.map(\.route), ["queue", "queue"])
+        XCTAssertEqual(api.calls.map(\.id), [first.id, first.id])
+        XCTAssertEqual(api.files, [[chart.id], [chart.id]])
+        XCTAssertFalse(model.media.occupied)
+        XCTAssertTrue(model.draft.isEmpty)
+    }
+
+    func testRemovingAnAttachmentBeforeDeliveryPreventsSendingIt() async throws {
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
+        let session = try session()
+        let chart = try CodeAttachmentFile(name: "Chart.png", mimeType: "image/png", data: Data([1]))
+        model.draft = "Explain this chart."
+        try model.media.append([chart], kinds: [.image])
+        let request = try XCTUnwrap(model.begin(session, catalog: catalog, hasEdits: false))
+
+        model.media.clear()
+        await model.submit(request, using: api, catalog: catalog)
+
+        XCTAssertTrue(api.calls.isEmpty)
+        XCTAssertEqual(model.draft, "Explain this chart.")
+        XCTAssertNotNil(model.failure)
     }
 
     func testSteerRequiresActiveAttemptAndBothGrantsEvenWithOpenQueue() throws {

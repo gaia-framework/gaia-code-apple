@@ -36,6 +36,10 @@ struct CodingControls: View {
     private var queue: Bool { session.canQueue }
     private var steerable: Bool { catalog.allowsSteer(session) }
     private var steerOnly: Bool { steerable && !queue }
+    private var acceptsMedia: Bool { catalog.offersMedia && !steerOnly }
+    private var offersSteer: Bool {
+        steerable && !model.stopping && (steerOnly || !model.media.occupied)
+    }
     private var canSteer: Bool { model.canSteer(session, catalog: catalog, hasEdits: hasEdits) }
     @State private var modelTitles = CodeModelTitles()
 
@@ -106,13 +110,15 @@ struct CodingControls: View {
                                 locked: model.busy || model.retry != nil,
                                 modelName: displayName(steerOnly ? session.model : selection), debugging: debugging,
                                 context: session, voice: voice, historyInsertion: model.historyInsertion,
-                                steer: steerable && !model.stopping ? { send(steer: true) } : nil, canSteer: canSteer,
+                                steer: offersSteer ? { send(steer: true) } : nil, canSteer: canSteer,
+                                media: acceptsMedia || model.media.occupied ? model.media : nil,
+                                mediaKinds: catalog.attachmentKinds(for: selection),
                                 submit: { send() }) {
                     if model.busy {
                         ProgressView().controlSize(.small).padding(.leading, 10)
                     } else if !steerOnly {
                         if !compact || debugging {
-                            ComposerMode(asking: false, switchMode: discuss, queued: queue && !steerable, debugging: debugging,
+                            ComposerMode(asking: false, switchMode: discuss, queued: queue && !offersSteer, debugging: debugging,
                                          toggleDebug: canDebug && !supportsPolicy ? toggleDebug : nil)
                                 .disabled(model.retry != nil)
                             Divider().frame(height: 15).padding(.horizontal, 3)
@@ -304,6 +310,9 @@ struct CodingControls: View {
                             Label("Up next · \(displayName(queuedModel))\(effort)", systemImage: "clock")
                                 .font(.subheadline.weight(.medium))
                             Spacer(minLength: 4)
+                            if let items = session.queuedAttachments, !items.isEmpty {
+                                Label("\(items.count)", systemImage: "paperclip").font(.caption)
+                            }
                             Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
                         }
                         Text(verbatim: next).lineLimit(3).font(.callout)
@@ -318,6 +327,9 @@ struct CodingControls: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 12) {
                                 Label(name, systemImage: "cpu").font(.subheadline).foregroundStyle(.secondary)
+                                if let items = session.queuedAttachments {
+                                    SavedCodeAttachments(items, api: api, sessionID: session.id)
+                                }
                                 Text(verbatim: next).textSelection(.enabled)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

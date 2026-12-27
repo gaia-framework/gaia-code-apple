@@ -58,6 +58,8 @@ struct MessageComposer<Options: View>: View {
     var historyInsertion: UUID? = nil
     var steer: (() -> Void)? = nil
     var canSteer = false
+    var media: CodeAttachmentDraft?
+    var mediaKinds: Set<CodeAttachment.Kind> = []
     let submit: () -> Void
     @ViewBuilder let options: () -> Options
 
@@ -172,13 +174,17 @@ struct MessageComposer<Options: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if !expanded { attachmentTray }
             HStack(alignment: .bottom, spacing: 0) {
+                if !expanded { attachmentPicker }
                 draftField
+                    .codeImagePaste(media, kinds: mediaKinds,
+                                    enabled: active && focused && !locked && !expanded && intent != .steer)
                     .accessibilityHint(steer != nil && intent == .queue
                         ? "Steer guides the current task. Queue starts a follow-up after it finishes."
                         : intent.hint)
                     .disabled(locked)
-                    .padding(.leading, 10)
+                    .padding(.leading, media == nil || intent == .steer ? 10 : 2)
                     .padding(.trailing, compact ? 0 : 10)
                     .padding(.vertical, compact ? 5 : 8)
                     .frame(maxWidth: .infinity, minHeight: compact ? target : target - 4, alignment: .leading)
@@ -226,6 +232,30 @@ struct MessageComposer<Options: View>: View {
         .privacySensitive()
         .sheet(isPresented: $expanded) { editor }
         .onChange(of: active) { if !active { expanded = false } }
+    }
+
+    @ViewBuilder private var attachmentPicker: some View {
+        if let media, intent != .steer {
+            CodeAttachmentPicker(draft: media, kinds: mediaKinds) {
+                focused = false
+                editingLongDraft = false
+            }
+            .frame(width: target, height: target)
+            .disabled(locked)
+        }
+    }
+
+    @ViewBuilder private var attachmentTray: some View {
+        if let media {
+            CodeAttachmentTray(draft: media, kinds: mediaKinds, queued: intent == .queue, locked: locked)
+                .padding(.horizontal, 4)
+            if intent == .steer && media.occupied {
+                Text("Attachments need a new turn. Wait for this task to finish or remove them to steer.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func callButton(_ open: @escaping () -> Void) -> some View {
@@ -340,6 +370,8 @@ struct MessageComposer<Options: View>: View {
             TextEditor(text: $draft)
                 .font(.body)
                 .focused($editingLongDraft)
+                .codeImagePaste(media, kinds: mediaKinds,
+                                enabled: active && editingLongDraft && !locked && intent != .steer)
                 .accessibilityLabel(prompt)
                 .accessibilityIdentifier(prefix + ".editor")
                 .scrollDismissesKeyboard(.interactively)
@@ -347,8 +379,10 @@ struct MessageComposer<Options: View>: View {
                 .privacySensitive()
                 .disabled(locked)
                 .safeAreaInset(edge: .bottom) {
+                    attachmentTray
                     if let modelName {
                         HStack {
+                            attachmentPicker
                             Label(modelName, systemImage: "cpu").lineLimit(1).truncationMode(.middle)
                             Spacer()
                             let count = draft.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count

@@ -107,6 +107,9 @@ final class ConversationUITests: XCTestCase {
         let start = app.buttons["voice.start"]
         start.tap()
         let mute = app.buttons["voice.mute"]
+        // Starting directly after replay must finish audio-session teardown
+        // before connecting. Measure the greeting from the connected state.
+        XCTAssertTrue(mute.wait(for: \.isEnabled, toEqual: true, timeout: 18))
         XCTAssertTrue(app.staticTexts["Which test would you like to discuss?"].waitForExistence(timeout: 8))
         mute.tap()
         XCTAssertTrue(mute.wait(for: \.label, toEqual: "Unmute", timeout: 4))

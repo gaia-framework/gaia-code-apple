@@ -163,15 +163,16 @@ final class SessionBrowserViewModel {
         init?(_ panes: SessionPanes, item: CodeSession) {
             let code = panes.coding
             let ask = panes.discussion
-            guard !code.draft.isEmpty || code.busy || code.retry != nil || !ask.draft.isEmpty
-                || ask.sending || ask.unconfirmedDraft != nil else { return nil }
+            let pendingCode = !code.draft.isEmpty || code.media.occupied || code.busy || code.retry != nil
+            let pendingDiscussion = !ask.draft.isEmpty || ask.sending || ask.unconfirmedDraft != nil
+            guard pendingCode || pendingDiscussion else { return nil }
+
             code.clearUnsubmittedPermissions()
             coding = code
             discussion = ask
             target = item.targetId.map { Data($0.utf8) }
             // Return to an unfinished question, otherwise open Activity.
-            tab = panes.tab == .side && (!ask.draft.isEmpty || ask.sending || ask.unconfirmedDraft != nil)
-                ? .side : .history
+            tab = panes.tab == .side && pendingDiscussion ? .side : .history
         }
 
         static func permitted(_ id: String?, _ catalog: CodeCapabilities) -> Bool {

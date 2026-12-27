@@ -171,7 +171,12 @@ final class SessionFiles {
     private(set) var lastSaved: FilePath?
     private var loading = UUID()
     private var requestedReload: FilePath?
+    private let draftStore: EditorDraftStore
     let writes = EditorTaskWrites()
+
+    init(draftStore: EditorDraftStore = .shared) {
+        self.draftStore = draftStore
+    }
 
     var selected: String? { active?.value }
     var paths: [String] { tabs.map(\.value) }
@@ -349,7 +354,7 @@ final class SessionFiles {
                 existing.validatedRefresh = refreshID
                 return
             }
-            let next = WorkingDocument(fresh, writes: writes)
+            let next = WorkingDocument(fresh, writes: writes, store: draftStore)
             await next.draft.restore(into: next.model)
             guard valid(), next.draft.ready else { next.purge(); return }
             next.validatedRefresh = refreshID

@@ -1,9 +1,19 @@
+import CryptoKit
 import GaiaSDK
 import SwiftUI
 import XCTest
 @testable import GaiaCode
 
 final class WorkbenchTests: XCTestCase {
+    /// Workbench tests exercise persistence and deletion without touching a user's
+    /// drafts. Signed Keychain integration is covered by EditorDraftStoreTests.
+    private func isolatedDraftStore() -> EditorDraftStore {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let key = SymmetricKey(size: .bits256)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return EditorDraftStore(directory: directory, key: { _ in key })
+    }
+
     @MainActor
     func testRenewalRequiresRecentUseOrSelectedActiveTask() throws {
         let model = SessionBrowserViewModel()
@@ -262,7 +272,7 @@ final class WorkbenchTests: XCTestCase {
         let workspace = DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
         let session = try await workspace.sessions.detail(id: "calendar")
-        let files = SessionFiles()
+        let files = SessionFiles(draftStore: isolatedDraftStore())
         defer { files.invalidate() }
         let path = FilePath("Example.swift")
         files.open(path.value)
@@ -294,7 +304,8 @@ final class WorkbenchTests: XCTestCase {
         let workspace = DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
         let session = try await workspace.sessions.detail(id: "calendar")
-        let files = SessionFiles()
+        let store = isolatedDraftStore()
+        let files = SessionFiles(draftStore: store)
         defer { files.invalidate() }
         let path = FilePath("Example.swift")
         files.open(path.value)
@@ -314,7 +325,7 @@ final class WorkbenchTests: XCTestCase {
         XCTAssertFalse(document.draft.pendingWrite)
         XCTAssertFalse(files.hasWork)
         XCTAssertNil(files.pendingEdit)
-        let restored = try await EditorDraftStore.shared.read(scope)
+        let restored = try await store.read(scope)
         XCTAssertNil(restored)
     }
 
