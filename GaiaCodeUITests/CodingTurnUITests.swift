@@ -82,7 +82,16 @@ final class CodingTurnUITests: XCTestCase {
     private func showInspectorIfAvailable() {
         let alongside = app.buttons["Show changes alongside"]
         #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .pad { XCTAssertTrue(alongside.exists) }
+        // A visible sidebar or a narrow iPad window can leave under 800 pt for
+        // the session. In that case Changes stays available as a full pane.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let bar = app.navigationBars["Session"]
+            if bar.exists && bar.frame.width >= 800 {
+                XCTAssertTrue(alongside.waitForExistence(timeout: 4))
+            } else {
+                XCTAssertTrue(pane("Changes").exists)
+            }
+        }
         #endif
         if alongside.exists {
             let openX = alongside.frame.midX
@@ -104,6 +113,7 @@ final class CodingTurnUITests: XCTestCase {
         tap(pane("Changes"))
         XCTAssertTrue(app.buttons["Fold all"].waitForExistence(timeout: 8))
         XCTAssertFalse(prompt.exists)
+        XCTAssertTrue(app.buttons["review.copyPath.0"].waitForExistence(timeout: 6))
         capture("Changes")
         tap(pane("Discuss"))
         XCTAssertTrue(app.buttons["discussion.file.report.csv"].waitForExistence(timeout: 8))

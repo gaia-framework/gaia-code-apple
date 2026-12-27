@@ -51,7 +51,12 @@ private struct DocumentSurface: View {
     @Environment(\.verticalSizeClass) private var height
     @State private var narrowToolbar = false
     @State private var comparing = false
-    @State private var copied = false
+    @State private var copied: CopyTarget?
+
+    private enum CopyTarget: String {
+        case contents = "Copied"
+        case path = "Path copied"
+    }
 
     private var model: FileEditorViewModel { document.model }
     private var draft: EditorDraftViewModel { document.draft }
@@ -102,9 +107,9 @@ private struct DocumentSurface: View {
             comparison
         }
         .task(id: copied) {
-            if copied {
+            if copied != nil {
                 try? await Task.sleep(for: .seconds(2))
-                if !Task.isCancelled { copied = false }
+                if !Task.isCancelled { copied = nil }
             }
         }
     }
@@ -285,7 +290,9 @@ private struct DocumentSurface: View {
                 runButton
                 if !canLaunch { Text("Save or review your changes before running.") }
             }
-            Button("Copy contents", systemImage: "doc.on.doc", action: copy)
+            Button("Copy path", systemImage: "link") { copy(.path) }
+                .accessibilityHint("Copy the repository-relative file path")
+            Button("Copy contents", systemImage: "doc.on.doc") { copy(.contents) }
             if !document.editing && format != .source && isSource {
                 Button(document.wrap ? "Scroll horizontally" : "Wrap lines", systemImage: "return") {
                     document.wrap.toggle()
@@ -337,12 +344,12 @@ private struct DocumentSurface: View {
             banner(warning, action: draft.scope == nil ? nil : "Retry") {
                 perform { await draft.retry(model) }
             }
-        } else if inlineStatus || copied || document.hasEdits || files.lastSaved == FilePath(path) {
+        } else if inlineStatus || copied != nil || document.hasEdits || files.lastSaved == FilePath(path) {
             let protected = draft.saved && document.hasEdits
-            let label = copied ? "Copied" : document.hasEdits
+            let label = copied?.rawValue ?? (document.hasEdits
                 ? (protected ? "Draft saved on this device" : "Unsaved edits")
-                : files.lastSaved == FilePath(path) ? "Saved to the task" : "Editing"
-            Label(label, systemImage: copied || (!document.hasEdits && files.lastSaved == FilePath(path))
+                : files.lastSaved == FilePath(path) ? "Saved to the task" : "Editing")
+            Label(label, systemImage: copied != nil || (!document.hasEdits && files.lastSaved == FilePath(path))
                   ? "checkmark" : protected ? "lock.shield" : "pencil")
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -362,7 +369,7 @@ private struct DocumentSurface: View {
                     Button(action, action: run)
                         .accessibilityIdentifier("document.recoveryAction")
                 }
-                Button(copied ? "Copied" : "Copy", action: copy)
+                Button(copied == .contents ? "Copied" : "Copy") { copy(.contents) }
             }
         }
         .font(.callout)
@@ -433,15 +440,19 @@ private struct DocumentSurface: View {
         }
     }
 
-    private func copy() {
-        guard !document.invalidated else { return }
+    private func copy(_ target: CopyTarget) {
+        guard files.current === document, !document.invalidated, !model.accessLost else { return }
+
+        let text = target == .path ? path : model.text
         #if os(macOS)
         NSPasteboard.general.clearContents()
-        copied = NSPasteboard.general.setString(model.text, forType: .string)
+        guard NSPasteboard.general.setString(text, forType: .string) else { return }
         #else
-        UIPasteboard.general.string = model.text
-        copied = true
+        UIPasteboard.general.string = text
         #endif
+
+        copied = target
+        AccessibilityNotification.Announcement(target.rawValue).post()
     }
 
     private func perform(_ work: @escaping @MainActor () async -> Void) {

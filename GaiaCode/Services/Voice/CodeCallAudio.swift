@@ -118,6 +118,11 @@ final class CodeCallAudio: @unchecked Sendable {
               let converter = AVAudioConverter(from: source, to: pcm)
         else { throw CallAudioError.unavailable }
 
+        #if os(macOS)
+        let speaker = try Self.configureVoiceProcessor(source: source, converter: converter)
+        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: speaker)
+        #endif
+
         tapFormat = source
         let input = self.input
         let interrupted: @Sendable () -> Void = {
@@ -170,6 +175,20 @@ final class CodeCallAudio: @unchecked Sendable {
         startup = CallAudioStartup()
         #endif
     }
+
+    #if os(macOS)
+    /// VoiceProcessingIO can negotiate a 48 kHz microphone while the mixer defaults
+    /// to 44.1 kHz. Its input and output must agree before the engine starts.
+    static func configureVoiceProcessor(source: AVAudioFormat, converter: AVAudioConverter) throws -> AVAudioFormat {
+        guard let speaker = AVAudioFormat(standardFormatWithSampleRate: source.sampleRate, channels: 1) else {
+            throw CallAudioError.unavailable
+        }
+
+        // Use the processed voice channel, excluding auxiliary microphone channels.
+        converter.channelMap = [0]
+        return speaker
+    }
+    #endif
 
     static func convert(_ buffer: AVAudioPCMBuffer, to format: AVAudioFormat, using converter: AVAudioConverter) -> Data? {
         let frames = ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate)

@@ -117,6 +117,32 @@ final class CallAudioTests: XCTestCase {
         XCTAssertNil(input.token)
     }
 
+    #if os(macOS)
+    func testVoiceProcessorMatchesHardwareRateAndDiscardsAuxiliaryMicrophones() throws {
+        let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 9))
+        let source = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout)
+        let target = try XCTUnwrap(AVAudioFormat(
+            commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: false))
+        let converter = try XCTUnwrap(AVAudioConverter(from: source, to: target))
+        let speaker = try CodeCallAudio.configureVoiceProcessor(source: source, converter: converter)
+
+        XCTAssertEqual(speaker.sampleRate, source.sampleRate)
+        XCTAssertEqual(speaker.channelCount, 1)
+        XCTAssertEqual(converter.channelMap, [0])
+
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 4_800))
+        input.frameLength = input.frameCapacity
+        let channels = try XCTUnwrap(input.floatChannelData)
+        for channel in 0..<Int(source.channelCount) {
+            channels[channel].update(repeating: channel == 0 ? 0 : 0.5, count: Int(input.frameLength))
+        }
+
+        let packet = try XCTUnwrap(CodeCallAudio.convert(input, to: target, using: converter))
+        XCTAssertFalse(packet.isEmpty)
+        XCTAssertTrue(packet.allSatisfy { $0 == 0 })
+    }
+    #endif
+
     func testConvertSyntheticMonoDeviceFramesToPCM16() throws {
         let source = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let target = try XCTUnwrap(AVAudioFormat(

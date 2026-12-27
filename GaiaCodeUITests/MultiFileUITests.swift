@@ -91,6 +91,16 @@ final class MultiFileUITests: XCTestCase {
         expectProtected(first, in: app)
     }
 
+    func testFileOptionsOfferCopyPath() {
+        let app = launch()
+        open(alpha, in: app, initial: true)
+        tap(app.buttons["File options"])
+
+        XCTAssertTrue(app.buttons["Copy path"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Copy contents"].exists)
+        capture("CopyPath")
+    }
+
     func testSwitchRestoreAndDiscardOneDraft() {
         let app = launch()
         editBoth(in: app)
