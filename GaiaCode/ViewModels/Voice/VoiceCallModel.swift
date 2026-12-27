@@ -23,12 +23,25 @@ final class VoiceCallModel {
     private(set) var liveOffset = 0
     private var archived: VoiceHistoryWindow?
     private var olderCursor: String?
+
     var savedRows: ArraySlice<CodeSpeech.Message> {
-        if let archived { return archived.messages[...] }
+        if let archived {
+            // A newer archive page can reach the live tail of the same call.
+            // Keep that overlap out of the archive while it is already on screen.
+            if liveOffset < messages.count {
+                let firstLive = messages[liveOffset].id
+                return archived.messages.prefix { $0.id != firstLive }
+            }
+            return archived.messages[...]
+        }
         return state == .ended ? messages[...] : messages.prefix(liveOffset)
     }
 
-    var hasLater: Bool { archived?.after != nil }
+    var hasLater: Bool {
+        guard archived?.after != nil else { return false }
+        return liveOffset == 0 || savedRows.last?.id != messages[liveOffset - 1].id
+    }
+
     var hasEarlier: Bool { archived == nil ? olderCursor != nil : archived?.before != nil }
 
     var preparing: Bool
@@ -38,6 +51,7 @@ final class VoiceCallModel {
         }
     }
     private(set) var muted = false
+    private(set) var reconnecting = false
     private(set) var loading = false
     private(set) var pendingText: String?
     var error: String?
@@ -178,6 +192,7 @@ final class VoiceCallModel {
             pendingText = nil
             speaking = false
             historyExpanded = false
+            liveOffset = messages.count
             state = .ended
             worker = nil
         }
@@ -208,7 +223,15 @@ final class VoiceCallModel {
                 try await streamEvents(client: client, id: id, device: device, simulated: simulated)
             }
         } catch {
-            if active && !Task.isCancelled { self.error = CodeSpeechSettings.message(error) }
+            if active && !Task.isCancelled {
+                self.error = CodeSpeechSettings.message(error)
+                // A failed poll can arrive while the previous reply is still
+                // audible. Stop capture immediately and keep End Call available.
+                if speaking, device.input.active, VoiceFrameDelivery.shouldFinishPlayback(after: error) {
+                    state = .finishing
+                    await device.finishPlayback()
+                }
+            }
         }
         device.stop()
         state = .ending
@@ -286,6 +309,8 @@ final class VoiceCallModel {
                 }
             }
 
+            if reply.sessionId != nil { compactSavedMessages() }
+
             if reply.closed || terminalError != nil {
                 guard active else { return }
                 if !simulated {
@@ -322,20 +347,40 @@ final class VoiceCallModel {
         }
     }
 
+    /// The exchange acknowledges a task only after persisting its transcript.
+    /// Roll by a full page, so frequent arrivals do not constantly move the
+    /// boundary or rebuild the ID index. Earlier messages stay accessible by ID.
+    func compactSavedMessages() {
+        let page = VoiceHistoryWindow.pageSize
+        guard sessionID != nil, messages.count > 3 * page else { return }
+
+        if historyExpanded, archived == nil, liveOffset > 0 {
+            let saved = Array(messages.prefix(liveOffset))
+            archived = VoiceHistoryWindow(messages: saved, before: olderCursor, after: saved.last?.id)
+        }
+
+        let liveCount = min(page, messages.count - liveOffset)
+        messages = Array(messages.suffix(2 * page))
+        olderCursor = messages.first?.id
+        liveOffset = messages.count - liveCount
+        positions = Dictionary(uniqueKeysWithValues: messages.enumerated().map { ($0.element.id, $0.offset) })
+    }
+
     private func exchange(
         _ client: CodeWorkspaceClient, id: String, sequence: Int, input: VoiceInput, text: String?
     ) async throws -> CodeSpeech.Exchange {
-        let token = input.token
-        let pcm = text == nil && !muted ? try input.packet() : nil
+        let frame = try VoiceFrameDelivery(input: input, text: text, muted: muted)
+        defer { if reconnecting { reconnecting = false } }
 
-        do {
-            return try await client.exchangeVoice(id: id, sequence: sequence, pcm: pcm, text: text)
-        } catch let error as URLError where [.networkConnectionLost, .timedOut].contains(error.code) {
-            try Task.checkCancellation()
-            // A mute/unmute cycle must invalidate a previously captured packet
-            // even if the microphone is back on by the time a retry is due.
-            guard active, input.active, pcm == nil || (token != nil && token == input.token) else { throw error }
-            return try await client.exchangeVoice(id: id, sequence: sequence, pcm: pcm, text: text)
+        return try await frame.deliver {
+            try await client.exchangeVoice(id: id, sequence: sequence, pcm: frame.pcm, text: frame.text,
+                                           deadline: frame.attemptDeadline()) {
+                try frame.check()
+            }
+        } retry: { delay in
+            guard active else { throw CancellationError() }
+            reconnecting = true
+            try await Task.sleep(for: delay)
         }
     }
 }

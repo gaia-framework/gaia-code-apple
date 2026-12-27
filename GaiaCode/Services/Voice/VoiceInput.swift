@@ -40,6 +40,14 @@ final class VoiceInput: @unchecked Sendable {
 
     var token: Int? { lock.withLock { enabled && !overflowed ? epoch : nil } }
 
+    func verifyDelivery(token: Int?, hasAudio: Bool) throws {
+        try lock.withLock {
+            guard !revoked else { throw CancellationError() }
+            guard !overflowed else { throw CallAudioError.slowConnection }
+            if hasAudio, !enabled || token != epoch { throw CallAudioError.interrupted }
+        }
+    }
+
     func append(_ pcm: Data, token: Int) {
         lock.withLock {
             guard enabled, !overflowed, epoch == token, pcm.count.isMultiple(of: 2) else { return }

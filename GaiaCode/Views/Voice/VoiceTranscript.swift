@@ -73,8 +73,12 @@ struct VoiceTranscript: View {
     private var savedConversation: some View {
         let groups = VoiceTranscriptGroup.groups(call.savedRows)
         let single = groups.count == 1 ? groups.first : nil
+        let currentID = call.busy && call.liveOffset < call.messages.count
+            ? call.messages[call.liveOffset].callId : nil
+        let sameCall = currentID != nil && single?.messages.first?.callId == currentID
+
         return VStack(alignment: .leading, spacing: 8) {
-            CallHistoryButton(title: "Call history", icon: "waveform",
+            CallHistoryButton(title: sameCall ? "Earlier in this call" : "Call history", icon: "waveform",
                               detail: stamp(single?.messages.first?.at),
                               expanded: call.historyExpanded) {
                 call.historyExpanded.toggle()

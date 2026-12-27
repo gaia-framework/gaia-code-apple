@@ -10,10 +10,10 @@ struct VoiceHistoryWindow {
     static let pageSize = 80
     private static let capacity = 2 * pageSize
 
-    init(messages: [CodeSpeech.Message], before: String?) {
+    init(messages: [CodeSpeech.Message], before: String?, after: String? = nil) {
         self.messages = messages
         self.before = before
-        after = nil
+        self.after = after
     }
 
     init(extending window: Self, with page: CodeSpeech.HistoryPage, earlier: Bool) throws {

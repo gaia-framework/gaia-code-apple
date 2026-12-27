@@ -67,8 +67,11 @@ requests a single answer part or a recorded clip at a time. Audio decoding
 and playback run in [CodeClipPlayer](GaiaCode/Services/Voice/CodeClipPlayer.swift).
 
 [VoiceCallModel](GaiaCode/ViewModels/Voice/VoiceCallModel.swift) owns the
-call and serializes exchanges. An identical packet can retry once after a
-transport interruption. The first assignment binds a new call to its
+call and serializes exchanges. A transient network failure can retry the
+identical packet up to three times within a 3.5-second window. Each attempt
+has up to 1.5 seconds of network inactivity before a timeout. Only the first
+attempt can retry a timeout. The SDK checks the remaining time and capture
+consent after credential renewal. The first assignment binds a new call to its
 session. A conflicting assignment stops it. New sessions use the composer’s
 confirmed local base, coding model, effort and explicit session permissions.
 One-turn debugging and unsent drafts stay out of the call. The server routes
@@ -99,6 +102,8 @@ session without interrupting a recording started in the new session.
 [CodeCallAudio](GaiaCode/Services/Voice/CodeCallAudio.swift) serializes
 engine changes, converts input to 24 kHz mono PCM16 and bounds the microphone
 queue to four seconds. An exchange carries up to 500 ms of input in order.
+After a terminal provider reply or exhausted network retries, capture stops
+and already received speech can finish. Hangup stops playback immediately.
 An excessive backlog stops the call with a visible warning. Mute discards
 pending frames and invalidates ongoing conversion. Interruption, backgrounding
 and dismissal stop capture. A late

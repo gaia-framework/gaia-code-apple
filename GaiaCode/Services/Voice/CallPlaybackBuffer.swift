@@ -25,7 +25,7 @@ struct CallPlaybackBuffer {
         if frames == 0 { finish() }
     }
 
-    /// Only used once, after a server close. Allow a little extra time for
+    /// Used once on server close or transport failure. Allow extra time for
     /// the device latency, but never wait forever on a lost native callback.
     mutating func drain(_ completion: @escaping () -> Void) -> TimeInterval? {
         guard frames > 0 else {

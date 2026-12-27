@@ -30,9 +30,15 @@ struct VoiceDecisionBar: View {
 struct CallStatus: View {
     let call: VoiceCallModel
 
+    private var label: String {
+        if call.muted && call.state == .listening { return "Muted" }
+        if call.reconnecting && call.active { return "Reconnecting…" }
+        return call.state.rawValue
+    }
+
     var body: some View {
         HStack(spacing: 6) {
-            if call.state == .connecting || call.state == .ending {
+            if call.state == .connecting || call.state == .ending || call.reconnecting {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
             } else {
                 Image(systemName: call.muted ? "mic.slash.fill" : "waveform")
@@ -47,7 +53,7 @@ struct CallStatus: View {
                         .hidden()
                         .accessibilityHidden(true)
                 }
-                Text(call.muted && call.state == .listening ? "Muted" : call.state.rawValue)
+                Text(label)
                     .accessibilityIdentifier("voice.state")
             }
             .font(.callout.weight(.medium))
