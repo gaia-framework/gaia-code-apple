@@ -50,7 +50,18 @@ struct CallAudioRoute: Equatable, Sendable {
 
     func permits(_ reason: AVAudioSession.RouteChangeReason?, current: Self) -> Bool {
         guard reason == .categoryChange || reason == .routeConfigurationChange else { return false }
-        return !inputs.isEmpty && !outputs.isEmpty && self == current
+        return canResume(on: current)
+    }
+
+    /// VoiceProcessingIO can renegotiate the built-in microphone array from
+    /// four channels to one on activation. The tap itself must still match.
+    func canResume(on current: Self) -> Bool {
+        guard !inputs.isEmpty, !outputs.isEmpty, inputs == current.inputs,
+              outputs == current.outputs, category == current.category, mode == current.mode,
+              sampleRate == current.sampleRate, outputChannels == current.outputChannels
+        else { return false }
+        return inputChannels == current.inputChannels
+            || (inputs.allSatisfy { $0.type == .builtInMic } && current.inputChannels > 0)
     }
 }
 #endif

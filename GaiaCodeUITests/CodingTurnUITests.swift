@@ -146,6 +146,84 @@ final class CodingTurnUITests: XCTestCase {
         XCTAssertFalse(send.exists)
     }
 
+    #if os(iOS)
+    func testIPhoneSteeringKeyboardDuringCall() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-running",
+                               "--fixture-steering", "--fixture-effort", "--fixture-voice"]
+        app.launch()
+        tap(app.buttons["voice.open"])
+        tap(app.buttons["voice.start"])
+
+        let mute = app.buttons["voice.mute"]
+        let end = app.buttons["voice.end"]
+        let callKeyboard = app.buttons["voice.keyboard"]
+        let steer = app.buttons["turn.steer"]
+        let stop = app.buttons["turn.stop"]
+        tap(mute)
+        XCTAssertTrue(mute.wait(for: \.label, toEqual: "Unmute", timeout: 5))
+
+        let guidance = "Check the date boundary"
+        write(guidance)
+        XCTAssertEqual(send.label, "Queue follow-up")
+        XCTAssertEqual(steer.label, "Steer")
+        let codingControls = [prompt, steer, send, app.buttons["turn.dismiss"], stop, callKeyboard, mute, end]
+        checkKeyboard("Steering during a call · Portrait", controls: codingControls)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        checkKeyboard("Steering during a call · Landscape", controls: codingControls, landscape: true)
+        XCTAssertFalse(steer.frame.intersects(send.frame))
+
+        tap(callKeyboard)
+        let text = app.descendants(matching: .any)["voice.text"].firstMatch
+        tap(text)
+        let question = "Which case changed?"
+        text.typeText(question)
+        let callSend = app.buttons["voice.send"]
+        let callControls = [text, callSend, callKeyboard, mute, end, stop]
+        // On a physical phone even a small movement can reset the orientation
+        // override while the keyboard switches editors.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        checkKeyboard("Typed call · Landscape", controls: callControls, landscape: true)
+        XCTAssertFalse(steer.exists)
+        XCTAssertFalse(send.exists)
+        XCUIDevice.shared.orientation = .portrait
+        checkKeyboard("Typed call · Portrait", controls: callControls)
+        XCTAssertEqual(text.value as? String, question)
+        tap(callSend)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, guidance)
+        XCTAssertEqual(mute.label, "Unmute")
+        tap(mute)
+        XCTAssertTrue(mute.wait(for: \.label, toEqual: "Mute", timeout: 5))
+        tap(steer)
+        XCTAssertTrue(app.descendants(matching: .any)["turn.guidance.pending"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["turn.queued"].exists)
+        tap(end)
+        XCTAssertTrue(end.waitForNonExistence(timeout: 6))
+    }
+
+    private func checkKeyboard(_ title: String, controls: [XCUIElement], landscape: Bool = false,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), file: file, line: line)
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(window.width > window.height, landscape, title, file: file, line: line)
+        capture(title)
+        for control in controls {
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5),
+                          "\(title) · \(control.identifier)", file: file, line: line)
+            XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(control.frame),
+                          "\(title) · \(control.identifier) outside window", file: file, line: line)
+            XCTAssertLessThanOrEqual(control.frame.maxY, keyboard.frame.minY + 1,
+                                     "\(title) · \(control.identifier) under keyboard", file: file, line: line)
+        }
+    }
+    #endif
+
     func testHistoryActionsAppendToFocusedDraftWithoutSending() {
         launch()
         tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fix calendar dates'")).firstMatch)

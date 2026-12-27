@@ -123,6 +123,7 @@ struct SessionDetail: View {
     @State private var session: CodeSession?
     @FocusState private var questionFocused: Bool
     @FocusState private var taskFocused: Bool
+    @State private var typingToCall = false
     @State private var insertionTooLong = false
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var height
@@ -141,7 +142,7 @@ struct SessionDetail: View {
     private var focusMode: Bool {
         #if os(iOS)
         height == .compact && ((questionFocused && (panes.tab == .side || visibleTool == .side))
-            || (taskFocused && panes.tab == .history)
+            || ((taskFocused || typingToCall) && panes.tab == .history)
             || (panes.tab == .changes && canBrowse && (panes.files.editing || browserFocusMode)))
         #else
         false
@@ -267,7 +268,7 @@ struct SessionDetail: View {
         VStack(spacing: 0) {
             if inCallTool == nil, let speech, let voiceCall {
                 VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
-                             permissions: item.permissions)
+                             permissions: item.permissions, editingChanged: { typingToCall = $0 })
             }
             SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
                            openFile: canBrowse ? showFile : nil,
@@ -280,7 +281,8 @@ struct SessionDetail: View {
                                files: panes.files, model: panes.coding, focused: $taskFocused,
                                compact: focusMode, discuss: catalog.sideChat == true ? showQuestions : nil,
                                reopen: showFile, refresh: refresh,
-                               voice: speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice)
+                               voice: speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice,
+                               typingToCall: typingToCall && (width == .compact || focusMode))
             }
             if speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.composerAvailable(item, catalog) {
                 Button("Voice call and saved conversation", systemImage: "headphones", action: openVoice)

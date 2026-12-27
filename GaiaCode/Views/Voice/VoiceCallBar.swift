@@ -10,7 +10,11 @@ struct VoiceCallBar: View {
     let permissions: CodeSession.Permissions?
     var returnToChat: (() -> Void)?
     var cancel: (() -> Void)?
+    var editingChanged: ((Bool) -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var height
+    #endif
     @State private var settings = false
     @State private var commands = false
     @State private var typing = false
@@ -18,6 +22,22 @@ struct VoiceCallBar: View {
 
     private var model: CodeSpeech.Model? {
         speech.catalog?.calls.first { $0.id == speech.callingChoice?.id }
+    }
+
+    private var shortWindow: Bool {
+        #if os(iOS)
+        height == .compact
+        #else
+        false
+        #endif
+    }
+
+    // Keep the field's identity and first responder when rotating with a
+    // draft open. In landscape the keyboard leaves room for just one row.
+    private var callLayout: AnyLayout {
+        shortWindow
+            ? AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
     }
 
     private var title: String {
@@ -30,8 +50,14 @@ struct VoiceCallBar: View {
         if call.busy || call.preparing || call.error != nil {
             VStack(alignment: .leading, spacing: 6) {
                 if call.busy {
-                    active
-                    if typing, call.state == .listening, model?.textInput == true { textInput }
+                    callLayout {
+                        active
+                        if typing, call.state == .listening, model?.textInput == true {
+                            textInput
+                                .onChange(of: editing) { editingChanged?(editing) }
+                                .onDisappear { editingChanged?(false) }
+                        }
+                    }
                 } else if call.preparing {
                     setup
                 }
@@ -54,6 +80,11 @@ struct VoiceCallBar: View {
             }
             .onChange(of: call.active) {
                 if !call.active { editing = false; typing = false; commands = false }
+            }
+            .onChange(of: call.state) {
+                // Preserve the unsent draft, but don't summon the keyboard
+                // over another app action after audio becomes available again.
+                if call.state != .listening { typing = false }
             }
             .privacySensitive()
             Divider()
@@ -211,7 +242,7 @@ struct VoiceCallBar: View {
         VStack(alignment: .trailing, spacing: 6) {
             HStack {
                 TextField("Message the voice assistant", text: $call.draft, axis: .vertical)
-                    .lineLimit(1...3)
+                    .lineLimit(1...(shortWindow ? 2 : 3))
                     .textFieldStyle(.roundedBorder)
                     .focused($editing)
                     .onAppear { editing = true }

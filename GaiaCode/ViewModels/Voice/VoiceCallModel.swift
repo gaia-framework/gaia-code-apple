@@ -51,6 +51,7 @@ final class VoiceCallModel {
         }
     }
     private(set) var muted = false
+    private(set) var audioPaused = false
     private(set) var reconnecting = false
     private(set) var loading = false
     private(set) var pendingText: String?
@@ -140,6 +141,13 @@ final class VoiceCallModel {
         stream?.input.listen(!muted)
     }
 
+    #if os(iOS)
+    func resumeAudio() {
+        guard audioPaused, state == .listening else { return }
+        stream?.resumeAudio()
+    }
+    #endif
+
     func enqueue() {
         guard canSend else { return }
         pendingText = prompt
@@ -173,6 +181,7 @@ final class VoiceCallModel {
         preparing = false
         state = .connecting
         muted = false
+        audioPaused = false
         let epoch = UUID()
         generation = epoch
         let device = CodeCallAudio()
@@ -191,6 +200,7 @@ final class VoiceCallModel {
             stream = nil
             pendingText = nil
             speaking = false
+            audioPaused = false
             historyExpanded = false
             liveOffset = messages.count
             state = .ended
@@ -212,7 +222,12 @@ final class VoiceCallModel {
             if active {
                 speaking = true
                 if !simulated {
-                    try await device.start { [weak self] in
+                    try await device.start(onPause: { [weak self] paused in
+                        Task { @MainActor in
+                            guard let self, self.generation == epoch, self.active else { return }
+                            self.audioPaused = paused
+                        }
+                    }) { [weak self] in
                         Task { @MainActor in
                             guard let self, self.generation == epoch, self.active else { return }
                             self.error = CallAudioError.interrupted.localizedDescription

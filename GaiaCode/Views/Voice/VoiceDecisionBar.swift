@@ -37,6 +37,25 @@ struct CallStatus: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        if call.audioPaused && call.state == .listening {
+            Button("Resume audio", systemImage: "play.fill") {
+                call.resumeAudio()
+            }
+            .font(.callout.weight(.medium))
+            .frame(minHeight: 44)
+            .accessibilityLabel("Audio paused. Resume audio")
+            .accessibilityHint(call.muted ? "Your microphone will stay muted." : "Your microphone will resume.")
+            .accessibilityIdentifier("voice.resume")
+        } else {
+            status
+        }
+        #else
+        status
+        #endif
+    }
+
+    private var status: some View {
         HStack(spacing: 6) {
             if call.state == .connecting || call.state == .ending || call.reconnecting {
                 ProgressView().controlSize(.small).accessibilityHidden(true)

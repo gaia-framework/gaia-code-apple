@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// The exchange accepts up to 500 ms of mono PCM16 at 24 kHz. Buffer short
@@ -9,21 +10,32 @@ final class VoiceInput: @unchecked Sendable {
     private let lock = NSLock()
     private var epoch = 0
     private var revoked = false
-    private var enabled = false
+    private var wantsMicrophone = false
+    private var interruption: Int?
+    private var captureStart: UInt64 = 0
     private var overflowed = false
     private var pending = Data()
 
     var active: Bool { lock.withLock { !revoked } }
+    var suspensionID: Int? { lock.withLock { revoked ? nil : interruption } }
+    var suspended: Bool { suspensionID != nil }
 
-    /// Mute can be undone. An interruption or hangup is terminal even if
-    /// it arrives while a start or a tap is already on another queue.
+    private var enabled: Bool { wantsMicrophone && interruption == nil && !revoked }
+
+    private func invalidateCapture() {
+        epoch &+= 1
+        captureStart = mach_absolute_time()
+        overflowed = false
+        pending.removeAll(keepingCapacity: false)
+    }
+
+    /// Hangup is terminal, including for callbacks already queued for resume.
     @discardableResult
     func revoke() -> Bool {
         lock.withLock {
             guard !revoked else { return false }
             revoked = true
-            enabled = false
-            pending.removeAll(keepingCapacity: false)
+            invalidateCapture()
             return true
         }
     }
@@ -31,14 +43,43 @@ final class VoiceInput: @unchecked Sendable {
     func listen(_ enabled: Bool) {
         lock.withLock {
             guard !revoked else { return }
-            epoch &+= 1
-            self.enabled = enabled
-            overflowed = false
-            pending.removeAll(keepingCapacity: false)
+            wantsMicrophone = enabled
+            invalidateCapture()
+        }
+    }
+
+    /// A system interruption blocks capture without changing the user's mute choice.
+    @discardableResult
+    func suspend() -> Bool {
+        lock.withLock {
+            guard !revoked else { return false }
+            let wasRunning = interruption == nil
+            invalidateCapture()
+            // Even another begin while paused invalidates a resume in flight.
+            interruption = epoch
+            return wasRunning
+        }
+    }
+
+    @discardableResult
+    func resume(ifCurrent expected: Int? = nil) -> Bool {
+        lock.withLock {
+            guard !revoked, let interruption, expected == nil || expected == interruption else { return false }
+            self.interruption = nil
+            invalidateCapture()
+            return true
         }
     }
 
     var token: Int? { lock.withLock { enabled && !overflowed ? epoch : nil } }
+
+    /// The tap can deliver a buffer recorded before the last unmute.
+    func captureToken(hostTime: UInt64) -> Int? {
+        lock.withLock {
+            guard enabled, !overflowed, hostTime >= captureStart else { return nil }
+            return epoch
+        }
+    }
 
     func verifyDelivery(token: Int?, hasAudio: Bool) throws {
         try lock.withLock {

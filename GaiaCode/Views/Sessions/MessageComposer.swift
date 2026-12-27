@@ -86,6 +86,7 @@ struct MessageComposer<Options: View>: View {
     private var lineLimit: Int {
         if compact { return typeSize.isAccessibilitySize ? 1 : 2 }
         if typeSize.isAccessibilitySize { return focused ? 2 : 3 }
+        if focused && width == .compact && steer != nil { return 3 }
         return 6
     }
 
@@ -173,7 +174,9 @@ struct MessageComposer<Options: View>: View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 0) {
                 draftField
-                    .accessibilityHint(intent.hint)
+                    .accessibilityHint(steer != nil && intent == .queue
+                        ? "Steer guides the current task. Queue starts a follow-up after it finishes."
+                        : intent.hint)
                     .disabled(locked)
                     .padding(.leading, 10)
                     .padding(.trailing, compact ? 0 : 10)
@@ -187,11 +190,12 @@ struct MessageComposer<Options: View>: View {
                     CodeContextIndicator(session: context) { if !compact { focused = false } }
                 }
                 if !compact && focused && width == .compact && intent != .ask { hideKeyboard }
+                if !compact && width == .compact && steer != nil { expand }
                 #endif
                 if compact {
                     if intent != .ask { options().frame(maxWidth: 220) }
                     hideKeyboard
-                    if intent != .steer { send }
+                    submitActions
                 }
             }
             if !compact {
@@ -205,12 +209,8 @@ struct MessageComposer<Options: View>: View {
                     #if os(iOS)
                     if focused && (width != .compact || intent == .ask) { hideKeyboard }
                     #endif
-                    action("Expand composer", icon: "arrow.up.left.and.arrow.down.right") {
-                        focused = false
-                        expanded = true
-                    }
-                    .accessibilityIdentifier(prefix + ".expand")
-                    if intent != .steer { send }
+                    if width != .compact || steer == nil { expand }
+                    submitActions
                 }
             }
         }
@@ -255,6 +255,56 @@ struct MessageComposer<Options: View>: View {
             .accessibilityIdentifier(prefix + ".dismiss")
     }
 
+    private var expand: some View {
+        action("Expand composer", icon: "arrow.up.left.and.arrow.down.right") {
+            focused = false
+            expanded = true
+        }
+        .accessibilityIdentifier(prefix + ".expand")
+    }
+
+    private var sendShortcut: KeyboardShortcut? {
+        // Don't send a coding draft while typing in a file, call or terminal.
+        active && focused && !expanded ? KeyboardShortcut(.return, modifiers: .command) : nil
+    }
+
+    @ViewBuilder private var submitActions: some View {
+        if let steer {
+            HStack(spacing: 4) {
+                if intent == .queue {
+                    Button(action: submit) { actionLabel("Queue") }
+                        .accessibilityLabel("Queue follow-up")
+                        .accessibilityHint(intent.hint)
+                        .accessibilityIdentifier("turn.send")
+                        .help("Queue a follow-up after this task (⌘Return)")
+                        .keyboardShortcut(sendShortcut)
+                        .disabled(!canSend)
+                }
+                Button(action: steer) {
+                    actionLabel("Steer")
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                }
+                .accessibilityIdentifier("turn.steer")
+                .accessibilityHint("Send the draft to the running task with its current settings.")
+                .help("Guide the current task without changing the queue")
+                .disabled(!canSteer)
+            }
+            .buttonStyle(.borderless)
+            .fixedSize()
+        } else if intent != .steer {
+            send
+        }
+    }
+
+    private func actionLabel(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .padding(.horizontal, 9)
+            .frame(minWidth: target, minHeight: target)
+            .contentShape(Rectangle())
+    }
+
     private var send: some View {
         Button(action: submit) {
             Label(intent.title, systemImage: intent == .queue ? "text.badge.plus" : "arrow.up")
@@ -272,9 +322,7 @@ struct MessageComposer<Options: View>: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier(prefix + ".send")
         .help("\(intent.title) (⌘Return)")
-        // A shortcut registered for the whole split view could send a draft
-        // while typing in the editor, inspector or terminal.
-        .keyboardShortcut(active && focused && !expanded ? KeyboardShortcut(.return, modifiers: .command) : nil)
+        .keyboardShortcut(sendShortcut)
         .disabled(!canSend)
     }
 

@@ -4,6 +4,59 @@ import XCTest
 @testable import GaiaCode
 
 final class CallAudioTests: XCTestCase {
+    func testInterruptionDropsBufferedAndLateAudioAcrossResume() throws {
+        let input = VoiceInput()
+        input.listen(true)
+        let old = try XCTUnwrap(input.token)
+        let sampled = mach_absolute_time()
+        input.append(Data(count: 4_800), token: old)
+
+        XCTAssertFalse(input.resume())
+        XCTAssertEqual(old, input.token)
+        XCTAssertTrue(input.suspend())
+        let firstPause = try XCTUnwrap(input.suspensionID)
+        XCTAssertFalse(input.suspend())
+        XCTAssertFalse(input.resume(ifCurrent: firstPause))
+        XCTAssertTrue(input.active)
+        XCTAssertNil(input.token)
+        XCTAssertNil(try input.packet())
+        XCTAssertNoThrow(try input.verifyDelivery(token: nil, hasAudio: false))
+        XCTAssertThrowsError(try input.verifyDelivery(token: old, hasAudio: true))
+
+        XCTAssertTrue(input.resume())
+        let fresh = try XCTUnwrap(input.captureToken(hostTime: mach_absolute_time()))
+        XCTAssertNotEqual(old, fresh)
+        XCTAssertNil(input.captureToken(hostTime: sampled))
+        input.append(Data(count: 4_800), token: old)
+        XCTAssertNil(try input.packet())
+        input.append(Data(count: 4_800), token: fresh)
+        XCTAssertEqual(try input.packet()?.count, 4_800)
+    }
+
+    func testMuteChoiceSurvivesInterruptionAndHangupWinsOverResume() {
+        let input = VoiceInput()
+        input.listen(true)
+        input.listen(false)
+        input.suspend()
+        XCTAssertTrue(input.resume())
+        XCTAssertNil(input.token)
+
+        input.suspend()
+        input.listen(true)
+        XCTAssertNil(input.token)
+        input.listen(false)
+        input.resume()
+        XCTAssertNil(input.token)
+
+        input.listen(true)
+        XCTAssertNotNil(input.token)
+        input.suspend()
+        input.revoke()
+        XCTAssertFalse(input.resume())
+        XCTAssertNil(input.token)
+        XCTAssertFalse(input.active)
+    }
+
     func testVoiceProcessingCanRecoverOnlyOneStartupStop() {
         let now = ContinuousClock.now
         var startup = CallAudioStartup(now: now)
@@ -30,9 +83,10 @@ final class CallAudioTests: XCTestCase {
     }
 
     #if os(iOS)
-    func testStartupMayReuseOnlyTheSameRouteAndHardwareFormat() {
+    func testVoiceProcessingMayRenegotiateBuiltInChannelsButCannotSwitchHardware() {
         func route(
             rate: Double = 48_000,
+            channels: Int = 1,
             output: String = "speaker",
             type: AVAudioSession.Port = .builtInSpeaker
         ) -> CallAudioRoute {
@@ -40,7 +94,7 @@ final class CallAudioTests: XCTestCase {
                 inputs: [.init(uid: "mic", type: .builtInMic)],
                 outputs: [.init(uid: output, type: type)],
                 sampleRate: rate,
-                inputChannels: 1,
+                inputChannels: channels,
                 outputChannels: 1,
                 category: .playAndRecord,
                 mode: .voiceChat
@@ -48,6 +102,11 @@ final class CallAudioTests: XCTestCase {
         }
 
         let speaker = route()
+        let array = route(channels: 4)
+        XCTAssertTrue(array.canResume(on: speaker))
+        XCTAssertTrue(speaker.permits(.routeConfigurationChange, current: array))
+        XCTAssertFalse(array.canResume(on: route(channels: 0)))
+        XCTAssertFalse(array.canResume(on: route(output: "headphones")))
         XCTAssertTrue(speaker.permits(.categoryChange, current: speaker))
         XCTAssertTrue(speaker.permits(.routeConfigurationChange, current: speaker))
         XCTAssertFalse(speaker.permits(.oldDeviceUnavailable, current: speaker))

@@ -29,6 +29,8 @@ final class CodeCallAudio: @unchecked Sendable {
     #if os(iOS)
     private var startup: CallAudioStartup?
     private var route: CallAudioRoute?
+    private var pauseChanged: (@Sendable (Bool) -> Void)?
+    private var failCall: (@Sendable () -> Void)?
     #endif
     private var tapFormat: AVAudioFormat?
 
@@ -40,10 +42,17 @@ final class CodeCallAudio: @unchecked Sendable {
         #endif
     }
 
-    func start(onFailure: @escaping @Sendable () -> Void) async throws {
+    func start(
+        onPause: @escaping @Sendable (Bool) -> Void = { _ in },
+        onFailure: @escaping @Sendable () -> Void
+    ) async throws {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             queue.async { [self] in
                 do {
+                    #if os(iOS)
+                    pauseChanged = onPause
+                    failCall = onFailure
+                    #endif
                     try configure(onFailure)
                     done.resume()
                 } catch {
@@ -69,11 +78,11 @@ final class CodeCallAudio: @unchecked Sendable {
         guard input.active, let tapFormat,
               tapFormat.isEqual(engine.inputNode.outputFormat(forBus: 0)) else { throw CallAudioError.interrupted }
         #if os(iOS)
-        guard route == CallAudioRoute.current(.sharedInstance()) else { throw CallAudioError.interrupted }
+        guard let route, route.canResume(on: .current(.sharedInstance())) else { throw CallAudioError.interrupted }
         if !engine.isRunning {
             guard startup?.allowRestart() == true else { throw CallAudioError.interrupted }
             try startEngine(engine)
-            guard route == CallAudioRoute.current(.sharedInstance()),
+            guard route.canResume(on: .current(.sharedInstance())),
                   tapFormat.isEqual(engine.inputNode.outputFormat(forBus: 0)) else { throw CallAudioError.interrupted }
         }
         #else
@@ -130,8 +139,10 @@ final class CodeCallAudio: @unchecked Sendable {
         }
 
         let frames = AVAudioFrameCount(ceil(source.sampleRate / 10))
-        engine.inputNode.installTap(onBus: 0, bufferSize: frames, format: source) { buffer, _ in
-            guard let token = input.token else { return }
+        let capture = CaptureEpoch()
+        engine.inputNode.installTap(onBus: 0, bufferSize: frames, format: source) { buffer, time in
+            guard time.isHostTimeValid, let token = input.captureToken(hostTime: time.hostTime) else { return }
+            capture.prepare(converter, token: token)
             guard buffer.format.isEqual(source), let bytes = Self.convert(buffer, to: pcm, using: converter) else {
                 interrupted()
                 return
@@ -143,7 +154,7 @@ final class CodeCallAudio: @unchecked Sendable {
 
         let check: @Sendable () -> Void = { [weak self, weak engine] in
             self?.queue.async { [weak self, weak engine] in
-                guard let self, let engine, self.engine === engine, input.active else { return }
+                guard let self, let engine, self.engine === engine, input.active, !input.suspended else { return }
                 do { try self.ensureReady(engine) }
                 catch { interrupted() }
             }
@@ -155,11 +166,16 @@ final class CodeCallAudio: @unchecked Sendable {
         #if os(iOS)
         let original = CallAudioRoute.current(session)
         route = original
-        for name in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification] {
-            observers.append(center.addObserver(forName: name, object: session, queue: nil) { _ in interrupted() })
-        }
+        observers += CallAudioInterruptions.observe(
+            session,
+            pause: { [weak self] in self?.pauseForInterruption() },
+            resume: { [weak self] in self?.resumeAudio() }
+        )
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                                            object: session, queue: nil) { _ in interrupted() })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session,
                                             queue: nil) { notification in
+            guard !input.suspended else { return }
             let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             guard original.permits(reason, current: .current(session)) else {
@@ -175,6 +191,59 @@ final class CodeCallAudio: @unchecked Sendable {
         startup = CallAudioStartup()
         #endif
     }
+
+    /// Only the serial input tap touches this converter. Discard any
+    /// resampler history on the first buffer after mute or an interruption.
+    private final class CaptureEpoch: @unchecked Sendable {
+        private var previous: Int?
+
+        func prepare(_ converter: AVAudioConverter, token: Int) {
+            if let previous, previous != token { converter.reset() }
+            previous = token
+        }
+    }
+
+    #if os(iOS)
+    func pauseForInterruption() {
+        guard input.suspend() else { return }
+        queue.async { [self] in
+            guard input.suspended else { return }
+            playbackQueue.clear()
+            player?.stop()
+            engine?.pause()
+            pauseChanged?(true)
+        }
+    }
+
+    func resumeAudio() {
+        guard let interruption = input.suspensionID else { return }
+        queue.async { [self] in
+            guard input.suspensionID == interruption, let engine else { return }
+            let session = AVAudioSession.sharedInstance()
+            // A manual attempt can precede the end of another app's call.
+            // Keep text and hangup available while that app still owns audio.
+            do { try session.setActive(true) }
+            catch { return }
+
+            do {
+                guard let route, route.canResume(on: .current(session)),
+                      tapFormat?.isEqual(engine.inputNode.outputFormat(forBus: 0)) == true
+                else { throw CallAudioError.interrupted }
+                if !engine.isRunning { try startEngine(engine) }
+                startup = CallAudioStartup()
+                try ensureReady(engine)
+                if input.resume(ifCurrent: interruption) {
+                    pauseChanged?(false)
+                } else {
+                    engine.pause()
+                }
+            } catch {
+                guard input.suspensionID == interruption else { return }
+                if input.revoke() { failCall?() }
+            }
+        }
+    }
+    #endif
 
     #if os(macOS)
     /// VoiceProcessingIO can negotiate a 48 kHz microphone while the mixer defaults
@@ -218,6 +287,12 @@ final class CodeCallAudio: @unchecked Sendable {
                     return
                 }
                 #if os(iOS)
+                if input.suspended {
+                    // The transcript and original audio remain in call history.
+                    // Don't play a backlog over the user's next utterance.
+                    done.resume()
+                    return
+                }
                 if startup != nil {
                     do { try ensureReady(engine) }
                     catch {
@@ -300,6 +375,8 @@ final class CodeCallAudio: @unchecked Sendable {
         #if os(iOS)
         startup = nil
         route = nil
+        pauseChanged = nil
+        failCall = nil
         #endif
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()

@@ -15,6 +15,7 @@ struct CodingControls: View {
     let reopen: (String) -> Void
     let refresh: () async -> Void
     var voice: (() -> Void)? = nil
+    var typingToCall = false
 
     @State private var consent: Int?
     @State private var confirmingStop: CodeSession?
@@ -79,11 +80,14 @@ struct CodingControls: View {
                 .buttonStyle(.bordered)
                 .disabled(model.busy)
             }
-            if supportsPolicy, let permissions = session.permissions, permissions.active {
+            if !compact, supportsPolicy, let permissions = session.permissions, permissions.active {
                 sessionPolicy(permissions)
             }
             if session.isActive { running }
-            if CodingTurnModel.composerAvailable(session, catalog) {
+            // A typed call message and instructions to the coding agent have
+            // different destinations. Show one editor on a phone, keeping
+            // Stop available and the coding draft in its session model.
+            if !typingToCall && CodingTurnModel.composerAvailable(session, catalog) {
                 if hasEdits {
                     pendingEdits
                 } else if !steerOnly && model.modelUnavailable(catalog) {
@@ -102,13 +106,13 @@ struct CodingControls: View {
                                 locked: model.busy || model.retry != nil,
                                 modelName: displayName(steerOnly ? session.model : selection), debugging: debugging,
                                 context: session, voice: voice, historyInsertion: model.historyInsertion,
-                                steer: steerable ? { send(steer: true) } : nil, canSteer: canSteer,
+                                steer: steerable && !model.stopping ? { send(steer: true) } : nil, canSteer: canSteer,
                                 submit: { send() }) {
                     if model.busy {
                         ProgressView().controlSize(.small).padding(.leading, 10)
                     } else if !steerOnly {
                         if !compact || debugging {
-                            ComposerMode(asking: false, switchMode: discuss, queued: queue, debugging: debugging,
+                            ComposerMode(asking: false, switchMode: discuss, queued: queue && !steerable, debugging: debugging,
                                          toggleDebug: canDebug && !supportsPolicy ? toggleDebug : nil)
                                 .disabled(model.retry != nil)
                             Divider().frame(height: 15).padding(.horizontal, 3)
@@ -119,7 +123,7 @@ struct CodingControls: View {
                         }
                     }
                 }
-            } else if !session.isActive && model.failure == nil {
+            } else if !typingToCall && !session.isActive && model.failure == nil {
                 Label("Resolve this task in Changes before continuing.", systemImage: "exclamationmark.circle")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -249,15 +253,6 @@ struct CodingControls: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(session.model)
                 Spacer(minLength: 0)
-                if steerable && !model.stopping {
-                    Button("Steer") { send(steer: true) }
-                        .buttonStyle(.bordered)
-                        .disabled(!canSteer)
-                        .fixedSize()
-                        .help("Guide the current task without changing the queue")
-                        .accessibilityHint("Send the draft to the running task with its current settings.")
-                        .accessibilityIdentifier("turn.steer")
-                }
                 if !CodingTurnModel.composerAvailable(session, catalog) {
                     CodeContextIndicator(session: session) { if !compact { focused = false } }
                 }
@@ -299,7 +294,7 @@ struct CodingControls: View {
                     }
                 }
             }
-            if let next = session.queuedPrompt, !next.isEmpty {
+            if !compact, let next = session.queuedPrompt, !next.isEmpty {
                 let queuedModel = session.queuedModel ?? session.model
                 let effort = session.queuedReasoningEffort.map { " · " + CodeReasoning.level($0).title } ?? ""
                 let name = queuedModel + effort
