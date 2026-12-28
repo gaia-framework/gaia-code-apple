@@ -43,6 +43,14 @@ final class SharedBrowserUITests: XCTestCase {
         XCTAssertNotEqual(control("chromeInstall").exists, control("extensionFolder").exists,
                           "Offer exactly one installation path")
         capture("Chrome extension")
+        #if os(iOS)
+        let install = control("chromeInstall")
+        if install.exists {
+            press(install)
+            XCTAssertTrue(install.wait(for: \.label, toEqual: "Link copied", timeout: 4))
+            capture("Copied Chrome Store link")
+        }
+        #endif
         press(control("refreshBrowsers"))
         XCTAssertTrue(control("target.chrome").waitForExistence(timeout: 8))
         XCTAssertFalse(control("frame").exists)

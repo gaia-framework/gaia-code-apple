@@ -1,0 +1,159 @@
+name: Apple CI and release
+
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'codex/**', 'release/**', 'hotfix/**']
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: >-
+      !github.event.deleted &&
+      (github.event.action != 'closed' ||
+       (github.event.pull_request.merged &&
+        github.base_ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        !github.event.repository.fork &&
+        (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      revision: ${{ steps.version.outputs.revision }}
+      sdk: ${{ steps.version.outputs.sdk }}
+      version: ${{ steps.version.outputs.version }}
+      marketing: ${{ steps.version.outputs.marketing }}
+      build: ${{ steps.version.outputs.build }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Rehearse release planning with GitVersion
+        run: |
+          dotnet tool install GitVersion.Tool --version 6.8.0 --tool-path "$RUNNER_TEMP/gitversion"
+          GITVERSION_EXE="$RUNNER_TEMP/gitversion/dotnet-gitversion" python3 eng/test-apple-version.py
+      - name: Plan app version and pinned Swift SDK
+        id: version
+        env:
+          SOURCE: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          export GITVERSION_EXE="$RUNNER_TEMP/gitversion/dotnet-gitversion"
+          if [[ "$ACTION" == closed ]]; then
+            python3 eng/apple-version.py --branch main --build "$GITHUB_RUN_NUMBER" --source "$SOURCE" --head "$HEAD_SHA"
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 eng/apple-version.py --branch "pull/$NUMBER/merge" --build "$GITHUB_RUN_NUMBER"
+          else
+            python3 eng/apple-version.py --branch "$GITHUB_REF_NAME" --build "$GITHUB_RUN_NUMBER"
+          fi
+
+  build:
+    name: Build and test Apple clients
+    needs: plan
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: gaia-code-apple
+          ref: ${{ needs.plan.outputs.revision }}
+          persist-credentials: false
+      - name: Check out the public Swift SDK beside the app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gaia-framework/gaia-ios
+          path: ios
+          ref: ${{ needs.plan.outputs.sdk }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '26.3'
+      - name: Verify checkout, build app, run simulator tests and inspect bundles
+        working-directory: gaia-code-apple
+        env:
+          VERSION: ${{ needs.plan.outputs.marketing }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          GAIA_APPLE_RESULTS: ${{ runner.temp }}/gaia-code-results
+        run: |
+          test "$(git -C ../ios rev-parse HEAD)" = "$(cat SDK_REVISION)"
+          bash scripts/verify-apple.sh "$VERSION" "$BUILD"
+          git diff --check
+      - name: Retain diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apple-tests-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/gaia-code-results/*.log
+            ${{ runner.temp }}/gaia-code-results/*.xcresult
+          retention-days: 7
+
+  release:
+    needs: [plan, build]
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.merged && github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.repository.fork && needs.plan.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: apple-release-${{ needs.plan.outputs.tag }}
+      cancel-in-progress: false
+    env:
+      REVISION: ${{ needs.plan.outputs.revision }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REVISION }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Claim only the tested release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          test "$REVISION" = "$MERGE_SHA"
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          git merge-base --is-ancestor "$REVISION" refs/remotes/origin/main
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$REVISION"
+          else
+            git push origin "$REVISION:refs/tags/$TAG"
+          fi
+      - name: Publish the GitHub release
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
+        with:
+          tag: ${{ env.TAG }}
+          commit: ${{ env.REVISION }}
+          name: GAIA Code for Apple ${{ needs.plan.outputs.version }}
+          body: |
+            GAIA Code for iPhone, iPad and Mac ${{ needs.plan.outputs.marketing }} (build ${{ needs.plan.outputs.build }}).
+            [Swift SDK source](https://github.com/gaia-framework/gaia-ios/tree/${{ needs.plan.outputs.sdk }})
+          generateReleaseNotes: true
+          skipIfReleaseExists: true
+
+  sync-main-to-develop:
+    needs: release
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: gaia-framework/.github/.github/workflows/sync-release.yml@857a29848d566ed737126f5d39b10b83fc7e8132
+    with:
+      source-branch: main
+      target-branch: develop
