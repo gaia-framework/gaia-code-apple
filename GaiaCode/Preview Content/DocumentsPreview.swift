@@ -788,6 +788,12 @@
                 ] as [String: Any],
             ]
             if FixtureSharedBrowser.enabled { result["browserActivity"] = sharedBrowser.activity }
+            if CommandLine.arguments.contains("--fixture-browser-captures") {
+                result["debugEvidence"] = [
+                    ["label": "Workspace preview", "revision": "123456789abcdef", "jpeg": FixtureSharedBrowser.image],
+                    ["label": "after", "revision": "abc123", "jpeg": "/9j/"]
+                ]
+            }
             for turn in stopped {
                 history.append(["prompt": turn.prompt, "model": turn.model, "summary": "Task stopped."])
             }

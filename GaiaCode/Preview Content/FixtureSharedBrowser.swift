@@ -103,7 +103,7 @@ struct FixtureSharedBrowser {
         ]
     }
 
-    private static let image: String = {
+    static let image: String = {
         let data = NSMutableData()
         guard let output = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil),
               let graphics = CGContext(data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0,

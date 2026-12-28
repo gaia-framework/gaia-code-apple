@@ -23,7 +23,7 @@ Choose **Install Chrome extension** in the destination picker, including when th
 
 When building a published app, set the Xcode build setting `GAIA_CODE_CHROME_EXTENSION_ID` to the verified listing ID. Only 32 lowercase letters from a through p enable the store action. Without a valid ID the sheet shows local setup.
 
-1. Configure the desktop bridge and allowed sites using the GAIA Framework guide at `apps/local-agent/docs/chrome.md`. For a developer build on Mac or Windows, open `chrome://extensions` in the desktop profile you want to use, enable **Developer mode** and choose **Load unpacked**. Select `apps/local-agent/browser/extension` from the trusted framework checkout for toolbar sharing only. For **Connect from chat**, prepare a separate folder as described in the guide. Register the native host with the extension ID listed by Chrome. Registration is specific to the desktop user.
+1. For local development or while Store approval is pending, follow the [macOS and Windows developer guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only. In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder. Register the native host on the desktop with the ID shown by Chrome and pair your Code client. iPhone and iPad use the connected desktop.
 2. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Open an approved page in a regular Chrome window. Click **GAIA Code · Share this tab** on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
 3. Choose **Refresh browsers** in the setup sheet. Select the desktop and choose **Open browser**. Refresh does not open a browser or grant control.
 4. Choose **Give control** only if all selected tabs can be sent to the model. The app marks the tab being controlled with an arrow. An unmodified temporary Chrome group also indicates the active position. Background and minimized windows remain shared.
@@ -35,14 +35,18 @@ When the server permits it, enable **Connect from chat** in the desktop extensio
 
 The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
 
+Use `@chrome active Read the heading.` for the active tab in the last focused normal Chrome window. For automatic selection, try `@chrome tabs Find the calendar demo and check the date.` This requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible site names and tab titles with the model. Chat needs no toolbar click. The desktop can still ask for a website or list decision.
+
 ## Control and privacy
 
-- New sessions start under human control. **Give control** asks for confirmation before the model can use the shared page. Page content and screenshots can be sent to the model and saved with the run. Only share content that belongs in the task.
+- Sessions opened in the destination picker start under human control. **Give control** asks for confirmation before the model can use the shared page. Page content and screenshots can be sent to the model and saved with the run. Only share content that belongs in the task.
 - **Take over** pauses further agent input. The active controller and available actions come from the server. The activity sheet lists recent events. The conversation’s browser activity row reopens the pane.
 - **Hide view**, changing panes and backgrounding pause the viewer and drop its displayed frame. These actions leave the current controller in place. **Stop browser** ends the shared session for the task.
 - Tap or click the captured page, drag to scroll or use the Mac scroll wheel. To type, select a field on the page, enter a line locally, then send it. Additional keys and scrolling are available in the keyboard menu.
 - Pinch or choose **Zoom in** for a larger local image. Drag to pan and use **Reset zoom** to return to normal scrolling. Only **Fit to pane** requests a change to an existing host viewport, and it appears only for resizable targets.
 - After an interrupted command, check the page before trying again. A stale control version or ended session triggers discovery. Input is never automatically repeated.
+
+With review access, expand **Browser captures** in the latest **Activity** view to see the saved project's most recent model screenshot and its revision. The next prompt clears captures. Images load when you expand the section, without reconnecting to a browser. Chrome and private-site screenshots stay out of this section but can still be saved with the model run.
 
 ## Implementation and tests
 

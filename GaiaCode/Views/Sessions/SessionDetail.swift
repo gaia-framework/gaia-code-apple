@@ -285,6 +285,7 @@ struct SessionDetail: View {
             }
             SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
                            openFile: canBrowse ? showFile : nil,
+                           canReview: catalog.canReview,
                            showsControls: codingAvailable,
                            insert: acceptsHistory ? { addToDraft($0, from: item) } : nil,
                            compose: acceptsHistory ? { compose($0, from: item) } : nil)

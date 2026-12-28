@@ -7,6 +7,7 @@ struct SessionHistory: View {
     let api: CodeSessionsClient
     let window: ConversationWindow
     let openFile: ((String) -> Void)?
+    let canReview: Bool
 
     var showsControls = false
     var insert: ((String) -> Void)?
@@ -196,6 +197,9 @@ struct SessionHistory: View {
         if item.state != "review", !showsControls || !item.isActive,
            !Self.showsOutcome(item, latest: page.turns.last) {
             CodeState(item: item).accessibilityIdentifier("history.sessionStatus")
+        }
+        if api.isPaired, canReview, let captures = item.debugEvidence, !captures.isEmpty {
+            BrowserEvidence(captures: captures).id(item.id)
         }
         if let call, let speech, !call.messages.isEmpty || (call.preparing && call.loading) {
             VoiceTranscript(call: call, speech: speech, insert: insert)

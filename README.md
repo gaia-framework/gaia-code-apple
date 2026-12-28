@@ -457,6 +457,12 @@ The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
 
+## Share a browser
+
+Open **Browser** in a paired task to share a page or take control.
+See [Browser sharing](docs/SHARED-BROWSER.md) to set up desktop Chrome
+without the Store, enable `@chrome` requests or share tabs manually.
+
 ## Run an app in the browser pane
 
 In **Files**, open a saved HTML, JavaScript, JSX, TypeScript or TSX entry

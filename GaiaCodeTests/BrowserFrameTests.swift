@@ -3,6 +3,20 @@ import XCTest
 @testable import GaiaCode
 
 final class BrowserFrameTests: XCTestCase {
+    func testSavedBrowserCaptureUsesBoundedJPEGDecoder() async throws {
+        func evidence(_ jpeg: String) throws -> CodeDebugEvidence {
+            let fields = ["label": "Workspace preview", "revision": "123abc", "jpeg": jpeg]
+            return try JSONDecoder().decode(CodeDebugEvidence.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        let frame = await BrowserFrame.decode(try evidence(FixtureSharedBrowser.image))
+        XCTAssertEqual(frame?.width, 640)
+        XCTAssertEqual(frame?.height, 480)
+        for invalid in ["https://example.invalid/image.jpg", "/9j/", "/9j/" + String(repeating: "A", count: 499_996)] {
+            let image = await BrowserFrame.decode(try evidence(invalid))
+            XCTAssertNil(image)
+        }
+    }
+
     func testRejectsPillarboxAndLetterboxAndMapsLastPixel() {
         let portrait = CodeBrowserViewport(width: 390, height: 844)
         let frame = BrowserFrame(viewport: portrait, size: CGSize(width: 800, height: 422))

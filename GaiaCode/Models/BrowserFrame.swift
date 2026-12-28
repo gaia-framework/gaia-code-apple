@@ -41,7 +41,11 @@ struct BrowserFrame {
         await decode { Data(base64Encoded: encoded) }
     }
 
-    private static func decode(_ capture: @escaping @Sendable () -> Data?) async -> CGImage? {
+    static func decode(_ evidence: CodeDebugEvidence) async -> CGImage? {
+        await decode(maxPixelSize: 1600) { evidence.capture }
+    }
+
+    private static func decode(maxPixelSize: Int = 3072, _ capture: @escaping @Sendable () -> Data?) async -> CGImage? {
         let task = Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard !Task.isCancelled, let jpeg = capture(),
                   let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
@@ -55,7 +59,7 @@ struct BrowserFrame {
             let options = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: 3072
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
             ] as CFDictionary
             return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
         }

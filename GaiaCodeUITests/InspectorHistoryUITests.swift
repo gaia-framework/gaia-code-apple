@@ -35,6 +35,21 @@ final class InspectorHistoryUITests: XCTestCase {
         }
     }
 
+    func testBrowserCapturesAreOptionalAndCollapsed() {
+        launch("--fixture-browser-captures")
+        let image = app.images["history.browserCapture.image"]
+        XCTAssertFalse(image.exists)
+        tap("history.browserCaptures")
+        XCTAssertTrue(image.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Workspace preview"].exists)
+        XCTAssertTrue(app.staticTexts["Revision 123456789abc"].exists)
+        XCTAssertTrue(app.staticTexts["Capture unavailable"].waitForExistence(timeout: 4))
+        tap("history.browserCaptures")
+        XCTAssertTrue(image.waitForNonExistence(timeout: 4))
+        launch("--fixture-browser")
+        XCTAssertFalse(app.descendants(matching: .any)["history.browserCaptures"].exists)
+    }
+
     func testInspectorToolAndDocumentTabs() {
         launch("--fixture-browser")
         let split = app.buttons["Show changes alongside"]
