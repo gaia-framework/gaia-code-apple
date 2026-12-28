@@ -27,7 +27,9 @@ Choose **Chrome setup** in the destination picker, including when there are no d
 
 ## Optional chat shortcut
 
-When the server permits it, enable **Connect from chat** in the desktop extension once. In a paired interactive task, type `@chrome youtube.com <instruction>` to select an approved site or `@chrome "title phrase" <instruction>` to identify an already-open tab. Replace the example with your own site or title and request. Sending the message authorizes agent control for that turn, without clicking the extension on each tab or separately choosing **Give control**. The destination must already be approved. When this feature is unavailable, use the manual setup above.
+When the server permits it, enable **Connect from chat** in the desktop extension once. In a paired interactive task, type `@chrome youtube.com <instruction>` to select an approved site or `@chrome "title phrase" <instruction>` to identify an already-open tab. Replace the example with your own site or title and request. Approval grants access to the selected tab for one turn. When this feature is unavailable, use the manual setup above.
+
+The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
 
 ## Control and privacy
 
