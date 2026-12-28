@@ -233,6 +233,8 @@ final class SharedBrowserModel {
                 targets.removeAll { $0.id == session.targetId }
                 selectDefaultIfNeeded()
                 notice = "Chrome sharing stopped. To reconnect, share tabs again in Chrome."
+            } else if session.kind == "computer" {
+                notice = "Desktop control returned to the original run."
             } else {
                 notice = "Browser stopped."
             }

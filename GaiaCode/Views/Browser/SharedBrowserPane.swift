@@ -13,6 +13,7 @@ struct SharedBrowserPane: View {
     @State private var dialog: BrowserSheet?
     @State private var confirm: Confirmation?
     @State private var viewing = true
+    @State private var hiddenDesktop = false
 
     private enum Confirmation: Identifiable {
         case give(BrowserPageIdentity)
@@ -34,9 +35,9 @@ struct SharedBrowserPane: View {
                 ContentUnavailableView {
                     Label("View hidden", systemImage: "eye.slash")
                 } description: {
-                    Text("The browser stays open. Hiding the view doesn’t change who has control.")
+                    Text(hiddenDesktop ? "You still have desktop control." : "The browser stays open. Hiding the view doesn’t change who has control.")
                 } actions: {
-                    Button("Show browser") { viewing = true }
+                    Button(hiddenDesktop ? "Show desktop" : "Show browser") { viewing = true }
                 }
             } else if visible {
                 if let issue = model.issue {
@@ -62,7 +63,7 @@ struct SharedBrowserPane: View {
                     Spacer()
                 }
             } else {
-                ContentUnavailableView("Browser paused", systemImage: "pause.circle")
+                ContentUnavailableView(model.target?.kind == "computer" ? "Desktop paused" : "Browser paused", systemImage: "pause.circle")
             }
         }
         .privacySensitive()
@@ -101,6 +102,15 @@ struct SharedBrowserPane: View {
                     },
                     secondaryButton: .cancel())
             case .stop(let sessionID):
+                if model.session?.kind == "computer" {
+                    return Alert(
+                        title: Text("Return desktop control?"),
+                        message: Text("Your view closes and the original run can use the desktop again."),
+                        primaryButton: .default(Text("Return control")) {
+                            if sessionID == model.session?.id { model.stop() }
+                        },
+                        secondaryButton: .cancel())
+                }
                 return Alert(
                     title: Text("Stop this browser?"),
                     message: Text("This ends the shared session for everyone on this task."),
@@ -121,6 +131,9 @@ struct SharedBrowserPane: View {
     }
 
     @ViewBuilder private func browser(_ page: CodeBrowserSession) -> some View {
+        let desktop = page.kind == "computer"
+        let stopLabel = desktop ? "Return control" : "Stop browser"
+
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: page.label)
@@ -145,7 +158,10 @@ struct SharedBrowserPane: View {
             }
             Menu {
                 Button("Activity", systemImage: "clock") { dialog = .activity }
-                Button("Hide view", systemImage: "eye.slash") { viewing = false }
+                Button("Hide view", systemImage: "eye.slash") {
+                    hiddenDesktop = desktop
+                    viewing = false
+                }
                 Button("Refresh view", systemImage: "arrow.clockwise") { model.reload() }
                     .disabled(model.busy)
                 if model.image != nil {
@@ -161,7 +177,7 @@ struct SharedBrowserPane: View {
                     }.disabled(!model.permits("resize"))
                 }
             } label: {
-                Label("Browser options", systemImage: "ellipsis.circle")
+                Label(desktop ? "Desktop options" : "Browser options", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 32, minHeight: 32)
                     .contentShape(Rectangle())
@@ -169,13 +185,13 @@ struct SharedBrowserPane: View {
             .menuIndicator(.hidden)
             .accessibilityIdentifier("sharedBrowser.options")
             if page.actions.contains("close") {
-                Button(role: .destructive) { confirm = .stop(page.id) } label: {
-                    Label("Stop browser", systemImage: "stop.circle")
+                Button(role: desktop ? nil : .destructive) { confirm = .stop(page.id) } label: {
+                    Label(stopLabel, systemImage: desktop ? "arrow.uturn.backward.circle" : "stop.circle")
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 32, minHeight: 32)
                         .contentShape(Rectangle())
                 }
-                .help("Stop browser")
+                .help(stopLabel)
                 .disabled(!model.permits("close"))
                 .accessibilityIdentifier("sharedBrowser.stop")
             }
@@ -217,7 +233,7 @@ struct BrowserActivityRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Open browser")
+        .accessibilityHint("Open shared view")
         .accessibilityIdentifier("sharedBrowser.activity")
         .privacySensitive()
     }

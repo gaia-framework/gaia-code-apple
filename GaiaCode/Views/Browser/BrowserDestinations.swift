@@ -67,7 +67,9 @@ struct BrowserDestinations: View {
                             setupButton
                         }
                     }
-                    Text("You start in control. Share only pages you want this task to see.")
+                    Text(model.target?.kind == "computer"
+                         ? "You’ll take control from the active run. Return control when you finish."
+                         : "You start in control. Share only pages you want this task to see.")
                         .foregroundStyle(.secondary)
                     ForEach(model.targets) { target in
                         destination(target)
@@ -91,7 +93,8 @@ struct BrowserDestinations: View {
                                 .accessibilityIdentifier("sharedBrowser.backgroundSharing")
                         }
                         Button { model.open() } label: {
-                            Text("Open browser").frame(maxWidth: .infinity)
+                            Text(target.kind == "computer" ? "Take desktop control" : "Open browser")
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
@@ -110,7 +113,7 @@ struct BrowserDestinations: View {
     }
 
     private var heading: some View {
-        Text("Open a browser")
+        Text(model.target?.kind == "computer" ? "Open desktop" : "Open a browser")
             .font(.title2.bold())
             .accessibilityAddTraits(.isHeader)
     }

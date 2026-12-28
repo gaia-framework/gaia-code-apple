@@ -123,6 +123,8 @@ struct BrowserPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
 
+    private var desktop: Bool { model.session?.kind == "computer" }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -145,7 +147,7 @@ struct BrowserPanel: View {
                     }
                 }
             }
-            .navigationTitle(sheet.rawValue)
+            .navigationTitle(desktop && sheet == .activity ? "Desktop activity" : sheet.rawValue)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -181,7 +183,7 @@ struct BrowserPanel: View {
                 .padding(.vertical, 4)
             }
         } else {
-            ContentUnavailableView("No browser activity yet", systemImage: "clock")
+            ContentUnavailableView(desktop ? "No desktop activity yet" : "No browser activity yet", systemImage: "clock")
         }
     }
 }

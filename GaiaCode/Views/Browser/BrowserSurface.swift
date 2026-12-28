@@ -29,7 +29,7 @@ struct BrowserSurface: View {
                                 y: frame.bounds.midY - proxy.size.height / 2)
                         .opacity(model.stale ? 0.4 : 1)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Browser view")
+                        .accessibilityLabel(page.kind == "computer" ? "Desktop view" : "Browser view")
                         .accessibilityValue(page.address)
                         .accessibilityIdentifier("sharedBrowser.frame")
                         .accessibilityHint(hint)
@@ -86,7 +86,8 @@ struct BrowserSurface: View {
 
     private var hint: String {
         if !page.human { return "Take over to interact." }
-        return zoom > 1 ? "Drag to pan. Reset zoom to scroll the page." : "Tap to click, drag to scroll or pinch to zoom."
+        if zoom > 1 { return "Drag to pan. Reset zoom to scroll." }
+        return "Tap to click, drag to scroll or pinch to zoom."
     }
 
     private func scroll(_ frame: BrowserFrame, at location: CGPoint, translation: CGSize) {
@@ -103,7 +104,7 @@ struct BrowserInputBar: View {
     var body: some View {
         HStack(spacing: 6) {
             if page.allows("text") {
-                TextField("Type into page", text: $model.input)
+                TextField(page.kind == "computer" ? "Type on desktop" : "Type into page", text: $model.input)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     #if os(iOS)
@@ -135,7 +136,7 @@ struct BrowserInputBar: View {
                         Button("Scroll down") { scroll(1) }
                     }
                 } label: {
-                    Label("Page controls", systemImage: "keyboard")
+                    Label(page.kind == "computer" ? "Desktop controls" : "Page controls", systemImage: "keyboard")
                 }
                 .labelStyle(.iconOnly)
                 .disabled(model.busy || model.stale)
