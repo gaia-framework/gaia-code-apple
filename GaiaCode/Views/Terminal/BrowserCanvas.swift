@@ -146,7 +146,7 @@ struct BrowserCanvas: View {
 #if os(macOS)
 /// Observe wheel events only inside this canvas, leaving normal focus, clicks
 /// and all keyboard events to SwiftUI.
-private struct BrowserWheel: NSViewRepresentable {
+struct BrowserWheel: NSViewRepresentable {
     let scroll: (CGPoint, CGSize) -> Void
 
     final class Surface: NSView {

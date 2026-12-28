@@ -6,6 +6,7 @@ enum InspectorTab: String, Identifiable, CaseIterable {
     case files = "Files"
     case checks = "Checks"
     case terminal = "Terminal"
+    case sharedBrowser = "Browser"
     case side = "Side chat"
 
     var id: String { rawValue }
@@ -15,6 +16,7 @@ enum InspectorTab: String, Identifiable, CaseIterable {
         case .files: "folder"
         case .checks: "checkmark.circle"
         case .terminal: "terminal"
+        case .sharedBrowser: "globe"
         case .side: "text.bubble"
         }
     }
@@ -27,6 +29,7 @@ enum InspectorTab: String, Identifiable, CaseIterable {
         if editing && (catalog.allowsShell(session) || catalog.allowsCommand(session)) {
             tabs.append(.terminal)
         }
+        if catalog.allowsBrowser(session) { tabs.append(.sharedBrowser) }
         if catalog.sideChat == true { tabs.append(.side) }
         return tabs
     }

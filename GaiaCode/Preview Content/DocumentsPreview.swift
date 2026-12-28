@@ -134,6 +134,7 @@
                 "renameSessions": true, "draftScope": "fixture-documents-\(scope.uuidString)"
             ]
             if browser { target["shell"] = true }
+            if FixtureSharedBrowser.enabled { catalog["browserSessions"] = true }
             if let model = turnModels.first {
                 target["agentDebug"] = true
                 catalog["model"] = model
@@ -238,6 +239,7 @@
         private let startedAt = Date().addingTimeInterval(-42)
         private var followUp: String?
         private var media = FixtureMedia()
+        private var sharedBrowser = FixtureSharedBrowser()
         private var followUpStartedAt: Date?
         private var activityStoppedAt: Date?
         private var stoppedActivity: Bool { activityStoppedAt != nil }
@@ -522,6 +524,8 @@
                 result = session
             case "shell" where browserEnabled && request.httpMethod == "POST":
                 result = try browser.respond(Self.payload(request), version: version)
+            case "browser" where FixtureSharedBrowser.enabled && request.httpMethod == "POST":
+                result = try sharedBrowser.reply(Self.payload(request))
             case "workflow" where request.httpMethod == "GET": result = ["workflow": NSNull()]
             case "routines" where request.httpMethod == "GET":
                 result = ["routines": [
@@ -783,6 +787,7 @@
                     "checks": [["name": "Calendar tests", "status": "passed", "output": "12 tests passed."]],
                 ] as [String: Any],
             ]
+            if FixtureSharedBrowser.enabled { result["browserActivity"] = sharedBrowser.activity }
             for turn in stopped {
                 history.append(["prompt": turn.prompt, "model": turn.model, "summary": "Task stopped."])
             }

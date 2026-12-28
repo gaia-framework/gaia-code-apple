@@ -34,8 +34,16 @@ struct BrowserFrame {
     }
 
     static func decode(_ snapshot: CodeDebugger) async -> CGImage? {
+        await decode { snapshot.capture }
+    }
+
+    static func decode(jpeg encoded: String) async -> CGImage? {
+        await decode { Data(base64Encoded: encoded) }
+    }
+
+    private static func decode(_ capture: @escaping @Sendable () -> Data?) async -> CGImage? {
         let task = Task.detached(priority: .userInitiated) { () -> CGImage? in
-            guard !Task.isCancelled, let jpeg = snapshot.capture,
+            guard !Task.isCancelled, let jpeg = capture(),
                   let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
                   CGImageSourceGetType(source) as String? == "public.jpeg",
                   let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],

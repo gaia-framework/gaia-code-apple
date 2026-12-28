@@ -31,6 +31,7 @@ struct SessionDetail: View {
 
     @State private var canShowAlongside = false
     @State private var openedFile = false
+    @State private var currentBrowser: CodeBrowserActivity?
 
     private var canBrowse: Bool {
         if let session { return catalog.allowsEditing(session) }
@@ -80,6 +81,13 @@ struct SessionDetail: View {
 
     @ViewBuilder private func embeddedTools(showsReview: Bool, size: CGFloat) -> some View {
         if let session {
+            if showsReview && visibleTool == .sharedBrowser && catalog.allowsBrowser(session) {
+                SharedBrowserPane(workspace: workspace, session: session, catalog: catalog, uncovered: tool == nil) {
+                    currentBrowser = $0
+                }
+                    .id(session.id)
+                    .frame(width: size)
+            }
             if showsReview && visibleTool == .files && canBrowse {
                 CodeFileList(browser: panes.files.browser, workspace: workspace, session: id, open: showFile)
                     .padding(12)
@@ -166,7 +174,7 @@ struct SessionDetail: View {
         // During a task the files are retained but the review is what actually opens.
         let browser = canBrowse && panes.files.viewingBrowser && panes.files.preview != nil
         let file = canBrowse && panes.files.active != nil
-        let paneName = browser ? "Browser" : (file ? "Files" : (visibleTool?.rawValue ?? "Changes"))
+        let paneName = browser ? "App preview" : (file ? "Files" : (visibleTool?.rawValue ?? "Changes"))
         let action = file && !browser ? "Show file alongside" : "Show \(paneName.lowercased()) alongside"
         let canOpen = canSplit && !split
         return ZStack(alignment: .trailing) {
@@ -270,6 +278,10 @@ struct SessionDetail: View {
             if inCallTool == nil, let speech, let voiceCall {
                 VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
                              permissions: item.permissions, editingChanged: { typingToCall = $0 })
+            }
+            if let activity = currentBrowser, catalog.allowsBrowser(item),
+               !(canShowAlongside && panes.inspecting && visibleTool == .sharedBrowser) {
+                BrowserActivityRow(activity: activity) { openTab(.sharedBrowser) }
             }
             SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
                            openFile: canBrowse ? showFile : nil,
@@ -455,6 +467,7 @@ struct SessionDetail: View {
             }
             .onChange(of: canSplit, initial: true) { canShowAlongside = canSplit }
             .onChange(of: session == nil) { if session == nil { releaseCall() } }
+            .onChange(of: session?.browserActivity, initial: true) { currentBrowser = session?.browserActivity }
             .onChange(of: refreshID) { voiceRefreshID = nil }
             .onChange(of: voiceCall?.receiptID) {
                 // A spoken follow-up can reactivate an idle session. Fetch that
@@ -480,6 +493,11 @@ struct SessionDetail: View {
             .toolbar(focusMode ? .hidden : .automatic, for: .navigationBar)
         #endif
         .toolbar {
+            if let session, catalog.allowsBrowser(session) {
+                Button("Browser", systemImage: "globe") { openTab(.sharedBrowser) }
+                    .help("Open the task browser")
+                    .accessibilityIdentifier("sharedBrowser.open")
+            }
             if let session, catalog.allowsEditing(session) {
                 Button("Files", systemImage: "folder") {
                     if canShowAlongside { openTab(.files) } else { present(.files) }

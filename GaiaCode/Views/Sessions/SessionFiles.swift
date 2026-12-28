@@ -93,7 +93,8 @@ struct FileTabStrip: View {
                         .accessibilityIdentifier("tabs.add.\(tool.id)")
                 }
                 if canBrowse && files.preview != nil {
-                    Button("Browser", systemImage: files.viewingBrowser ? "checkmark" : "globe", action: files.presentBrowser)
+                    Button("App preview", systemImage: files.viewingBrowser ? "checkmark" : "play.rectangle",
+                           action: files.presentBrowser)
                 }
                 if canBrowse && !files.recent.isEmpty {
                     Menu("Open documents", systemImage: "doc.on.doc") {
@@ -143,7 +144,7 @@ struct FileTabStrip: View {
         let selected = files.viewingBrowser
         return HStack(spacing: 0) {
             Button(action: files.presentBrowser) {
-                Label("Browser", systemImage: "globe")
+                Label("App preview", systemImage: "play.rectangle")
                     .lineLimit(1)
                     .frame(maxWidth: textWidth)
                     .padding(.leading, 8)
@@ -152,8 +153,8 @@ struct FileTabStrip: View {
             }
             .accessibilityIdentifier("tabs.browser")
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help("Return to browser")
-            closeButton("Browser") { files.closeBrowser() }
+            .help("Return to the running app")
+            closeButton("App preview") { files.closeBrowser() }
         }
         .tabBackground(selected)
     }
