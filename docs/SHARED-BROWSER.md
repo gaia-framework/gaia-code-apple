@@ -37,7 +37,7 @@ In desktop Chrome, open `chrome://extensions`, enable **Developer mode**, choose
 
 ## Register and pair the desktop
 
-Follow the [Framework Chrome guide](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/docs/chrome.md) for server policy, keys, registration and Windows commands. When working before integration, use the [matching feature branch](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md). Keep the desktop key and bridge configuration outside the extension folder.
+Follow the [Framework Chrome guide](https://github.com/gaia-framework/gaia-framework/blob/345b2f1e31d0118badf87c8b9be9677bcbbbe876/apps/local-agent/docs/chrome.md) for server policy, keys, registration and Windows commands. Keep the desktop key and bridge configuration outside the extension folder.
 
 For one combined installation set `extensionId` and `chatExtensionId` to its installed ID. Enable `allowTaskRequests` on the host and the approved server target for chat. Check the configuration before registering it as the desktop Chrome user.
 
@@ -65,7 +65,7 @@ If your server supports it, enable **Connect from chat** in the Chrome extension
 
 **Choosing one tab** keeps matching on your desktop. If more than one tab matches, GAIA stops and you can retry with a more specific quoted title. Once approved, the agent can control that tab for one turn. Review the page for sensitive information first. Use toolbar sharing to choose several tabs manually.
 
-**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. Enable `allowSelectedHttps` on both sides only if the deployment permits any selected HTTPS site. A list request alone does not grant control of any tab.
+**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/345b2f1e31d0118badf87c8b9be9677bcbbbe876/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. Enable `allowSelectedHttps` on both sides only if the deployment permits any selected HTTPS site. A list request alone does not grant control of any tab.
 
 You can also start a message with `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` or `@chrome tabs` followed by your instructions.
 
