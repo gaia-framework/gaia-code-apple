@@ -130,6 +130,24 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(call.messages[2].clip, true)
     }
 
+    @MainActor
+    func testMixedTimestampPrecisionOrdersByInstantAndKeepsTiesStable() throws {
+        let input = Data(#"""
+        [
+          {"id":"first","speaker":"user","text":"Question.","at":"2026-01-01T12:00:00Z"},
+          {"id":"last","speaker":"assistant","text":"Answer.","at":"2026-01-01T12:00:00.200Z"},
+          {"id":"tie","speaker":"user","text":"Correction.","at":"2026-01-01T12:00:00.000Z"}
+        ]
+        """#.utf8)
+        let call = VoiceCallModel(sessionID: "test")
+        for message in try JSONDecoder().decode([CodeSpeech.Message].self, from: input) {
+            call.receive(message)
+        }
+
+        XCTAssertEqual(call.messages.map(\.id), ["first", "tie", "last"])
+        XCTAssertNil(VoiceTimestamp.date("unknown"))
+    }
+
     func testCallBoundariesKeepIndependentRepliesAndLegacyHistory() throws {
         let input = Data(#"""
         [

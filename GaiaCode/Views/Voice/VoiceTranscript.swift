@@ -140,18 +140,12 @@ struct VoiceTranscript: View {
     }
 
     private func stamp(_ value: String?) -> String? {
-        timestamp(value)?.formatted(date: .abbreviated, time: .shortened)
-    }
-
-    private func timestamp(_ value: String?) -> Date? {
-        guard let value else { return nil }
-        return (try? Date(value, strategy: .iso8601)) ??
-            (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        VoiceTimestamp.date(value)?.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func metadata<Title: View>(at time: String?, alignment: HorizontalAlignment = .leading,
                                        @ViewBuilder title: () -> Title) -> some View {
-        let date = timestamp(time).map { Text($0.formatted(date: .abbreviated, time: .shortened)) }
+        let date = VoiceTimestamp.date(time).map { Text($0.formatted(date: .abbreviated, time: .shortened)) }
         let label = title()
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { label; date }.fixedSize()

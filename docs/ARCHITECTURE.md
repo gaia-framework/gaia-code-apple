@@ -27,7 +27,7 @@ workspace owns its coding controls, while Assistant uses the inline
 follow-up in the shared review. Stop confirmations expire on version
 changes, including when a queued request arrives.
 
-[InspectorTab](../GaiaCode/Models/InspectorTab.swift) identifies tools separately
+[InspectorTab](../GaiaCode/Models/Workspace/InspectorTab.swift) identifies tools separately
 from byte-exact document paths. SessionFiles owns tab selection and reconciles
 the open tools with current workspace permissions. Checks uses the same
 verified snapshot and decision sheet as Changes. An inactive terminal pauses
@@ -87,7 +87,8 @@ terminal, editor or file browser can remain open.
 [VoiceTranscript](../GaiaCode/Views/Voice/VoiceTranscript.swift) uses the
 session's existing timeline, with collapsible groups for previous messages.
 Within each call, late speech transcripts use the server timestamp, with
-arrival order for ties. A receipt and its spoken echo share a row and
+arrival order for ties. The live stream and saved rows use the same parser
+for timestamps with and without fractional seconds. A receipt and its spoken echo share a row and
 retain the recording ID, even if another status arrived in between.
 Matching ignores whitespace differences and stops at a new user turn or
 call. Legacy history without a call ID requires adjacent lines. Original
@@ -116,15 +117,15 @@ audio-input entitlement and microphone usage description.
 
 ## Editor lifecycle
 
-[SessionPanes](../GaiaCode/ViewModels/Sessions/SessionBrowserViewModel.swift)
-owns [SessionFiles](../GaiaCode/ViewModels/Editor/WorkingDocument.swift) for
-the selected task in one window. The [tab strip](../GaiaCode/Views/Sessions/SessionFiles.swift)
+[SessionPanes](../GaiaCode/ViewModels/Sessions/SessionPanes.swift)
+owns [SessionFiles](../GaiaCode/ViewModels/Editor/SessionFiles.swift) for
+the selected task in one window. The [tab strip](../GaiaCode/Views/Sessions/FileTabStrip.swift)
 shows files in opening order. A separate recent list drives the full-path
 menu. File keys use the exact UTF-8 path, including Unicode spelling.
 Resizing the inspector or switching between discussion and files leaves
 the working copies in the session model.
 
-Each loaded file has its own `WorkingDocument`, authorized base snapshot,
+Each loaded file has its own [WorkingDocument](../GaiaCode/ViewModels/Editor/WorkingDocument.swift), authorized base snapshot,
 draft state, view choices and [native editor state](../GaiaCode/Components/Editor/SourceEditor.swift).
 [SessionDocument](../GaiaCode/Views/Editor/SessionDocument.swift) binds Source
 and Page to the same text. Switching tabs detaches the native delegate
@@ -143,11 +144,11 @@ are never written to draft storage.
 ### Draft recovery
 
 The app regains access before looking up an unsent edit.
-[EditorDraftScope](../GaiaCode/Models/EditorDraft.swift) includes the server,
+[EditorDraftScope](../GaiaCode/Models/Editor/EditorDraft.swift) includes the server,
 authorized scope, task, repository target and file path. Missing scope
 disables local recovery. [EditorDraftViewModel](../GaiaCode/ViewModels/Editor/EditorDraftViewModel.swift)
 debounces edits and requests an immediate checkpoint on deactivation.
-[EditorDraftStore](../GaiaCode/Services/EditorDraftStore.swift) serializes
+[EditorDraftStore](../GaiaCode/Services/Drafts/EditorDraftStore.swift) serializes
 local access and checks the previous draft UUID before replacing or
 deleting a record. AES-GCM authenticates the scope with the encrypted
 payload. The device-only key lives in Keychain.
@@ -177,15 +178,15 @@ no grant.
 
 ## Document previews
 
-[MarkdownFilePreview](../GaiaCode/Views/Editor/MarkdownFilePreview.swift)
+[MarkdownFilePreview](../GaiaCode/Views/Editor/Preview/MarkdownFilePreview.swift)
 maps validated relative links to opaque handles. Only an explicit tap
 opens a task file through the normal tab and authorization path.
-[HTMLFilePreview](../GaiaCode/Views/Editor/HTMLFilePreview.swift) uses a
+[HTMLFilePreview](../GaiaCode/Views/Editor/Preview/HTMLFilePreview.swift) uses a
 private WebKit data store with JavaScript and external requests blocked.
 It receives no workspace URL or credentials. App shell detection only
 selects the prompt to display.
 
-[BrowserPreviewModel](../GaiaCode/ViewModels/BrowserPreviewModel.swift)
+[BrowserPreviewModel](../GaiaCode/ViewModels/Browser/BrowserPreviewModel.swift)
 serializes the paired shell operations for one task and window. **Run app**
 rechecks the grant and saved revision, requests a debug-only lease and
 checks its browser adapter. The returned `debugOnly` flag determines
@@ -193,8 +194,8 @@ whether Stop closes the lease. Recovery reads the current sequence and
 never replays uncertain input. Visible sessions with `idleTimeoutSeconds`
 use idle reads even with Live off. Hiding the pane stops polling.
 
-[BrowserPane](../GaiaCode/Views/Terminal/BrowserPane.swift) measures its
-canvas for `browserViewport` hosts. [BrowserFrame](../GaiaCode/Models/BrowserFrame.swift)
+[BrowserPane](../GaiaCode/Views/Browser/Preview/BrowserPane.swift) measures its
+canvas for `browserViewport` hosts. [BrowserFrame](../GaiaCode/Models/Browser/BrowserFrame.swift)
 decodes bounded JPEGs off the main actor and maps taps through the fitted,
 zoomed image into the guest's acknowledged CSS viewport. Absent dimensions
 use 1280 × 720 without resizing. Enhanced input requires `browserInput`
@@ -202,12 +203,12 @@ on both the adapter and the running browser.
 
 ## Linked task comparison
 
-[LinkedTasksViewModel](../GaiaCode/ViewModels/Sessions/LinkedTasksViewModel.swift)
+[LinkedTasksViewModel](../GaiaCode/ViewModels/LinkedTasks/LinkedTasksViewModel.swift)
 holds a pair of task IDs, filters loaded rows using project membership and
 archive versions, and fetches each detail independently. The
-[request model](../GaiaCode/Models/LinkedTaskRequest.swift) freezes the selected
+[request model](../GaiaCode/Models/LinkedTasks/LinkedTaskRequest.swift) freezes the selected
 snapshot, action, approved instructions and request ID. The
-[client adapter](../GaiaCode/Services/LinkedTaskClient.swift) uses the existing
+[client adapter](../GaiaCode/Services/LinkedTasks/LinkedTaskClient.swift) uses the existing
 revision-bound rerun and version-bound turn APIs. Receipt handling checks
 the task and repository target before displaying a result. Unconfirmed
 requests stay in memory for an explicit retry while the pair is open.
@@ -238,24 +239,24 @@ comments. It also displays prerequisite results supplied by the server.
 - [GuestExtensionsView](../GaiaCode/Views/Workspace/GuestExtensionsView.swift)
   submits an unchanged catalog recipe. ImageIO bounds JPEG thumbnails.
   Report URLs are never loaded.
-- [DebuggerDraft](../GaiaCode/Models/DebuggerDraft.swift) validates the
-  breakpoint list. [DebuggerControls](../GaiaCode/Views/Terminal/DebuggerControls.swift)
+- [DebuggerDraft](../GaiaCode/Models/Debugger/DebuggerDraft.swift) validates the
+  breakpoint list. [DebuggerControls](../GaiaCode/Views/Debugger/DebuggerControls.swift)
   issues typed actions through [TerminalSheet](../GaiaCode/Views/Terminal/TerminalSheet.swift).
   GaiaSDK binds each command to the advertised debugger lease and sequence.
-  [DebuggerSnapshot](../GaiaCode/Views/Terminal/DebuggerSnapshot.swift) shows
+  [DebuggerSnapshot](../GaiaCode/Views/Debugger/DebuggerSnapshot.swift) shows
   structured frames, variables and output. Terminal prompts are never parsed.
 - The shell catalog determines the launch menu. A launch profile is keyed
   by API endpoint, draft authority and task in the device-only Keychain.
-  [DebuggerPreferences](../GaiaCode/Services/DebuggerPreferences.swift) stores
+  [DebuggerPreferences](../GaiaCode/Services/Debugger/DebuggerPreferences.swift) stores
   only the runtime, mode, path and entry lines. Conditions, watches,
   session secrets and images are outside the profile.
-- [BreakpointDraft](../GaiaCode/Models/BreakpointDraft.swift) preserves the
+- [BreakpointDraft](../GaiaCode/Models/Debugger/BreakpointDraft.swift) preserves the
   line-to-condition association when users sort lines. The file viewer
   checks review revision and task version around each source read.
-  [BrowserInspector](../GaiaCode/Views/Terminal/BrowserInspector.swift)
+  [BrowserInspector](../GaiaCode/Views/Browser/Preview/BrowserInspector.swift)
   renders bounded ImageIO thumbnails, scales taps to guest coordinates,
   and requires a separate click action. It never loads guest URLs.
-- [RebaseViewModel](../GaiaCode/ViewModels/Sessions/RebaseViewModel.swift)
+- [RebaseViewModel](../GaiaCode/ViewModels/Workspace/RebaseViewModel.swift)
   tracks pending and reviewed decisions. The SDK keeps the task version,
   revision, head, base, target and validated choices together in the plan.
   Only the explicit approval action can apply a ready plan.
@@ -266,8 +267,8 @@ Use an isolated paired test repository for live API checks.
 
 ## Testing editor changes
 
-[MultiFileUITests](../GaiaCodeUITests/MultiFileUITests.swift) uses the
-[Debug document fixture](../GaiaCode/Preview%20Content/DocumentsPreview.swift)
+[MultiFileUITests](../GaiaCodeUITests/Editor/MultiFileUITests.swift) uses the
+[Debug document fixture](../GaiaCode/Preview%20Content/Workspace/DocumentsPreview.swift)
 with a private URL session, in-memory file revisions and a separate
 draft scope per case. See [multi-file fixture checks](DEVELOPMENT.md#multi-file-fixture-checks)
 for launch arguments and the simulated concurrent edit.

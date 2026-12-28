@@ -1,56 +1,6 @@
 import Foundation
-import GaiaCodeReview
 import GaiaSDK
 import Observation
-
-@MainActor
-protocol SessionAccess: Sendable {
-    var expiration: Date? { get }
-    var renewalDate: Date? { get }
-    func renewIfDue() async throws
-}
-
-extension CodeWorkspaceClient: SessionAccess {}
-
-extension CodeCapabilities {
-    /// A running check temporarily prevents editing without revoking the
-    /// target. Do not drop dirty buffers just because the task left review.
-    func allowsDocumentTarget(_ session: CodeSession) -> Bool {
-        guard available, interactive == true else { return false }
-        guard let id = session.targetId else { return targets.isEmpty }
-        return !id.isEmpty && targets.contains { $0.id.utf8.elementsEqual(id.utf8) && $0.interactive != false }
-    }
-}
-
-// Resizing an iPad can replace the navigation stack with a split view.
-// Keep the panes with the selection, outside either navigation hierarchy.
-@MainActor @Observable
-final class SessionPanes {
-    enum Pane { case changes, history, side }
-    private(set) var tab = Pane.history
-    private var conversation = Pane.history
-    var inspecting = false
-    let historyWindow = ConversationWindow()
-    let discussion: SideDiscussionViewModel
-    let coding: CodingTurnModel
-    var files = SessionFiles()
-
-    init(discussion: SideDiscussionViewModel? = nil, coding: CodingTurnModel? = nil) {
-        self.discussion = discussion ?? SideDiscussionViewModel()
-        self.coding = coding ?? CodingTurnModel()
-    }
-
-    func showInspector(canDiscuss: Bool) {
-        if tab == .changes { select(canDiscuss ? conversation : .history) }
-        inspecting = true
-    }
-
-    func select(_ pane: Pane) {
-        tab = pane
-        if pane == .changes { inspecting = false }
-        else { conversation = pane }
-    }
-}
 
 @MainActor @Observable
 final class SessionBrowserViewModel {

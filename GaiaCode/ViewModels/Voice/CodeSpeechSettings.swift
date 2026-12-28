@@ -1,34 +1,6 @@
-import CryptoKit
+import Foundation
 import GaiaSDK
-import SwiftUI
-
-enum CodeTheme: String, Codable, CaseIterable {
-    case system, light, dark
-    var scheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
-    }
-}
-
-struct SpeechPreferences: Codable, Equatable {
-    var theme = CodeTheme.system
-    var read: CodeSpeech.Choice?
-    var call: CodeSpeech.Choice?
-
-    mutating func reconcile(_ catalog: CodeSpeech.Catalog) {
-        read = SpeechOptions(catalog.tts).resolved(read)
-        call = SpeechOptions(catalog.calls).resolved(call)
-    }
-
-    static func key(server: String, scope: String?) -> String? {
-        guard let scope, !scope.isEmpty else { return nil }
-        let digest = SHA256.hash(data: Data((server + "\n" + scope).utf8))
-        return "code.speech." + Data(digest).base64EncodedString()
-    }
-}
+import Observation
 
 @MainActor
 @Observable
@@ -227,44 +199,5 @@ final class CodeSpeechSettings {
                 self.playbackError = Self.message(error)
             }
         }
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var codeSpeech: CodeSpeechSettings?
-}
-
-struct CodeSpeechScope: ViewModifier {
-    let workspace: CodeWorkspaceClient
-    let catalog: CodeCapabilities?
-    @State private var speech = CodeSpeechSettings()
-    @Environment(\.scenePhase) private var phase
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.codeSpeech, speech)
-            .preferredColorScheme(speech.preferences.theme.scheme)
-            .task(id: catalog.map { $0.draftScope ?? "" }) {
-                if let catalog, catalog.available {
-                    await speech.connect(workspace, scope: catalog.draftScope)
-                } else {
-                    speech.disconnect()
-                }
-            }
-            .onChange(of: phase) {
-                if phase == .background {
-                    speech.call?.end()
-                    speech.stop()
-                }
-            }
-            .onDisappear { speech.disconnect() }
-            .alert("Playback unavailable", isPresented: Binding(
-                get: { speech.playbackError != nil },
-                set: { if !$0 { speech.playbackError = nil } }
-            )) {
-                Button("OK") { speech.playbackError = nil }
-            } message: {
-                Text(speech.playbackError ?? "")
-            }
     }
 }

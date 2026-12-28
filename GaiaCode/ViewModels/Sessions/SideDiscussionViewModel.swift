@@ -2,13 +2,6 @@ import Foundation
 import GaiaSDK
 import Observation
 
-protocol SideDiscussionClient: Sendable {
-    func discussion(id: String) async throws -> CodeDiscussion
-    func ask(id: String, question: String, requestId: UUID) async throws -> CodeDiscussion
-}
-
-extension CodeSessionsClient: SideDiscussionClient {}
-
 @MainActor @Observable
 final class SideDiscussionViewModel {
     var draft = ""

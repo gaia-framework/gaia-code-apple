@@ -41,6 +41,20 @@ the appropriate target.
   Its local draft uses the normal device protection path with a separate
   preview identity. The UI tests never require a GAIA account.
 
+Keep feature names consistent across the layers. For example, the shared
+browser uses [shared browser views](../GaiaCode/Views/Browser/Shared),
+[a view model](../GaiaCode/ViewModels/Browser/SharedBrowserModel.swift),
+[page and frame models](../GaiaCode/Models/Browser) and a
+[service contract](../GaiaCode/Services/Browser/SharedBrowserService.swift).
+The separate [browser preview](../GaiaCode/Views/Browser/Preview) uses the
+debugger. Tests for both live under [browser unit tests](../GaiaCodeTests/Browser)
+and [browser UI tests](../GaiaCodeUITests/Browser).
+
+The [coding turn](../GaiaCodeTests/Sessions/CodingTurn) and
+[conversation](../GaiaCodeUITests/Sessions/Conversation) suites keep their
+shared fixtures in the file named after the test class. Extensions group
+tests by feature without changing the XCTest selectors.
+
 ## Focused tests
 
 Run the shared scheme’s tests on a disposable iPhone or iPad simulator
@@ -57,7 +71,7 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
 
 ## Multi-file fixture checks
 
-Run [MultiFileUITests](../GaiaCodeUITests/MultiFileUITests.swift) on a
+Run [MultiFileUITests](../GaiaCodeUITests/Editor/MultiFileUITests.swift) on a
 disposable simulator with working Keychain access.
 
 ~~~sh

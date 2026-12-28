@@ -365,10 +365,11 @@ final class VoiceCallModel {
             return
         }
         var insertion = messages.endIndex
-        if let at = message.at {
+        if let at = VoiceTimestamp.date(message.at) {
             while insertion > liveOffset {
                 let previous = messages[insertion - 1]
-                guard previous.callId == message.callId, let timestamp = previous.at, timestamp > at else { break }
+                guard previous.callId == message.callId,
+                      let timestamp = VoiceTimestamp.date(previous.at), timestamp > at else { break }
                 insertion -= 1
             }
         }

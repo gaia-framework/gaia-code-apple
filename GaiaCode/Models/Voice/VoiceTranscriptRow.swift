@@ -1,6 +1,16 @@
 import Foundation
 import GaiaSDK
 
+/// Older transcripts omit fractional seconds. Parse both forms before ordering
+/// rows so a whole-second timestamp is never sorted after the fraction.
+enum VoiceTimestamp {
+    static func date(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        return (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(value, strategy: .iso8601))
+    }
+}
+
 /// A contiguous range preserves transcript order even for imported or
 /// partially migrated history. Older entries have no call boundary.
 struct VoiceTranscriptGroup: Identifiable {
