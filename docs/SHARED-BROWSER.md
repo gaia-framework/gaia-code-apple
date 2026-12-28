@@ -17,10 +17,14 @@ The host advertises destinations for each task. Devices only display supported o
 
 ## Connect an existing Chrome window
 
-Choose **Chrome setup** in the destination picker, including when there are no destinations. This sheet is available on iPhone, iPad and Mac. It explains setup on the desktop that runs Chrome. The iOS app itself does not install extensions.
+Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive this data and it may be saved with the run. Avoid sharing sensitive pages.
 
-1. Configure the desktop bridge and allowed sites using the GAIA Framework guide at `apps/local-agent/docs/chrome.md`. For a developer build on Mac or Windows, open `chrome://extensions` in the desktop profile you want to use, enable **Developer mode** and choose **Load unpacked**. Select `apps/local-agent/browser/extension` from the trusted framework checkout. Register the native host with the extension ID listed by Chrome. Registration is specific to the desktop user.
-2. Open an approved page in a regular Chrome window. Click **GAIA Code · Share this tab** on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
+Choose **Install Chrome extension** in the destination picker, including when there are no destinations. If the listing is available, choose **Open Chrome Web Store** on Mac or **Copy Chrome Web Store link** on iPhone or iPad. Open the link in Chrome on the paired desktop, review the permissions and confirm there.
+
+When building a published app, set the Xcode build setting `GAIA_CODE_CHROME_EXTENSION_ID` to the verified listing ID. Only 32 lowercase letters from a through p enable the store action. Without a valid ID the sheet shows local setup.
+
+1. Configure the desktop bridge and allowed sites using the GAIA Framework guide at `apps/local-agent/docs/chrome.md`. For a developer build on Mac or Windows, open `chrome://extensions` in the desktop profile you want to use, enable **Developer mode** and choose **Load unpacked**. Select `apps/local-agent/browser/extension` from the trusted framework checkout for toolbar sharing only. For **Connect from chat**, prepare a separate folder as described in the guide. Register the native host with the extension ID listed by Chrome. Registration is specific to the desktop user.
+2. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Open an approved page in a regular Chrome window. Click **GAIA Code · Share this tab** on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
 3. Choose **Refresh browsers** in the setup sheet. Select the desktop and choose **Open browser**. Refresh does not open a browser or grant control.
 4. Choose **Give control** only if all selected tabs can be sent to the model. The app marks the tab being controlled with an arrow. An unmodified temporary Chrome group also indicates the active position. Background and minimized windows remain shared.
 5. **Take over** keeps the connection and pauses agent input. **Stop browser** ends the entire share without closing the desktop tabs. The app removes the spent destination. To reconnect or change the set, share tabs in Chrome again and refresh.

@@ -82,6 +82,16 @@ private actor SharedBrowserStub: SharedBrowserService {
 final class SharedBrowserTests: XCTestCase {
     private let model = SharedBrowserModel()
 
+    func testChromeListingRequiresAnExactExtensionID() {
+        let id = String(repeating: "abcdefghijklmnop", count: 2)
+        XCTAssertEqual(ChromeSetup.listing(for: id)?.absoluteString, "https://chromewebstore.google.com/detail/" + id)
+        let invalid: [String?] = [nil, "", String(id.dropFirst()), id + "a", id.uppercased(),
+                                  String(repeating: "q", count: 32), id + "\n", "https://example.test/" + id]
+        for candidate in invalid {
+            XCTAssertNil(ChromeSetup.listing(for: candidate))
+        }
+    }
+
     private func complete() async throws {
         let deadline = ContinuousClock.now + .seconds(4)
         while model.busy && .now < deadline {

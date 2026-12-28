@@ -116,7 +116,7 @@ struct BrowserDestinations: View {
     }
 
     private var setupButton: some View {
-        Button("Chrome setup", systemImage: "questionmark.circle") { showingSetup = true }
+        Button("Install Chrome extension", systemImage: "puzzlepiece.extension") { showingSetup = true }
             .font(.callout)
             .accessibilityIdentifier("sharedBrowser.chromeSetup")
     }

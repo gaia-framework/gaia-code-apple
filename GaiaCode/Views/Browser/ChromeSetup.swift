@@ -1,24 +1,38 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Guidance for the desktop user. Opening this sheet never grants tab access.
 struct ChromeSetup: View {
     let refresh: () -> Void
     @Environment(\.dismiss) private var dismiss
-    #if os(macOS)
-    @State private var showingInstallation = false
+    #if os(iOS)
+    @State private var copied = false
     #endif
+
+    static func listing(for id: String?) -> URL? {
+        let allowed = UInt8(ascii: "a")...UInt8(ascii: "p")
+        guard let id, id.utf8.count == 32, id.utf8.allSatisfy(allowed.contains) else { return nil }
+        return URL(string: "https://chromewebstore.google.com/detail/" + id)
+    }
+
+    private var listing: URL? {
+        Self.listing(for: Bundle.main.object(forInfoDictionaryKey: "GAIACodeChromeExtensionID") as? String)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 10) {
-                        step("desktopcomputer", "On your Mac or PC",
+                        step("desktopcomputer", "On your paired Mac or PC",
                              "Use the Chrome profile where your tabs are already open.")
-                        installSteps.padding(.leading, 36)
+                        installation.padding(.leading, 36)
                     }
                     step("square.on.square", "Share tabs manually",
-                         "Open an approved page and click GAIA Code · Share this tab in Chrome. "
+                         "If prompted, enable Toolbar sharing in Chrome access. "
+                         + "Open an approved page and click GAIA Code · Share this tab in Chrome. "
                          + "Repeat for each tab on the same site in the same window before connecting. "
                          + "Adding tabs to a group alone doesn’t share them.")
                     step("arrow.clockwise", "Connect here",
@@ -62,42 +76,34 @@ struct ChromeSetup: View {
         #endif
     }
 
-    @ViewBuilder private var installSteps: some View {
-        #if os(macOS)
-        // Offer the entire row as a target, including the label.
-        Button { showingInstallation.toggle() } label: {
-            HStack {
-                Image(systemName: showingInstallation ? "chevron.down" : "chevron.forward")
-                    .font(.caption.weight(.semibold))
-                    .frame(width: 12)
-                    .accessibilityHidden(true)
-                Text("Install the extension")
-            }
-            .foregroundStyle(.tint)
-            .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("sharedBrowser.chromeInstall")
-        .accessibilityValue(showingInstallation ? "Expanded" : "Collapsed")
-        if showingInstallation {
-            installation
-        }
-        #else
-        DisclosureGroup("Install the extension") {
-            installation
-        }
-        .accessibilityIdentifier("sharedBrowser.chromeInstall")
-        #endif
-    }
-
     private var installation: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Open chrome://extensions in desktop Chrome. Turn on Developer mode and choose Load unpacked.")
-            Text("Select this folder from a trusted GAIA Framework checkout.")
-            Text(verbatim: "apps/local-agent/browser/extension")
-                .font(.callout.monospaced())
-                .accessibilityIdentifier("sharedBrowser.extensionFolder")
+            if let listing {
+                Text("Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, "
+                     + "to GAIA Code. Your model may receive this data and it may be saved with the run.")
+                #if os(macOS)
+                Link("Open Chrome Web Store", destination: listing)
+                    .accessibilityIdentifier("sharedBrowser.chromeInstall")
+                #else
+                Button {
+                    UIPasteboard.general.string = listing.absoluteString
+                    copied = true
+                } label: {
+                    Label(copied ? "Link copied" : "Copy Chrome Web Store link",
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("sharedBrowser.chromeInstall")
+                #endif
+                Text("Open the listing in desktop Chrome. Review the permissions and confirm there.")
+            } else {
+                Text("Open chrome://extensions in desktop Chrome. Turn on Developer mode and choose Load unpacked.")
+                Text("For toolbar sharing only, select this folder from a trusted GAIA Framework checkout.")
+                Text(verbatim: "apps/local-agent/browser/extension")
+                    .font(.callout.monospaced())
+                    .accessibilityIdentifier("sharedBrowser.extensionFolder")
+                Text("For Connect from chat, prepare a separate folder using apps/local-agent/docs/chrome.md.")
+            }
             Text("Ask your administrator to register the desktop bridge with the extension ID and enable approved sites.")
         }
         .font(.callout)
