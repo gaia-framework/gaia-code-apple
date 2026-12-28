@@ -85,7 +85,7 @@ final class SharedBrowserTests: XCTestCase {
     func testChromeListingRequiresAnExactExtensionID() {
         let id = String(repeating: "abcdefghijklmnop", count: 2)
         XCTAssertEqual(ChromeSetup.listing(for: id)?.absoluteString, "https://chromewebstore.google.com/detail/" + id)
-        let invalid: [String?] = [nil, "", String(id.dropFirst()), id + "a", id.uppercased(),
+        let invalid: [String?] = [nil, "", "unpacked", String(id.dropFirst()), id + "a", id.uppercased(),
                                   String(repeating: "q", count: 32), id + "\n", "https://example.test/" + id]
         for candidate in invalid {
             XCTAssertNil(ChromeSetup.listing(for: candidate))

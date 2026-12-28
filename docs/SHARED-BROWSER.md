@@ -19,9 +19,9 @@ The host advertises destinations for each task. Devices only display supported o
 
 Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive this data and it may be saved with the run. Avoid sharing sensitive pages.
 
-Choose **Install Chrome extension** in the destination picker, including when there are no destinations. If the listing is available, choose **Open Chrome Web Store** on Mac or **Copy Chrome Web Store link** on iPhone or iPad. Open the link in Chrome on the paired desktop, review the permissions and confirm there.
+Choose **Install Chrome extension** in the destination picker, including when there are no destinations. Choose **Open Chrome Web Store** on Mac or **Copy Chrome Web Store link** on iPhone or iPad. Open the link on your paired desktop in the Chrome profile with your tabs, choose **Add to Chrome** and review the permissions before confirming.
 
-When building a published app, set the Xcode build setting `GAIA_CODE_CHROME_EXTENSION_ID` to the verified listing ID. Only 32 lowercase letters from a through p enable the store action. Without a valid ID the sheet shows local setup.
+Debug and Release builds use the GAIA listing by default. Override the Xcode build setting `GAIA_CODE_CHROME_EXTENSION_ID` to use a different listing. Use `GAIA_CODE_CHROME_EXTENSION_ID=unpacked` for local setup. An override must contain exactly 32 lowercase letters from a through p to enable the Store action. Other values show local setup.
 
 [GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) is unlisted. Use the direct link in desktop Chrome. The [desktop bridge](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#check-register-or-update) must allow the ID of the installed extension. An unpacked copy can have a different ID.
 
@@ -49,7 +49,7 @@ The desktop extension controls website permissions for every paired client. New 
 
 ## Share tabs manually
 
-1. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Open an approved page in a regular Chrome window. Click **GAIA Code · Share this tab** on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
+1. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Open an approved page in a regular Chrome window. Click the GAIA Code extension on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
 2. Choose **Refresh browsers** in the setup sheet. Select the desktop and choose **Open browser**. Refresh does not open a browser or grant control.
 3. Choose **Give control** only if all selected tabs can be sent to the model. The app marks the tab being controlled with an arrow. An unmodified temporary Chrome group also indicates the active position. Background and minimized windows remain shared.
 4. **Take over** keeps the connection and pauses agent input. **Stop browser** ends the entire share without closing the desktop tabs. The app removes the spent destination. To reconnect or change the set, share tabs in Chrome again and refresh.

@@ -38,7 +38,7 @@ struct ChromeSetup: View {
                          "“List my open Chrome tabs” or @chrome tabs shares eligible tab titles and sites with your model.")
                     step("square.on.square", "Or share tabs manually",
                          "If prompted, enable Toolbar sharing in Chrome access. "
-                         + "Open an approved page and click GAIA Code · Share this tab in Chrome. "
+                         + "Open an approved page and click the GAIA Code extension in Chrome. "
                          + "Repeat for each tab on the same site in the same window before connecting. "
                          + "Adding tabs to a group alone doesn’t share them.")
                     step("arrow.clockwise", "Open shared tabs",
@@ -97,7 +97,7 @@ struct ChromeSetup: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("sharedBrowser.chromeInstall")
                 #endif
-                Text("Open the listing in desktop Chrome. Review the permissions and confirm there.")
+                Text("Open the link in Chrome on your paired computer. Choose Add to Chrome and review the permissions before confirming.")
             } else {
                 Text("Open chrome://extensions in desktop Chrome. Turn on Developer mode and choose Load unpacked.")
                 Text("For toolbar sharing only, select this folder from a trusted GAIA Framework checkout.")

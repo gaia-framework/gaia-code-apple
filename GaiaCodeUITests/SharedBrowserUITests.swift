@@ -40,7 +40,8 @@ final class SharedBrowserUITests: XCTestCase {
         press(control("open"))
         press(control("chromeSetup"))
         XCTAssertTrue(control("refreshBrowsers").waitForExistence(timeout: 8))
-        XCTAssertTrue(control("chromeInstall").exists || control("extensionFolder").exists)
+        XCTAssertNotEqual(control("chromeInstall").exists, control("extensionFolder").exists,
+                          "Offer exactly one installation path")
         capture("Chrome extension")
         press(control("refreshBrowsers"))
         XCTAssertTrue(control("target.chrome").waitForExistence(timeout: 8))

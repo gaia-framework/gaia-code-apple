@@ -64,6 +64,7 @@
                 "ENABLE_AUDIO_INPUT[sdk=macosx*]" = YES;
                 ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
                 ENABLE_USER_SELECTED_FILES = readonly;
+                GAIA_CODE_CHROME_EXTENSION_ID = gdmfihlgaffpcdicfglppceflbikpmhg;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = "GaiaCode-Info.plist";
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
@@ -95,6 +96,7 @@
                 "ENABLE_AUDIO_INPUT[sdk=macosx*]" = YES;
                 ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
                 ENABLE_USER_SELECTED_FILES = readonly;
+                GAIA_CODE_CHROME_EXTENSION_ID = gdmfihlgaffpcdicfglppceflbikpmhg;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = "GaiaCode-Info.plist";
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
