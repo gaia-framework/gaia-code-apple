@@ -30,18 +30,20 @@ struct ChromeSetup: View {
                              "Use the Chrome profile where your tabs are already open.")
                         installation.padding(.leading, 36)
                     }
-                    step("square.on.square", "Share tabs manually",
+                    step("text.bubble", "Connect from chat",
+                         "If available, enable Connect from chat in the extension. In a task, try "
+                         + "“Use my open YouTube tab and summarize it” or “@chrome youtube.com Summarize this page”. "
+                         + "Your desktop matches one tab for this turn. Chrome may ask for permission.")
+                    step("list.bullet", "List open tabs",
+                         "“List my open Chrome tabs” or @chrome tabs shares eligible tab titles and sites with your model.")
+                    step("square.on.square", "Or share tabs manually",
                          "If prompted, enable Toolbar sharing in Chrome access. "
                          + "Open an approved page and click GAIA Code · Share this tab in Chrome. "
                          + "Repeat for each tab on the same site in the same window before connecting. "
                          + "Adding tabs to a group alone doesn’t share them.")
-                    step("arrow.clockwise", "Connect here",
+                    step("arrow.clockwise", "Open shared tabs",
                          "Refresh the list, choose your desktop and open the browser. "
                          + "When the agent has control, look for the arrow on the extension badge.")
-                    step("at", "Or connect from chat",
-                         "If your server allows it, enable Connect from chat in the desktop extension. "
-                         + "Send @chrome \"tab title\" followed by your request to give the agent control "
-                         + "of a matching approved tab for one turn.")
                     Label("Sharing continues in the background. Stop here or click the extension in a shared tab to end it.",
                           systemImage: "hand.raised")
                         .font(.callout)
@@ -78,9 +80,9 @@ struct ChromeSetup: View {
 
     private var installation: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text("Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, "
+                 + "to GAIA Code. Your model may receive this data and it may be saved with the run.")
             if let listing {
-                Text("Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, "
-                     + "to GAIA Code. Your model may receive this data and it may be saved with the run.")
                 #if os(macOS)
                 Link("Open Chrome Web Store", destination: listing)
                     .accessibilityIdentifier("sharedBrowser.chromeInstall")

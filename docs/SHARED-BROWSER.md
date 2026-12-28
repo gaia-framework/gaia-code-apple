@@ -12,7 +12,7 @@ The host advertises destinations for each task. Devices only display supported o
 | --- | --- |
 | Workspace | After the current turn finishes and a review snapshot is available, supply a saved relative path such as `index.html`. Reopen the workspace preview to include subsequent changes. |
 | Private browser | Select an allowed HTTPS site. You can change the path within that site. |
-| Chrome | The desktop user shares each approved tab individually. Switch among them from the tab strip. Creating and closing Chrome tabs stays with the host. |
+| Chrome | Ask for one tab in chat or share tabs manually and switch among them from the tab strip. Creating and closing Chrome tabs stays with the host. |
 | Computer | Choose the host’s available display. The host determines which actions are permitted. |
 
 ## Connect an existing Chrome window
@@ -23,19 +23,34 @@ Choose **Install Chrome extension** in the destination picker, including when th
 
 When building a published app, set the Xcode build setting `GAIA_CODE_CHROME_EXTENSION_ID` to the verified listing ID. Only 32 lowercase letters from a through p enable the store action. Without a valid ID the sheet shows local setup.
 
-1. For local development or while Store approval is pending, follow the [macOS and Windows developer guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only. In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder. Register the native host on the desktop with the ID shown by Chrome and pair your Code client. iPhone and iPad use the connected desktop.
-2. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Open an approved page in a regular Chrome window. Click **GAIA Code · Share this tab** on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
-3. Choose **Refresh browsers** in the setup sheet. Select the desktop and choose **Open browser**. Refresh does not open a browser or grant control.
-4. Choose **Give control** only if all selected tabs can be sent to the model. The app marks the tab being controlled with an arrow. An unmodified temporary Chrome group also indicates the active position. Background and minimized windows remain shared.
-5. **Take over** keeps the connection and pauses agent input. **Stop browser** ends the entire share without closing the desktop tabs. The app removes the spent destination. To reconnect or change the set, share tabs in Chrome again and refresh.
+For local development or while Store approval is pending, follow the [macOS and Windows developer guide](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only. In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder. Register the native host on the desktop with the ID shown by Chrome and pair your Code client. iPhone and iPad use the connected desktop.
 
-## Optional chat shortcut
+## Choose a tab in chat
 
-When the server permits it, enable **Connect from chat** in the desktop extension once. In a paired interactive task, type `@chrome youtube.com <instruction>` to select an approved site or `@chrome "title phrase" <instruction>` to identify an already-open tab. Replace the example with your own site or title and request. Approval grants access to the selected tab for one turn. When this feature is unavailable, use the manual setup above.
+If your server supports it, enable **Connect from chat** in the Chrome extension on your paired desktop. Start a new task or send a direct follow-up when the task is idle. Chrome can stay in the background. You do not need to click the toolbar button.
+
+| What you want | Example request |
+| --- | --- |
+| An existing tab on a site | `Use my open YouTube tab and summarize it` |
+| Tab with a specific title | `Use my "Field notes" tab and read the heading` |
+| Active tab in the last focused Chrome window | `Check my active Chrome tab` |
+| List eligible tabs | `List my open Chrome tabs` |
+| Let the agent choose | `Search my open Chrome tabs for the supplies page and select it` |
+
+**Choosing one tab** keeps matching on your desktop. If more than one tab matches, GAIA stops and you can retry with a more specific quoted title. Once approved, the agent can control that tab for one turn. Review the page for sensitive information first. Use toolbar sharing to choose several tabs manually.
+
+**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. A list request alone does not grant control of any tab.
+
+You can also start a message with `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` or `@chrome tabs` followed by your instructions.
 
 The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
 
-Use `@chrome active Read the heading.` for the active tab in the last focused normal Chrome window. For automatic selection, try `@chrome tabs Find the calendar demo and check the date.` This requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/feature/gaia-code-pilot/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible site names and tab titles with the model. Chat needs no toolbar click. The desktop can still ask for a website or list decision.
+## Share tabs manually
+
+1. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Open an approved page in a regular Chrome window. Click **GAIA Code · Share this tab** on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
+2. Choose **Refresh browsers** in the setup sheet. Select the desktop and choose **Open browser**. Refresh does not open a browser or grant control.
+3. Choose **Give control** only if all selected tabs can be sent to the model. The app marks the tab being controlled with an arrow. An unmodified temporary Chrome group also indicates the active position. Background and minimized windows remain shared.
+4. **Take over** keeps the connection and pauses agent input. **Stop browser** ends the entire share without closing the desktop tabs. The app removes the spent destination. To reconnect or change the set, share tabs in Chrome again and refresh.
 
 ## Control and privacy
 

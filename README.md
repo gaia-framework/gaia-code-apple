@@ -461,7 +461,7 @@ access may remain valid until expiration.
 
 Open **Browser** in a paired task to share a page or take control.
 See [Browser sharing](docs/SHARED-BROWSER.md) to set up desktop Chrome
-without the Store, enable `@chrome` requests or share tabs manually.
+without the Store, ask for an open tab in plain English, use `@chrome` or share tabs manually.
 
 ## Run an app in the browser pane
 
