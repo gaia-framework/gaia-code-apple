@@ -364,94 +364,96 @@ struct SessionDetail: View {
         }
     }
 
-    var body: some View {
-        GeometryReader { proxy in
-            let layout = SessionColumns(width: proxy.size.width, preferred: preferredWidth)
-            let canSplit = layout.fits && width != .compact && typeSize < .xxLarge
-                && catalog.canReview && session != nil
-            let split = canSplit && panes.inspecting && panes.tab != .changes
-            let trailing = split ? layout.size(offset: drag) : 0
-            let showsReview = split || panes.tab == .changes || session == nil
-            let browser = panes.files.viewingBrowser && canBrowse ? panes.files.preview : nil
-            let activeFile = canBrowse && browser == nil ? panes.files.active : nil
-            let reviewShowing = showsReview && (visibleTool == .changes || visibleTool == .checks)
-            let editorFocused = canBrowse && !canSplit && showsReview && panes.files.editing
-            let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
-            VStack(spacing: 0) {
-                if inCallTool == nil, panes.tab != .history, let speech, let voiceCall, voiceCall.busy {
-                    VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
-                                 permissions: session?.permissions, returnToChat: showCoding)
-                }
-                if !focusMode && !editorFocused {
-                    HStack(spacing: 0) {
-                        paneBar(canSplit: canSplit, split: split)
-                            #if os(iOS)
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
-                            #endif
-                            .frame(maxWidth: .infinity)
-                        if split {
-                            Divider()
-                            inspectorBar.frame(width: trailing)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 9)
-                    Divider()
-                }
-                if !split && showsReview && session != nil && !(focusMode && browserFocusMode) {
-                    fileTabs.padding(.horizontal, 12).padding(.vertical, 4)
-                    Divider()
-                }
-                // Retain one review, including its verification, diff scope and pending actions.
-                ZStack(alignment: .trailing) {
-                    ZStack {
-                        if panes.tab == .history, let session { activity(session) }
-                        if discussing {
-                            SideDiscussion(
-                                api: workspace.sessions, id: id, model: panes.discussion, active: discussing,
-                                focused: $questionFocused, focusMode: focusMode, openFile: canBrowse ? showFile : nil,
-                                code: codingAvailable ? showCoding : nil
-                            )
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.trailing, trailing)
-                    CodeReviewView(
-                        api: workspace.sessions, id: id, catalog: catalog, workspace: workspace,
-                        refreshID: voiceRefreshID ?? refreshID,
-                        isInspector: split,
-                        reviewPresented: reviewShowing, checksOnly: reviewShowing && visibleTool == .checks,
-                        submittedTurn: panes.coding.receipt,
-                        requestChanges: showCoding,
-                        // A hidden iOS list can leave a recycled action in the accessibility tree.
-                        showsTaskControls: reviewShowing
-                            && !(panes.tab == .history && codingAvailable),
-                        sessionChanged: { item in
-                            session = item
-                            if let item { changed(item) }
-                        }
-                    )
-                    .frame(width: split ? trailing : proxy.size.width)
-                    .disabled(panes.coding.busy)
-                    .paneVisible(reviewShowing)
-                    embeddedTools(showsReview: showsReview, size: split ? trailing : proxy.size.width)
-                    if showsReview, let browser, let session, catalog.allowsShell(session) {
-                        BrowserPane(tab: browser, files: panes.files, workspace: workspace, session: session,
-                                    catalog: catalog, uncovered: tool == nil, debugger: { openTab(.terminal) })
-                            .id(browser.id)
-                            .frame(width: split ? trailing : proxy.size.width)
-                    } else if showsReview, let activeFile, let session {
-                        SessionDocument(
-                            workspace: workspace, session: session, catalog: catalog, key: activeFile,
-                            files: panes.files, refreshID: refreshID
-                        )
-                        .id(activeFile)
-                        .frame(width: split ? trailing : proxy.size.width)
-                    }
-                    if split { resizeHandle(layout).padding(.trailing, trailing) }
-                }
+    private func sessionPanes(in proxy: GeometryProxy) -> some View {
+        let layout = SessionColumns(width: proxy.size.width, preferred: preferredWidth)
+        let canSplit = layout.fits && width != .compact && typeSize < .xxLarge
+            && catalog.canReview && session != nil
+        let split = canSplit && panes.inspecting && panes.tab != .changes
+        let trailing = split ? layout.size(offset: drag) : 0
+        let showsReview = split || panes.tab == .changes || session == nil
+        let browser = panes.files.viewingBrowser && canBrowse ? panes.files.preview : nil
+        let activeFile = canBrowse && browser == nil ? panes.files.active : nil
+        let reviewShowing = showsReview && (visibleTool == .changes || visibleTool == .checks)
+        let editorFocused = canBrowse && !canSplit && showsReview && panes.files.editing
+        let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
+
+        let content = VStack(spacing: 0) {
+            if inCallTool == nil, panes.tab != .history, let speech, let voiceCall, voiceCall.busy {
+                VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
+                             permissions: session?.permissions, returnToChat: showCoding)
             }
+            if !focusMode && !editorFocused {
+                HStack(spacing: 0) {
+                    paneBar(canSplit: canSplit, split: split)
+                        #if os(iOS)
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                        #endif
+                        .frame(maxWidth: .infinity)
+                    if split {
+                        Divider()
+                        inspectorBar.frame(width: trailing)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 9)
+                Divider()
+            }
+            if !split && showsReview && session != nil && !(focusMode && browserFocusMode) {
+                fileTabs.padding(.horizontal, 12).padding(.vertical, 4)
+                Divider()
+            }
+            // Retain one review, including its verification, diff scope and pending actions.
+            ZStack(alignment: .trailing) {
+                ZStack {
+                    if panes.tab == .history, let session { activity(session) }
+                    if discussing {
+                        SideDiscussion(
+                            api: workspace.sessions, id: id, model: panes.discussion, active: discussing,
+                            focused: $questionFocused, focusMode: focusMode, openFile: canBrowse ? showFile : nil,
+                            code: codingAvailable ? showCoding : nil
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.trailing, trailing)
+                CodeReviewView(
+                    api: workspace.sessions, id: id, catalog: catalog, workspace: workspace,
+                    refreshID: voiceRefreshID ?? refreshID,
+                    isInspector: split,
+                    reviewPresented: reviewShowing, checksOnly: reviewShowing && visibleTool == .checks,
+                    submittedTurn: panes.coding.receipt,
+                    requestChanges: showCoding,
+                    // A hidden iOS list can leave a recycled action in the accessibility tree.
+                    showsTaskControls: reviewShowing
+                        && !(panes.tab == .history && codingAvailable),
+                    sessionChanged: { item in
+                        session = item
+                        if let item { changed(item) }
+                    }
+                )
+                .frame(width: split ? trailing : proxy.size.width)
+                .disabled(panes.coding.busy)
+                .paneVisible(reviewShowing)
+                embeddedTools(showsReview: showsReview, size: split ? trailing : proxy.size.width)
+                if showsReview, let browser, let session, catalog.allowsShell(session) {
+                    BrowserPane(tab: browser, files: panes.files, workspace: workspace, session: session,
+                                catalog: catalog, uncovered: tool == nil, debugger: { openTab(.terminal) })
+                        .id(browser.id)
+                        .frame(width: split ? trailing : proxy.size.width)
+                } else if showsReview, let activeFile, let session {
+                    SessionDocument(
+                        workspace: workspace, session: session, catalog: catalog, key: activeFile,
+                        files: panes.files, refreshID: refreshID
+                    )
+                    .id(activeFile)
+                    .frame(width: split ? trailing : proxy.size.width)
+                }
+                if split { resizeHandle(layout).padding(.trailing, trailing) }
+            }
+        }
+
+        let selectedPanes = content
             .onChange(of: allowedTabs) {
                 if session != nil { panes.files.reconcileTools(allowedTabs) }
             }
@@ -467,6 +469,8 @@ struct SessionDetail: View {
                 if panes.tab != .side { questionFocused = false }
             }
             .onChange(of: canSplit, initial: true) { canShowAlongside = canSplit }
+
+        let sessionActivity = selectedPanes
             .onChange(of: session == nil) { if session == nil { releaseCall() } }
             .onChange(of: session?.browserActivity, initial: true) { currentBrowser = session?.browserActivity }
             .onChange(of: refreshID) { voiceRefreshID = nil }
@@ -478,6 +482,8 @@ struct SessionDetail: View {
             .onChange(of: voiceCall?.state) {
                 if voiceCall?.state == .ended, speech?.workspace != nil { Task { await refresh() } }
             }
+
+        return sessionActivity
             .onChange(of: session.map(catalog.allowsShell)) { _, allowed in
                 if allowed == false { panes.files.closeBrowser() }
             }
@@ -487,6 +493,11 @@ struct SessionDetail: View {
                     panes.files = SessionFiles()
                 }
             }
+    }
+
+    private var sessionLayout: some View {
+        GeometryReader { proxy in
+            sessionPanes(in: proxy)
         }
         #if os(macOS)
             .background(Color(nsColor: .windowBackgroundColor))
@@ -531,76 +542,88 @@ struct SessionDetail: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let session {
-                CodeSessionActivity(
-                    api: workspace.sessions, session: session, catalog: catalog,
-                    historyVisible: panes.tab == .history,
-                    questionDrafts: questionDrafts.storage(server: workspace.apiRoot, catalog: catalog, session: session)
-                ) { result in
-                    if let result, let current = self.session, result.supersedes(current) {
-                        self.session = result
-                        changed(result)
+    }
+
+    private var sessionContent: some View {
+        sessionLayout
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let session {
+                    CodeSessionActivity(
+                        api: workspace.sessions, session: session, catalog: catalog,
+                        historyVisible: panes.tab == .history,
+                        questionDrafts: questionDrafts.storage(server: workspace.apiRoot, catalog: catalog, session: session)
+                    ) { result in
+                        if let result, let current = self.session, result.supersedes(current) {
+                            self.session = result
+                            changed(result)
+                        }
+                        Task { await refresh() }
                     }
-                    Task { await refresh() }
-                }
-                .environment(\.codeDecisionCallBar, decisionCallBar)
-            }
-        }
-        .accessibilityHidden(tool != nil)
-        .onChange(of: session?.question.flatMap { $0.items == nil ? nil : $0.id }) { previous, _ in
-            if let previous, session != nil {
-                Task {
-                    await questionDrafts.completed(server: workspace.apiRoot, authority: catalog.draftScope,
-                                                   session: id, group: previous)
+                    .environment(\.codeDecisionCallBar, decisionCallBar)
                 }
             }
-        }
-        .task(id: speech?.catalog == nil ? nil : session?.id) {
-            await loadCallHistory()
-        }
-        .onDisappear { releaseCall() }
-        .onChange(of: tool?.id) {
-            if tool != nil {
-                speech?.stop(for: id)
-                #if os(iOS)
-                panes.files.current?.native.dismissKeyboard()
-                #endif
-                toolPresented = true
-            }
-        }
-        .onChange(of: phase) { _, next in
-            if next != .active { panes.files.checkpointAll() }
-        }
-        .onChange(of: panes.files.writes.receipt?.version) {
-            guard let receipt = panes.files.writes.receipt, receipt.id == id else { return }
-            if receipt.version >= (session?.version ?? 0) {
-                session = receipt
-                changed(receipt)
-            }
-            Task { await refresh() }
-        }
-        .onChange(of: panes.files.writes.invalidated) { _, invalidated in
-            if invalidated { Task { await refresh() } }
-        }
-        #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            panes.files.unloadCleanDocuments()
-        }
-        #endif
-        .workspacePresentation(item: $regularTool, onDismiss: toolClosed, content: workspaceTool)
-        .sheet(item: $inCallTool, onDismiss: toolClosed) { choice in
-            VStack(spacing: 0) {
-                if let speech, let voiceCall, voiceCall.busy || voiceCall.error != nil {
-                    VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
-                                 permissions: session?.permissions)
+            .accessibilityHidden(tool != nil)
+            .onChange(of: session?.question.flatMap { $0.items == nil ? nil : $0.id }) { previous, _ in
+                if let previous, session != nil {
+                    Task {
+                        await questionDrafts.completed(server: workspace.apiRoot, authority: catalog.draftScope,
+                                                       session: id, group: previous)
+                    }
                 }
-                workspaceTool(choice)
+            }
+            .task(id: speech?.catalog == nil ? nil : session?.id) {
+                await loadCallHistory()
+            }
+            .onDisappear { releaseCall() }
+    }
+
+    private var workspaceContent: some View {
+        sessionContent
+            .onChange(of: tool?.id) {
+                if tool != nil {
+                    speech?.stop(for: id)
+                    #if os(iOS)
+                    panes.files.current?.native.dismissKeyboard()
+                    #endif
+                    toolPresented = true
+                }
+            }
+            .onChange(of: phase) { _, next in
+                if next != .active { panes.files.checkpointAll() }
+            }
+            .onChange(of: panes.files.writes.receipt?.version) {
+                guard let receipt = panes.files.writes.receipt, receipt.id == id else { return }
+                if receipt.version >= (session?.version ?? 0) {
+                    session = receipt
+                    changed(receipt)
+                }
+                Task { await refresh() }
+            }
+            .onChange(of: panes.files.writes.invalidated) { _, invalidated in
+                if invalidated { Task { await refresh() } }
             }
             #if os(iOS)
-            .presentationCompactAdaptation(.sheet)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                panes.files.unloadCleanDocuments()
+            }
             #endif
-        }
+    }
+
+    var body: some View {
+        workspaceContent
+            .workspacePresentation(item: $regularTool, onDismiss: toolClosed, content: workspaceTool)
+            .sheet(item: $inCallTool, onDismiss: toolClosed) { choice in
+                VStack(spacing: 0) {
+                    if let speech, let voiceCall, voiceCall.busy || voiceCall.error != nil {
+                        VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
+                                     permissions: session?.permissions)
+                    }
+                    workspaceTool(choice)
+                }
+                #if os(iOS)
+                .presentationCompactAdaptation(.sheet)
+                #endif
+            }
     }
 
     private func toolClosed() {

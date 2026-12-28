@@ -67,7 +67,7 @@ struct BrowserPane: View {
             && !file.model.accessLost && !file.busy && catalog.allowsShell(session)
     }
 
-    var body: some View {
+    private var browserContent: some View {
         VStack(spacing: 0) {
             if !(focused && vertical == .compact) {
                 controls
@@ -102,40 +102,48 @@ struct BrowserPane: View {
             }
         }
         .privacySensitive()
-        .onAppear { sync() }
-        .onChange(of: visible) { sync() }
-        .onChange(of: tab.desktop) { tab.resetZoom(); sync() }
-        .onChange(of: focused) { tab.enteringText = focused }
-        .onDisappear {
-            tab.enteringText = false
-            model.setVisible(false)
-        }
-        .onChange(of: model.didStop, initial: true) {
-            if model.didStop && files.preview === tab { files.closeBrowser() }
-        }
-        .alert("Replace the running debugger?", isPresented: Binding(
-            get: { model.needsConfirmation }, set: { _ in }
-        )) {
-            Button("Stop debugger and run app", role: .destructive) { model.confirmReplacement() }
-            Button("Cancel", role: .cancel) { model.cancelReplacement(); files.closeBrowser() }
-        } message: {
-            Text("The active debugger will stop. Unsaved work in the debugger may be lost.")
-        }
-        .sheet(isPresented: $showingPage) {
-            NavigationStack {
-                ScrollView {
-                    Text(verbatim: model.snapshot?.page ?? "No page text available.")
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding()
-                }
-                .navigationTitle("Page text")
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { showingPage = false } }
-                }
-                #if os(macOS)
-                .frame(minWidth: 380, minHeight: 300)
-                #endif
+    }
+
+    private var monitoredBrowser: some View {
+        browserContent
+            .onAppear { sync() }
+            .onChange(of: visible) { sync() }
+            .onChange(of: tab.desktop) { tab.resetZoom(); sync() }
+            .onChange(of: focused) { tab.enteringText = focused }
+            .onDisappear {
+                tab.enteringText = false
+                model.setVisible(false)
             }
-        }
+            .onChange(of: model.didStop, initial: true) {
+                if model.didStop && files.preview === tab { files.closeBrowser() }
+            }
+    }
+
+    var body: some View {
+        monitoredBrowser
+            .alert("Replace the running debugger?", isPresented: Binding(
+                get: { model.needsConfirmation }, set: { _ in }
+            )) {
+                Button("Stop debugger and run app", role: .destructive) { model.confirmReplacement() }
+                Button("Cancel", role: .cancel) { model.cancelReplacement(); files.closeBrowser() }
+            } message: {
+                Text("The active debugger will stop. Unsaved work in the debugger may be lost.")
+            }
+            .sheet(isPresented: $showingPage) {
+                NavigationStack {
+                    ScrollView {
+                        Text(verbatim: model.snapshot?.page ?? "No page text available.")
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding()
+                    }
+                    .navigationTitle("Page text")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showingPage = false } }
+                    }
+                    #if os(macOS)
+                    .frame(minWidth: 380, minHeight: 300)
+                    #endif
+                }
+            }
     }
 
     private func sync() {

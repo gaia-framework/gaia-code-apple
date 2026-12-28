@@ -237,7 +237,7 @@ struct SessionBrowser: View {
         }
     }
 
-    var body: some View {
+    private var navigation: some View {
         Group {
             if width == .compact {
                 NavigationStack {
@@ -303,62 +303,74 @@ struct SessionBrowser: View {
                     .regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             }
         }
-        .task(id: phase) {
-            guard phase == .active else { return }
-            model.recordInteraction()
-            if !toolPresented { await load() }
-            #if DEBUG
-                // The direct preview uses the same sheet and catalog as New session.
-                if createOnLoad, !Task.isCancelled, let catalog = model.catalog,
-                   catalog.canCreate, !catalog.targets.isEmpty {
-                    createOnLoad = false
-                    model.creating = true
-                }
-            #endif
-        }
-        .task(id: phase == .active && !signingOut ? model.accessTimer : nil) {
-            guard phase == .active, !signingOut else { return }
-            await model.watchAccess(workspace)
-        }
-        #if os(iOS)
-        .gesture(SessionTouchObserver(model: model))
-        #else
-        .simultaneousGesture(TapGesture().onEnded { model.recordInteraction() })
-        .simultaneousGesture(DragGesture().onEnded { _ in model.recordInteraction() })
-        #endif
-        .onChange(of: model.filter) { model.recordInteraction() }
-        .background { SessionInteractionObserver(model: model) }
-        .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
-        .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
-            Button("Keep working", role: .cancel) {}
-            Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
-        } message: {
-            Text("A file is still saving or its draft couldn’t be protected. Wait for saving to finish or copy your changes before disconnecting.")
-        }
-        .onChange(of: model.catalog == nil) { if model.catalog == nil { linked = false } }
-        .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
-            if let catalog = model.catalog {
-                LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) {
-                    item in
-                    model.show(item)
-                }
-            }
-        }
-        .sheet(isPresented: $model.creating) {
-            if let catalog = model.catalog {
-                NewSessionPrompt(
-                    workspace: workspace, catalog: catalog,
-                    onInteraction: { model.recordInteraction() }
-                ) { result in
-                    model.creating = false
-                    if let result {
-                        model.show(result, first: true)
+    }
+
+    private var activeNavigation: some View {
+        navigation
+            .task(id: phase) {
+                guard phase == .active else { return }
+                model.recordInteraction()
+                if !toolPresented { await load() }
+                #if DEBUG
+                    // The direct preview uses the same sheet and catalog as New session.
+                    if createOnLoad, !Task.isCancelled, let catalog = model.catalog,
+                       catalog.canCreate, !catalog.targets.isEmpty {
+                        createOnLoad = false
+                        model.creating = true
                     }
-                    Task { await load() }
+                #endif
+            }
+            .task(id: phase == .active && !signingOut ? model.accessTimer : nil) {
+                guard phase == .active, !signingOut else { return }
+                await model.watchAccess(workspace)
+            }
+    }
+
+    private var interactiveNavigation: some View {
+        activeNavigation
+            #if os(iOS)
+            .gesture(SessionTouchObserver(model: model))
+            #else
+            .simultaneousGesture(TapGesture().onEnded { model.recordInteraction() })
+            .simultaneousGesture(DragGesture().onEnded { _ in model.recordInteraction() })
+            #endif
+            .onChange(of: model.filter) { model.recordInteraction() }
+            .background { SessionInteractionObserver(model: model) }
+            .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
+            .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
+                Button("Keep working", role: .cancel) {}
+                Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
+            } message: {
+                Text("A file is still saving or its draft couldn’t be protected. Wait for saving to finish or copy your changes before disconnecting.")
+            }
+            .onChange(of: model.catalog == nil) { if model.catalog == nil { linked = false } }
+    }
+
+    var body: some View {
+        interactiveNavigation
+            .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
+                if let catalog = model.catalog {
+                    LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) {
+                        item in
+                        model.show(item)
+                    }
                 }
             }
-        }
-        .modifier(CodeSpeechScope(workspace: workspace, catalog: signingOut ? nil : model.catalog))
+            .sheet(isPresented: $model.creating) {
+                if let catalog = model.catalog {
+                    NewSessionPrompt(
+                        workspace: workspace, catalog: catalog,
+                        onInteraction: { model.recordInteraction() }
+                    ) { result in
+                        model.creating = false
+                        if let result {
+                            model.show(result, first: true)
+                        }
+                        Task { await load() }
+                    }
+                }
+            }
+            .modifier(CodeSpeechScope(workspace: workspace, catalog: signingOut ? nil : model.catalog))
     }
 
     private func load() async { await model.load(workspace) }

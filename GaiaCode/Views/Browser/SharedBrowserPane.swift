@@ -29,7 +29,7 @@ struct SharedBrowserPane: View {
 
     private var visible: Bool { uncovered && phase == .active && viewing }
 
-    var body: some View {
+    private var browserContent: some View {
         VStack(spacing: 0) {
             if !viewing {
                 ContentUnavailableView {
@@ -70,64 +70,72 @@ struct SharedBrowserPane: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             model.viewport = CodeBrowserViewport(width: Int(size.width), height: Int(max(160, size.height - 140)))
         }
-        .onChange(of: visible, initial: true) {
-            if visible, let api = try? workspace.sharedBrowser(session: session, catalog: catalog) {
-                model.show(api, workspaceReady: session.browserWorkspaceReady)
-            } else {
-                dialog = nil
-                confirm = nil
-                model.hide()
+    }
+
+    private var monitoredBrowser: some View {
+        browserContent
+            .onChange(of: visible, initial: true) {
+                if visible, let api = try? workspace.sharedBrowser(session: session, catalog: catalog) {
+                    model.show(api, workspaceReady: session.browserWorkspaceReady)
+                } else {
+                    dialog = nil
+                    confirm = nil
+                    model.hide()
+                }
             }
-        }
-        .onChange(of: session.browserWorkspaceReady) { model.workspaceReady = session.browserWorkspaceReady }
-        .onDisappear { model.hide() }
-        .onChange(of: model.session.map(CodeBrowserActivity.init)) {
-            if visible { onActivity(model.session.map(CodeBrowserActivity.init)) }
-        }
-        .onChange(of: model.stale) {
-            if visible && !model.stale { onActivity(model.session.map(CodeBrowserActivity.init)) }
-        }
-        .sheet(item: $dialog) { item in
-            BrowserPanel(sheet: item, model: model)
-        }
-        .alert(item: $confirm) { which in
-            switch which {
-            case .give(let page):
-                return Alert(
-                    title: Text("Give the agent control?"),
-                    message: Text(page.sharingNotice + "Page content and screenshots can go to the model and be saved with this run. "
-                                  + "The agent can use the browser on your next prompt. Take over to pause its input."),
-                    primaryButton: .default(Text("Give control")) {
-                        model.giveControl(on: page)
-                    },
-                    secondaryButton: .cancel())
-            case .stop(let sessionID):
-                if model.session?.kind == "computer" {
+            .onChange(of: session.browserWorkspaceReady) { model.workspaceReady = session.browserWorkspaceReady }
+            .onDisappear { model.hide() }
+            .onChange(of: model.session.map(CodeBrowserActivity.init)) {
+                if visible { onActivity(model.session.map(CodeBrowserActivity.init)) }
+            }
+            .onChange(of: model.stale) {
+                if visible && !model.stale { onActivity(model.session.map(CodeBrowserActivity.init)) }
+            }
+    }
+
+    var body: some View {
+        monitoredBrowser
+            .sheet(item: $dialog) { item in
+                BrowserPanel(sheet: item, model: model)
+            }
+            .alert(item: $confirm) { which in
+                switch which {
+                case .give(let page):
                     return Alert(
-                        title: Text("Return desktop control?"),
-                        message: Text("Your view closes and the original run can use the desktop again."),
-                        primaryButton: .default(Text("Return control")) {
+                        title: Text("Give the agent control?"),
+                        message: Text(page.sharingNotice + "Page content and screenshots can go to the model and be saved with this run. "
+                                      + "The agent can use the browser on your next prompt. Take over to pause its input."),
+                        primaryButton: .default(Text("Give control")) {
+                            model.giveControl(on: page)
+                        },
+                        secondaryButton: .cancel())
+                case .stop(let sessionID):
+                    if model.session?.kind == "computer" {
+                        return Alert(
+                            title: Text("Return desktop control?"),
+                            message: Text("Your view closes and the original run can use the desktop again."),
+                            primaryButton: .default(Text("Return control")) {
+                                if sessionID == model.session?.id { model.stop() }
+                            },
+                            secondaryButton: .cancel())
+                    }
+                    return Alert(
+                        title: Text("Stop this browser?"),
+                        message: Text("This ends the shared session for everyone on this task."),
+                        primaryButton: .destructive(Text("Stop")) {
                             if sessionID == model.session?.id { model.stop() }
                         },
                         secondaryButton: .cancel())
                 }
-                return Alert(
-                    title: Text("Stop this browser?"),
-                    message: Text("This ends the shared session for everyone on this task."),
-                    primaryButton: .destructive(Text("Stop")) {
-                        if sessionID == model.session?.id { model.stop() }
-                    },
-                    secondaryButton: .cancel())
             }
-        }
-        .onChange(of: model.session?.id) {
-            dialog = nil
-            confirm = nil
-        }
-        .onChange(of: model.currentPage) {
-            if dialog != .activity { dialog = nil }
-            if case .give = confirm { confirm = nil }
-        }
+            .onChange(of: model.session?.id) {
+                dialog = nil
+                confirm = nil
+            }
+            .onChange(of: model.currentPage) {
+                if dialog != .activity { dialog = nil }
+                if case .give = confirm { confirm = nil }
+            }
     }
 
     @ViewBuilder private func browser(_ page: CodeBrowserSession) -> some View {
