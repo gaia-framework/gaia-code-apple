@@ -18,11 +18,39 @@ final class SharedBrowserUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "sharedBrowser." + id).firstMatch
     }
 
+    private var confirmation: XCUIElement {
+        #if os(macOS)
+        app.sheets.firstMatch
+        #else
+        app.alerts.firstMatch
+        #endif
+    }
+
     private func capture(_ name: String) {
         let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    func testChromeSetupRefreshOnlyDiscoversDestinations() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-shared-browser"]
+        app.launch()
+        press(control("open"))
+        press(control("chromeSetup"))
+        XCTAssertTrue(control("refreshBrowsers").waitForExistence(timeout: 8))
+        capture("Chrome setup")
+        press(control("chromeInstall"))
+        #if os(macOS)
+        XCTAssertTrue(control("extensionFolder").waitForExistence(timeout: 8))
+        #else
+        XCTAssertTrue(app.staticTexts["apps/local-agent/browser/extension"].firstMatch.waitForExistence(timeout: 8))
+        #endif
+        capture("Chrome extension")
+        press(control("refreshBrowsers"))
+        XCTAssertTrue(control("target.chrome").waitForExistence(timeout: 8))
+        XCTAssertFalse(control("frame").exists)
     }
 
     func testRunningTaskKeepsChromeAvailableAndExplainsBackgroundSharing() {
@@ -44,16 +72,23 @@ final class SharedBrowserUITests: XCTestCase {
         XCTAssertFalse(control("closeTab.two").exists)
         capture("Shared Chrome tabs")
         press(control("release"))
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 8))
-        let explanation = app.alerts.firstMatch.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'minimized' AND label CONTAINS '2 selected Chrome tabs'")
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
+        let explanation = confirmation.staticTexts.matching(
+            NSPredicate(format: "(label CONTAINS 'minimized' AND label CONTAINS '2 selected Chrome tabs') "
+                        + "OR (value CONTAINS 'minimized' AND value CONTAINS '2 selected Chrome tabs')")
         )
         XCTAssertTrue(explanation.firstMatch.waitForExistence(timeout: 8))
         capture("Chrome consent")
-        press(app.alerts.firstMatch.buttons["Cancel"])
+        press(confirmation.buttons["Give control"])
+        XCTAssertTrue(control("takeover").waitForExistence(timeout: 8))
+        XCTAssertFalse(control("tab.one").isEnabled)
+        capture("Chrome agent tab")
+        press(control("takeover"))
         press(control("stop"))
-        press(app.alerts.firstMatch.buttons["Stop"])
+        press(confirmation.buttons["Stop"])
         XCTAssertTrue(control("start").waitForExistence(timeout: 8))
+        XCTAssertFalse(control("target.chrome").exists)
+        capture("Chrome stopped")
     }
 
     func testSharedBrowserAndControlHandoff() {
@@ -75,9 +110,9 @@ final class SharedBrowserUITests: XCTestCase {
         #endif
         press(frame)
         press(control("release"))
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
         capture("Sharing permission")
-        press(app.alerts.firstMatch.buttons["Give control"])
+        press(confirmation.buttons["Give control"])
         XCTAssertTrue(control("takeover").waitForExistence(timeout: 8))
         XCTAssertFalse(control("text").exists)
         capture("Agent control")
@@ -102,7 +137,7 @@ final class SharedBrowserUITests: XCTestCase {
         capture("Browser activity")
         press(control("done"))
         press(control("stop"))
-        press(app.alerts.firstMatch.buttons["Stop"])
+        press(confirmation.buttons["Stop"])
         XCTAssertTrue(control("start").waitForExistence(timeout: 8))
         XCTAssertFalse(frame.exists)
     }

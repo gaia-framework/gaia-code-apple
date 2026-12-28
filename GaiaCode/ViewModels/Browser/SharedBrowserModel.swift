@@ -210,10 +210,7 @@ final class SharedBrowserModel {
                 try await update(active)
             } else {
                 clearPage()
-                if target == nil {
-                    choice = targets.first(where: { available($0) })?.id ?? targets.first?.id
-                    address = target?.initialAddress ?? ""
-                }
+                selectDefaultIfNeeded()
             }
         case .open:
             guard let target, available(target) else { return }
@@ -231,9 +228,22 @@ final class SharedBrowserModel {
             try await service.close(session)
             try Task.checkCancellation()
             clearPage()
-            notice = "Browser stopped."
+            if session.kind == "chrome" {
+                // A host share is single-use. Only a new discovery can offer this desktop again.
+                targets.removeAll { $0.id == session.targetId }
+                selectDefaultIfNeeded()
+                notice = "Chrome sharing stopped. To reconnect, share tabs again in Chrome."
+            } else {
+                notice = "Browser stopped."
+            }
         }
         stale = false
+    }
+
+    private func selectDefaultIfNeeded() {
+        guard target == nil else { return }
+        choice = targets.first(where: { available($0) })?.id ?? targets.first?.id
+        address = target?.initialAddress ?? ""
     }
 
     private func update(_ snapshot: CodeBrowserSession) async throws {

@@ -138,6 +138,32 @@ final class SharedBrowserTests: XCTestCase {
         await stub.check(lists: 3, actions: 1, stops: 0)
     }
 
+    func testStoppingChromeRemovesSpentShareUntilNextDiscovery() async throws {
+        let stub = SharedBrowserStub()
+        model.show(stub, workspaceReady: false)
+        try await complete()
+        let chrome = try XCTUnwrap(model.targets.first { $0.kind == "chrome" })
+        model.select(chrome)
+        model.open()
+        try await complete()
+        XCTAssertEqual(model.session?.kind, "chrome")
+
+        model.stop()
+        try await complete()
+        XCTAssertNil(model.session)
+        XCTAssertNil(model.image)
+        XCTAssertFalse(model.targets.contains(chrome))
+        XCTAssertEqual(model.target?.kind, "private")
+        XCTAssertTrue(model.canOpen)
+        model.select(chrome)
+        XCTAssertEqual(model.target?.kind, "private")
+
+        model.reload()
+        try await complete()
+        XCTAssertTrue(model.targets.contains(chrome))
+        await stub.check(lists: 2, actions: 0, stops: 1)
+    }
+
     func testInterruptedTransportRequiresRefreshWithoutReplaying() async throws {
         let stub = SharedBrowserStub(failures: [503])
         try await opened(stub)

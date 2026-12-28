@@ -23,21 +23,51 @@ extension CodeBrowserTarget {
 
 struct BrowserDestinations: View {
     @Bindable var model: SharedBrowserModel
+    @State private var showingSetup = false
+    @State private var refreshAfterSetup = false
 
     var body: some View {
+        destinations
+            .sheet(isPresented: $showingSetup, onDismiss: {
+                if refreshAfterSetup {
+                    refreshAfterSetup = false
+                    model.reload()
+                }
+            }) {
+                ChromeSetup {
+                    refreshAfterSetup = true
+                    showingSetup = false
+                }
+            }
+    }
+
+    @ViewBuilder private var destinations: some View {
         if model.targets.isEmpty {
             ContentUnavailableView {
                 Label("No browsers available", systemImage: "globe")
             } description: {
                 Text("Connect a host or enable a browser for this task.")
             } actions: {
-                Button("Refresh") { model.reload() }
+                VStack(spacing: 12) {
+                    Button("Refresh") { model.reload() }
+                    setupButton
+                }
             }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Open a browser").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text("You have control when the session starts. Only share pages you want visible to this task.")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            heading.fixedSize()
+                            Spacer(minLength: 0)
+                            setupButton.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            heading
+                            setupButton
+                        }
+                    }
+                    Text("You start in control. Share only pages you want this task to see.")
                         .foregroundStyle(.secondary)
                     ForEach(model.targets) { target in
                         destination(target)
@@ -54,8 +84,7 @@ struct BrowserDestinations: View {
                 if let target = model.target {
                     VStack(alignment: .leading, spacing: 10) {
                         if target.kind == "chrome" {
-                            Label("Selected Chrome tabs stay shared in the background, even when minimized. "
-                                  + "Use Stop browser or stop sharing in Chrome to end access.",
+                            Label("Sharing continues even when Chrome is minimized. Stop here or in Chrome to end sharing.",
                                   systemImage: "info.circle")
                                 .font(.callout)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -80,6 +109,18 @@ struct BrowserDestinations: View {
         }
     }
 
+    private var heading: some View {
+        Text("Open a browser")
+            .font(.title2.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var setupButton: some View {
+        Button("Chrome setup", systemImage: "questionmark.circle") { showingSetup = true }
+            .font(.callout)
+            .accessibilityIdentifier("sharedBrowser.chromeSetup")
+    }
+
     private func destination(_ target: CodeBrowserTarget) -> some View {
         let available = model.available(target)
         let selected = available && model.choice == target.id
@@ -92,6 +133,7 @@ struct BrowserDestinations: View {
                         Text(verbatim: target.hint.flatMap { $0.isEmpty ? nil : $0 } ?? target.description)
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("Finish the current turn and wait for a review snapshot to open workspace files.")
                             .font(.callout)

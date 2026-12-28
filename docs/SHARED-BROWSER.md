@@ -1,6 +1,6 @@
 # Task browser on Apple platforms
 
-Open **Browser** from the globe in an interactive task or from the inspector’s **+** menu. The task has one shared session. Opening the pane on another paired device shows the same page and control state.
+Open **Browser** from the globe in an interactive task or from the inspector’s **+** menu. The task has one shared session, bound to the device that opened it. Return to the same paired device to resume the view.
 
 **Run app** still uses its own isolated preview. This tab is now called **App preview** to distinguish it from the shared task browser.
 
@@ -12,8 +12,22 @@ The host advertises destinations for each task. Devices only display supported o
 | --- | --- |
 | Workspace | After the current turn finishes and a review snapshot is available, supply a saved relative path such as `index.html`. Reopen the workspace preview to include subsequent changes. |
 | Private browser | Select an allowed HTTPS site. You can change the path within that site. |
-| Chrome | The user on the host selects one tab or a group of same-origin tabs. Switch among the shared tabs from the tab strip. Creating and closing Chrome tabs stays with the host. Sharing continues in the background, even while Chrome is minimized. Choose **Stop browser** here or stop sharing in Chrome. |
+| Chrome | The desktop user shares each approved tab individually. Switch among them from the tab strip. Creating and closing Chrome tabs stays with the host. |
 | Computer | Choose the host’s available display. The host determines which actions are permitted. |
+
+## Connect an existing Chrome window
+
+Choose **Chrome setup** in the destination picker, including when there are no destinations. This sheet is available on iPhone, iPad and Mac. It explains setup on the desktop that runs Chrome. The iOS app itself does not install extensions.
+
+1. Configure the desktop bridge and allowed sites using the GAIA Framework guide at `apps/local-agent/docs/chrome.md`. For a developer build on Mac or Windows, open `chrome://extensions` in the desktop profile you want to use, enable **Developer mode** and choose **Load unpacked**. Select `apps/local-agent/browser/extension` from the trusted framework checkout. Register the native host with the extension ID listed by Chrome. Registration is specific to the desktop user.
+2. Open an approved page in a regular Chrome window. Click **GAIA Code · Share this tab** on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
+3. Choose **Refresh browsers** in the setup sheet. Select the desktop and choose **Open browser**. Refresh does not open a browser or grant control.
+4. Choose **Give control** only if all selected tabs can be sent to the model. The app marks the tab being controlled with an arrow. An unmodified temporary Chrome group also indicates the active position. Background and minimized windows remain shared.
+5. **Take over** keeps the connection and pauses agent input. **Stop browser** ends the entire share without closing the desktop tabs. The app removes the spent destination. To reconnect or change the set, share tabs in Chrome again and refresh.
+
+## Optional chat shortcut
+
+When the server permits it, enable **Connect from chat** in the desktop extension once. In a paired interactive task, type `@chrome youtube.com <instruction>` to select an approved site or `@chrome "title phrase" <instruction>` to identify an already-open tab. Replace the example with your own site or title and request. Sending the message authorizes agent control for that turn, without clicking the extension on each tab or separately choosing **Give control**. The destination must already be approved. When this feature is unavailable, use the manual setup above.
 
 ## Control and privacy
 

@@ -24,13 +24,22 @@ struct BrowserNavigation: View {
                                 Button {
                                     if !tab.active { model.perform(.selectTab(tab.id)) }
                                 } label: {
-                                    Text(verbatim: tab.title.isEmpty ? "Untitled" : tab.title)
-                                        .lineLimit(1)
-                                        .padding(.horizontal, 10)
-                                        .frame(maxWidth: 190, minHeight: 38)
-                                        .contentShape(Rectangle())
+                                    HStack(spacing: 5) {
+                                        if tab.active && !page.human {
+                                            Image(systemName: "cursorarrow")
+                                                .foregroundStyle(.tint)
+                                                .accessibilityHidden(true)
+                                        }
+                                        Text(verbatim: tab.title.isEmpty ? "Untitled" : tab.title)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .frame(maxWidth: 190, minHeight: 38)
+                                    .contentShape(Rectangle())
                                 }
                                 .accessibilityAddTraits(tab.active ? .isSelected : [])
+                                .accessibilityValue(tab.active && !page.human ? "Agent has control" : "")
+                                .help(tab.title)
                                 .disabled(!model.permits("selectTab") && !tab.active)
                                 .accessibilityIdentifier("sharedBrowser.tab.\(tab.id)")
                                 if page.allows("closeTab") && page.tabs.count > 1 {
