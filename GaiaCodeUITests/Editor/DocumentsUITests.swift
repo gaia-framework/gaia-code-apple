@@ -132,7 +132,7 @@ final class DocumentsUITests: XCTestCase {
         tap(app.buttons["README.md"])
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
         chooseFiles(in: app)
-        tap(app.buttons["README.md"])
+        tap(app.cells.buttons["README.md"])
         XCTAssertTrue(app.staticTexts["Updated calendar"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.README.md").count, 1)
         tap(app.buttons["document.edit"])
@@ -152,7 +152,7 @@ final class DocumentsUITests: XCTestCase {
         let original = editor.value as? String
         XCTAssertTrue(original?.contains("my edits") == true)
         chooseFiles(in: app)
-        tap(app.buttons["README.md"])
+        tap(app.cells.buttons["README.md"])
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertEqual(editor.value as? String, original)
         XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.README.md").count, 1)

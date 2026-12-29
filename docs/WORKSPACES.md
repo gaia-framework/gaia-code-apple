@@ -81,6 +81,8 @@ device-only Keychain and is accessible only while unlocked. When you edit
 a file or reopen a saved draft, your device may ask you to authenticate.
 Autosave runs silently. If you cancel or your device locks, choose **Retry**
 to resume local protection. You can still save to the task if authorized.
+After the key is upgraded, older versions of GAIA Code can no longer open
+these drafts. Save or copy your edits before downgrading.
 
 The encrypted record is bound to the endpoint, account and grant scope,
 target, task and file. Disconnecting clears the in-memory credential.
