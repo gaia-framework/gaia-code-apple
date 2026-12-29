@@ -1,5 +1,7 @@
 # GAIA Code for Apple
 
+[![CI](https://github.com/gaia-framework/gaia-code-apple/actions/workflows/apple.yml/badge.svg?branch=main)](https://github.com/gaia-framework/gaia-code-apple/actions/workflows/apple.yml) [![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=gaia-framework_gaia-code-apple&metric=alert_status)](https://sonarcloud.io/dashboard?id=gaia-framework_gaia-code-apple)
+
 GAIA Code is a SwiftUI client for iPhone, iPad and Mac. Pair with a GAIA server to start a coding task, steer an active run, review a diff or continue on another device. You can also open an exported review locally without connecting to a server.
 
 [Build from source](docs/DEVELOPMENT.md) · [Browse the guides](docs/README.md) · [Explore the architecture](docs/ARCHITECTURE.md) · [Release process](docs/RELEASES.md)
