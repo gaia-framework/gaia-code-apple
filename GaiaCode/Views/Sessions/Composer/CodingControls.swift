@@ -368,10 +368,18 @@ struct CodingControls: View {
                     #endif
                 }
                 .accessibilityLabel(Text("Up next, \(name), \(next)"))
-                .accessibilityValue(count == 0 ? "" : count == 1 ? "1 attachment" : "\(count) attachments")
+                .accessibilityValue(queuedAttachmentValue(count))
                 .accessibilityHint("Read the full queued follow-up")
                 .accessibilityIdentifier("turn.queued")
             }
+        }
+    }
+
+    private func queuedAttachmentValue(_ count: Int) -> String {
+        switch count {
+        case 0: ""
+        case 1: "1 attachment"
+        default: "\(count) attachments"
         }
     }
 
