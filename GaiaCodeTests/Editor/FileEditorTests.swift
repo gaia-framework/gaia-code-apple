@@ -32,7 +32,7 @@ private actor EditingFixture: FileEditing {
             """.utf8))
     }
 
-    func detail(id: String) async throws -> CodeSession {
+    func detail(id _: String) async throws -> CodeSession {
         try JSONDecoder().decode(CodeSession.self, from: Data("""
             {"id":"qa","title":"Edit","repository":"Example","branch":"main","host":"QA",
              "model":"fixture","state":"review","version":\(fault == .changedTask ? 2 : 1),
@@ -40,15 +40,15 @@ private actor EditingFixture: FileEditing {
             """.utf8))
     }
 
-    func file(id: String, path: String) async throws -> CodeFile {
+    func file(id _: String, path _: String) async throws -> CodeFile {
         let revision = fault == .changedFile ? "new" : "original"
         return try JSONDecoder().decode(CodeFile.self, from: Data("""
             {"path":"test.txt","revision":"\(revision)","content":"initial"}
             """.utf8))
     }
 
-    func save(_ file: CodeFile, content: String, in session: CodeSession,
-              capabilities: CodeCapabilities, requestId: UUID) async throws -> CodeSession {
+    func save(_: CodeFile, content: String, in session: CodeSession,
+              capabilities _: CodeCapabilities, requestId _: UUID) async throws -> CodeSession {
         writes.append(content)
         if fault == .lostReceipt { throw URLError(.networkConnectionLost) }
         if fault == .conflict { throw NetworkError.httpError(statusCode: 409, message: nil) }

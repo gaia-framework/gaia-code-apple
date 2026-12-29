@@ -11,7 +11,11 @@ struct GaiaCodeApp: App {
         WindowGroup("GAIA Code") {
             #if DEBUG
                 if CommandLine.arguments.contains("--ui-test-documents") {
-                    DocumentsPreview()
+                    if let preview = try? DocumentsPreview() {
+                        preview
+                    } else {
+                        ContentUnavailableView("Couldn’t load the document fixture", systemImage: "doc.badge.ellipsis")
+                    }
                 } else {
                     root
                 }

@@ -47,7 +47,7 @@ final class CodeCallAudio: @unchecked Sendable {
     }
 
     func start(
-        onPause: @escaping @Sendable (Bool) -> Void = { _ in },
+        onPause: (@Sendable (Bool) -> Void)? = nil,
         onFailure: @escaping @Sendable () -> Void
     ) async throws {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
@@ -334,13 +334,17 @@ final class CodeCallAudio: @unchecked Sendable {
                 }
 
                 player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-                    self?.queue.async { [weak self] in
-                        self?.playbackQueue.rendered(count, generation: epoch)
-                    }
+                    self?.played(count, generation: epoch)
                 }
                 if !player.isPlaying { player.play() }
                 done.resume()
             }
+        }
+    }
+
+    private func played(_ count: Int, generation: Int) {
+        queue.async { [weak self] in
+            self?.playbackQueue.rendered(count, generation: generation)
         }
     }
 

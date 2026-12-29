@@ -9,6 +9,8 @@ struct SharedBrowserPane: View {
     let onActivity: (CodeBrowserActivity?) -> Void
 
     @Environment(\.scenePhase) private var phase
+    @Environment(\.verticalSizeClass) private var vertical
+    @FocusState private var typing: Bool
     @State private var model = SharedBrowserModel()
     @State private var dialog: BrowserSheet?
     @State private var confirm: Confirmation?
@@ -35,9 +37,10 @@ struct SharedBrowserPane: View {
                 ContentUnavailableView {
                     Label("View hidden", systemImage: "eye.slash")
                 } description: {
-                    Text(hiddenDesktop ? "You still have desktop control." : "The browser stays open. Hiding the view doesn’t change who has control.")
+                    Text(hiddenDesktop ? "Hiding the desktop doesn’t return control. Show it again to check who has control." : "The browser stays open. Hiding the view doesn’t change who has control.")
                 } actions: {
                     Button(hiddenDesktop ? "Show desktop" : "Show browser") { viewing = true }
+                        .accessibilityIdentifier("sharedBrowser.show")
                 }
             } else if visible {
                 if let issue = model.issue {
@@ -139,23 +142,57 @@ struct SharedBrowserPane: View {
     }
 
     @ViewBuilder private func browser(_ page: CodeBrowserSession) -> some View {
+        if !typing || vertical != .compact {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    owner(page)
+                    Spacer(minLength: 0)
+                    controls(page)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    owner(page)
+                    controls(page)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            Divider()
+            BrowserNavigation(page: page, model: model, panel: { dialog = $0 })
+        }
+        BrowserSurface(page: page, model: model)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if page.human, page.allows("key") || page.allows("text") || page.allows("scroll") {
+            Divider()
+            BrowserInputBar(page: page, model: model, typing: $typing)
+        }
+    }
+
+    private func owner(_ page: CodeBrowserSession) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: page.label)
+                .lineLimit(1)
+                .font(.callout.weight(.semibold))
+                .help(page.label)
+            let controlStatus: LocalizedStringKey = page.human ? "You have control" : "Agent has control"
+            Text(model.stale ? "View paused" : controlStatus)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("sharedBrowser.owner")
+        }
+    }
+
+    private func controls(_ page: CodeBrowserSession) -> some View {
         let desktop = page.kind == "computer"
         let stopLabel = desktop ? "Return control" : "Stop browser"
 
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: page.label)
-                    .lineLimit(1)
-                    .font(.callout.weight(.semibold))
-                Text(model.stale ? "View paused" : (page.human ? "You have control" : "Agent has control"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("sharedBrowser.owner")
-            }
-            Spacer(minLength: 0)
+        return HStack(spacing: 8) {
             if page.human && page.allows("release") {
-                Button("Give control") { confirm = .give(BrowserPageIdentity(page)) }
+                Button { confirm = .give(BrowserPageIdentity(page)) } label: {
+                    Text("Give control").browserControlTarget()
+                }
                     .disabled(!model.permits("release"))
                     .accessibilityIdentifier("sharedBrowser.release")
             } else if page.allows("takeover") {
@@ -188,7 +225,7 @@ struct SharedBrowserPane: View {
                 Label(desktop ? "Desktop options" : "Browser options", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 32, minHeight: 32)
-                    .contentShape(Rectangle())
+                    .browserControlTarget()
             }
             .menuIndicator(.hidden)
             .accessibilityIdentifier("sharedBrowser.options")
@@ -197,22 +234,12 @@ struct SharedBrowserPane: View {
                     Label(stopLabel, systemImage: desktop ? "arrow.uturn.backward.circle" : "stop.circle")
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 32, minHeight: 32)
-                        .contentShape(Rectangle())
+                        .browserControlTarget()
                 }
                 .help(stopLabel)
                 .disabled(!model.permits("close"))
                 .accessibilityIdentifier("sharedBrowser.stop")
             }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        Divider()
-        BrowserNavigation(page: page, model: model, panel: { dialog = $0 })
-        BrowserSurface(page: page, model: model)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        if page.human, page.allows("key") || page.allows("text") || page.allows("scroll") {
-            Divider()
-            BrowserInputBar(page: page, model: model)
         }
     }
 }

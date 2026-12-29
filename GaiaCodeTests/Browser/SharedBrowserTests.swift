@@ -35,11 +35,11 @@ private actor SharedBrowserStub: SharedBrowserService {
         let _: CodeBrowserSession = try command("newTab")
     }
 
-    func open(target: CodeBrowserTarget, address: String?, viewport: CodeBrowserViewport) throws -> CodeBrowserSession {
+    func open(target: CodeBrowserTarget, address _: String?, viewport _: CodeBrowserViewport) throws -> CodeBrowserSession {
         try command("open", target: target.id)
     }
 
-    func read(_ session: CodeBrowserSession) async throws -> CodeBrowserSession {
+    func read(_: CodeBrowserSession) async throws -> CodeBrowserSession {
         counts.reads += 1
         listening = true
         defer { listening = false }
@@ -48,7 +48,7 @@ private actor SharedBrowserStub: SharedBrowserService {
     }
 
     func perform(
-        _ action: CodeBrowserAction, in session: CodeBrowserSession, target: CodeBrowserTarget?
+        _ action: CodeBrowserAction, in _: CodeBrowserSession, target _: CodeBrowserTarget?
     ) throws -> CodeBrowserSession {
         XCTAssertFalse(listening)
         attempts.append(action)
@@ -61,11 +61,16 @@ private actor SharedBrowserStub: SharedBrowserService {
             }
             throw NetworkError.httpError(statusCode: status, message: nil)
         }
-        let operation: String = action == .release ? "release" : (action == .takeover ? "takeover" : "click")
+        let operation: String
+        switch action {
+        case .release: operation = "release"
+        case .takeover: operation = "takeover"
+        default: operation = "click"
+        }
         return try command(operation)
     }
 
-    func close(_ session: CodeBrowserSession) throws {
+    func close(_: CodeBrowserSession) throws {
         counts.closes += 1
         let _: [String: Bool] = try command("close")
     }
@@ -84,9 +89,10 @@ final class SharedBrowserTests: XCTestCase {
 
     func testChromeListingRequiresAnExactExtensionID() {
         let id = String(repeating: "abcdefghijklmnop", count: 2)
-        XCTAssertEqual(ChromeSetup.listing(for: id)?.absoluteString, "https://chromewebstore.google.com/detail/" + id)
+        let store = FixtureServer(host: "chromewebstore.google.com")
+        XCTAssertEqual(ChromeSetup.listing(for: id)?.absoluteString, "\(store.origin)/detail/\(id)")
         let invalid: [String?] = [nil, "", "unpacked", String(id.dropFirst()), id + "a", id.uppercased(),
-                                  String(repeating: "q", count: 32), id + "\n", "https://example.test/" + id]
+                                  String(repeating: "q", count: 32), id + "\n", "\(FixtureServer().origin)/\(id)"]
         for candidate in invalid {
             XCTAssertNil(ChromeSetup.listing(for: candidate))
         }
@@ -146,6 +152,23 @@ final class SharedBrowserTests: XCTestCase {
         XCTAssertNil(model.session)
         XCTAssertTrue(model.canOpen)
         await stub.check(lists: 3, actions: 1, stops: 0)
+    }
+
+    func testReselectingAndRefreshingKeepTheEditedDestinationWithoutOpeningIt() async throws {
+        let stub = SharedBrowserStub()
+        model.show(stub, workspaceReady: true)
+        try await complete()
+        let workspace = try XCTUnwrap(model.target)
+        model.address = "docs/demo.html"
+        model.select(workspace)
+        XCTAssertEqual(model.address, "docs/demo.html")
+        model.reload()
+        try await complete()
+        XCTAssertEqual(model.target, workspace)
+        XCTAssertEqual(model.address, "docs/demo.html")
+        XCTAssertTrue(model.canOpen)
+        XCTAssertNil(model.session)
+        await stub.check(lists: 2, actions: 0, stops: 0)
     }
 
     func testStoppingChromeRemovesSpentShareUntilNextDiscovery() async throws {

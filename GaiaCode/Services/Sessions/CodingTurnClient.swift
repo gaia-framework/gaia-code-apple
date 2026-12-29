@@ -1,10 +1,11 @@
 import Foundation
 import GaiaSDK
 
+typealias CodingTurnOptions = CodeTurnOptions
+
 protocol CodingTurnClient: Sendable {
-    func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
-              capabilities: CodeCapabilities?,
-              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID,
+    func turn(_ session: CodeSession, prompt: String, options: CodingTurnOptions,
+              capabilities: CodeCapabilities, requestId: UUID,
               attachments: [CodeAttachmentFile]) async throws -> CodeSession
     func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
                capabilities: CodeCapabilities, requestId: UUID,
@@ -15,4 +16,13 @@ protocol CodingTurnClient: Sendable {
     func detail(id: String) async throws -> CodeSession
 }
 
-extension CodeSessionsClient: CodingTurnClient {}
+extension CodeSessionsClient: CodingTurnClient {
+    func turn(_ session: CodeSession, prompt: String, options: CodingTurnOptions,
+              capabilities: CodeCapabilities, requestId: UUID,
+              attachments: [CodeAttachmentFile]) async throws -> CodeSession {
+        // The app requires a catalog for every turn. The SDK also accepts an
+        // absent catalog for clients submitting without any overrides.
+        try await turn(session, prompt: prompt, options: options,
+                       capabilities: Optional(capabilities), requestId: requestId, attachments: attachments)
+    }
+}

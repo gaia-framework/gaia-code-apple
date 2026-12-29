@@ -72,7 +72,29 @@ struct FileEditorView: View {
             }
             if !compact { fileHeading }
             if let warning = draft.warning {
-                Text(warning).font(.caption).foregroundStyle(.secondary)
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                    : AnyLayout(HStackLayout())
+                layout {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if draft.canRetry {
+                        Button("Retry") {
+                            finishing = true
+                            Task {
+                                await draft.retry(model)
+                                finishing = false
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(finishing || model.busy)
+                        .accessibilityIdentifier("editor.retry")
+                    }
+                }
+                .padding(10)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
             }
             if let older = draft.older {
                 Text("The file changed. This draft is from an earlier revision. Copy any edits you want to keep.")
@@ -165,7 +187,7 @@ struct FileEditorView: View {
             Text("GAIA saved your file, but couldn’t remove the local draft. Check the draft when you reopen this file.")
         }
         .alert("Couldn’t remove local draft", isPresented: $removalFailed) {
-            Button("Keep editing", role: .cancel) {}
+            Button("Keep editing", role: .cancel) { removalFailed = false }
             Button("Close without deleting", role: .destructive) {
                 finishing = true
                 leave()
@@ -179,7 +201,7 @@ struct FileEditorView: View {
                 finishing = true
                 Task {
                     let comparing = draft.older != nil
-                    if await draft.remove() {
+                    if await draft.remove(allowInteraction: true) {
                         if comparing { finishing = false } else { leave() }
                     } else {
                         finishing = false
@@ -188,7 +210,7 @@ struct FileEditorView: View {
                 }
             }
         }
-        .task { await draft.restore(into: model) }
+        .task { await draft.restore(into: model, reason: .edit) }
         .onChange(of: phase) {
             if phase != .active && (!finishing || model.busy) { draft.checkpoint(model, immediately: true) }
         }

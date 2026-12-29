@@ -21,6 +21,7 @@ struct CodingControls: View {
     @State private var confirmingStop: CodeSession?
     @State private var readingQueue = false
     @State private var keepFailed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var selection: String { model.choice ?? session.model }
     private var hasEdits: Bool { files.hasWork || files.writes.invalidated }
@@ -36,6 +37,10 @@ struct CodingControls: View {
     private var queue: Bool { session.canQueue }
     private var steerable: Bool { catalog.allowsSteer(session) }
     private var steerOnly: Bool { steerable && !queue }
+    private var composerIntent: ComposerIntent {
+        if steerOnly { return .steer }
+        return queue ? .queue : .code
+    }
     private var acceptsMedia: Bool { catalog.offersMedia && !steerOnly }
     private var offersSteer: Bool {
         steerable && !model.stopping && (steerOnly || !model.media.occupied)
@@ -105,11 +110,11 @@ struct CodingControls: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 MessageComposer(draft: $model.draft, focused: $focused, active: true, compact: compact,
-                                intent: steerOnly ? .steer : (queue ? .queue : .code),
+                                intent: composerIntent,
                                 canSend: model.canSend(session, catalog: catalog, hasEdits: hasEdits),
                                 locked: model.busy || model.retry != nil,
                                 modelName: displayName(steerOnly ? session.model : selection), debugging: debugging,
-                                context: session, voice: voice, historyInsertion: model.historyInsertion,
+                                context: session.isActive ? nil : session, voice: voice, historyInsertion: model.historyInsertion,
                                 steer: offersSteer ? { send(steer: true) } : nil, canSteer: canSteer,
                                 media: acceptsMedia || model.media.occupied ? model.media : nil,
                                 mediaKinds: catalog.attachmentKinds(for: selection),
@@ -164,7 +169,7 @@ struct CodingControls: View {
                 guard version == session.version, canDebug else { return }
                 model.setDebug(true, session: session, catalog: catalog)
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { consent = nil }
         } message: { _ in
             Text("The agent can run an isolated copy and share variables, output and page text with \(selection). Changing models turns this off.")
         }
@@ -187,9 +192,8 @@ struct CodingControls: View {
     }
 
     private func sessionPolicy(_ permissions: CodeSession.Permissions) -> some View {
-        let scope = permissions.debug
-            ? (permissions.autoApprove ? "Debugging and Auto" : "Debugging")
-            : "Auto approvals"
+        let debuggingScope = permissions.autoApprove ? "Debugging and Auto" : "Debugging"
+        let scope = permissions.debug ? debuggingScope : "Auto approvals"
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Label("\(scope) · Session", systemImage: "checkmark.shield.fill")
@@ -212,6 +216,15 @@ struct CodingControls: View {
         }
     }
 
+    private func pendingMessage(for document: WorkingDocument) -> String {
+        if !document.canKeepOnDevice {
+            if document.draft.older != nil { return "Compare your edits with the local draft before sending." }
+            return document.draft.warning ?? "Finish reviewing file edits before sending."
+        }
+        if keepFailed { return "Couldn’t protect the draft. Your edits are still open." }
+        return "Resolve file edits or keep a local draft before sending."
+    }
+
     @ViewBuilder private var pendingEdits: some View {
         if files.writes.invalidated {
             Button("Refresh file access", systemImage: "arrow.clockwise") { Task { await refresh() } }
@@ -221,16 +234,19 @@ struct CodingControls: View {
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(keepFailed ? "Couldn’t protect the draft. Your edits are still open."
-                         : "Resolve file edits or keep a local draft before sending.")
+                    Text(pendingMessage(for: document))
                         .font(.callout).foregroundStyle(.secondary)
-                    HStack {
+                        .fixedSize(horizontal: false, vertical: true)
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                        : AnyLayout(HStackLayout())
+                    layout {
                         if catalog.allowsEditing(session) {
                             Button("Review edits") { reopen(document.model.file.path) }
                                 .accessibilityIdentifier("turn.reviewEdits")
                         }
-                        if document.cleanup == nil {
-                            Button("Keep draft on device") {
+                        if document.canKeepOnDevice {
+                            let unlock = document.model.dirty && document.draft.needsUnlock
+                            Button(unlock ? "Unlock and Keep Draft" : "Keep draft on device") {
                                 Task { keepFailed = !(await files.keepOnDevice(document)) }
                             }
                             .accessibilityHint("Close this file without sending the edits to the task.")
@@ -259,9 +275,9 @@ struct CodingControls: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(session.model)
                 Spacer(minLength: 0)
-                if !CodingTurnModel.composerAvailable(session, catalog) {
-                    CodeContextIndicator(session: session) { if !compact { focused = false } }
-                }
+                // The last request belongs to the running model, even if
+                // the composer is set to another model for a follow-up.
+                CodeContextIndicator(session: session) { if !compact { focused = false } }
                 if session.canStop {
                     Button(role: .destructive) {
                         confirmingStop = session
@@ -304,18 +320,20 @@ struct CodingControls: View {
                 let queuedModel = session.queuedModel ?? session.model
                 let effort = session.queuedReasoningEffort.map { " · " + CodeReasoning.level($0).title } ?? ""
                 let name = queuedModel + effort
+                let count = session.queuedAttachments?.count ?? 0
                 Button { readingQueue = true } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Label("Up next · \(displayName(queuedModel))\(effort)", systemImage: "clock")
                                 .font(.subheadline.weight(.medium))
+                                .lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
-                            if let items = session.queuedAttachments, !items.isEmpty {
-                                Label("\(items.count)", systemImage: "paperclip").font(.caption)
+                            if count > 0 {
+                                Label("\(count)", systemImage: "paperclip").font(.caption).fixedSize()
                             }
                             Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
                         }
-                        Text(verbatim: next).lineLimit(3).font(.callout)
+                        Text(verbatim: next).lineLimit(focused || typeSize.isAccessibilitySize ? 1 : 3).font(.callout)
                     }
                     .padding(12)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
@@ -350,9 +368,18 @@ struct CodingControls: View {
                     #endif
                 }
                 .accessibilityLabel(Text("Up next, \(name), \(next)"))
+                .accessibilityValue(queuedAttachmentValue(count))
                 .accessibilityHint("Read the full queued follow-up")
                 .accessibilityIdentifier("turn.queued")
             }
+        }
+    }
+
+    private func queuedAttachmentValue(_ count: Int) -> String {
+        switch count {
+        case 0: ""
+        case 1: "1 attachment"
+        default: "\(count) attachments"
         }
     }
 

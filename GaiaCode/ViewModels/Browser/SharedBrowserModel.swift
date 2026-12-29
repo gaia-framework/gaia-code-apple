@@ -84,7 +84,7 @@ final class SharedBrowserModel {
     }
 
     func select(_ target: CodeBrowserTarget) {
-        guard !busy, session == nil, targets.contains(target), available(target) else { return }
+        guard !busy, session == nil, choice != target.id, targets.contains(target), available(target) else { return }
         choice = target.id
         issue = nil
         address = target.initialAddress ?? ""
@@ -184,7 +184,7 @@ final class SharedBrowserModel {
                 // A host share is single-use. Only a new discovery can offer this desktop again.
                 targets.removeAll { $0.id == session.targetId }
                 selectDefaultIfNeeded()
-                notice = "Chrome sharing stopped. To reconnect, share tabs again in Chrome."
+                notice = "Chrome sharing stopped. To reconnect, share tabs again in Chrome and refresh the list."
             } else if session.kind == "computer" {
                 notice = "Desktop control returned to the original run."
             } else {

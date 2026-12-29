@@ -104,7 +104,8 @@ struct MarkdownPage: Sendable {
               let encoded = url.relativeString.split(separator: "#", maxSplits: 1,
                   omittingEmptySubsequences: false).first,
               !encoded.isEmpty, encoded.utf8.count <= 6_144 else { return nil }
-        let slash = UInt8(ascii: "/")
+        let separator: Unicode.Scalar = "/"
+        let slash = UInt8(ascii: separator)
         var parts = document.utf8.split(separator: slash).dropLast().map { String(decoding: $0, as: UTF8.self) }
         let components = encoded.utf8.split(separator: slash, omittingEmptySubsequences: false)
         for (i, bytes) in components.enumerated() {
@@ -120,7 +121,7 @@ struct MarkdownPage: Sendable {
                   !name.utf8.contains(where: { "/\\:%".utf8.contains($0) }) else { return nil }
             parts.append(name)
         }
-        let path = parts.joined(separator: "/")
+        let path = parts.joined(separator: String(separator))
         guard !path.utf8.elementsEqual(document.utf8), CodeDebugger.validPath(path) else { return nil }
         return path
     }

@@ -6,7 +6,13 @@ import ImageIO
 /// Local data only. No external page, user profile, or microphone is opened.
 struct FixtureSharedBrowser {
     static let enabled = CommandLine.arguments.contains("--fixture-shared-browser")
+    private let siteOrigin: String
 
+    init(host: String = "example.test") {
+        siteOrigin = "https://\(host)"
+    }
+
+    private var awaitingBrowser = CommandLine.arguments.contains("--fixture-awaiting-browser")
     private var version = 0
     private var open = false
     private var agent = false
@@ -27,7 +33,7 @@ struct FixtureSharedBrowser {
     private var targets: [[String: Any]] {
         [
             ["id": "files", "label": "Task files", "kind": "workspace"],
-            ["id": "site", "label": "Private browser", "kind": "private", "origins": ["https://example.test"]],
+            ["id": "site", "label": "Private browser", "kind": "private", "origins": [siteOrigin]],
             ["id": "chrome", "label": "Chrome on the lab PC", "kind": "chrome"],
             ["id": "desktop", "label": "Lab display", "kind": "computer"]
         ]
@@ -36,6 +42,10 @@ struct FixtureSharedBrowser {
     mutating func reply(_ payload: [String: Any]) throws -> [String: Any] {
         guard let op = payload["op"] as? String else { throw URLError(.badURL) }
         if op == "list" {
+            if awaitingBrowser {
+                awaitingBrowser = false
+                return ["targets": []]
+            }
             var response: [String: Any] = ["targets": targets]
             if open { response["session"] = snapshot }
             return response
@@ -47,7 +57,7 @@ struct FixtureSharedBrowser {
             open = true
             alternate = false
             secondTab = target == "chrome"
-            if secondTab { address = "https://example.test" }
+            if secondTab { address = siteOrigin }
             agent = false
             events = []
         } else {

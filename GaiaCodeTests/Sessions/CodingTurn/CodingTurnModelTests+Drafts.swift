@@ -6,7 +6,9 @@ import XCTest
 
 extension CodingTurnModelTests {
     func testTranscriptInsertionKeepsDraftAndSelectionWhenTooLongOrUnavailable() throws {
-        let model = CodingTurnModel(), task = try session(), catalog = try grants()
+        let model = CodingTurnModel()
+        let task = try session()
+        let catalog = try grants()
         let notes = String(repeating: "x", count: CodingTurnModel.limit - 3)
         model.draft = notes
         XCTAssertEqual(model.insertTranscript("📆", from: task, into: task, catalog: catalog), .inserted)
@@ -14,7 +16,7 @@ extension CodingTurnModelTests {
         XCTAssertEqual(model.draft, notes + "\n📆")
         XCTAssertEqual(model.length, CodingTurnModel.limit)
         XCTAssertEqual(model.insertTranscript("A", from: task, into: task, catalog: catalog), .tooLong)
-        let full = try session("running", attempt: "a", pending: "Already queued")
+        let full = try session("running", attempt: "a", controls: .init(pending: "Already queued"))
         XCTAssertEqual(model.insertTranscript("A", from: task, into: full, catalog: catalog), .unavailable)
         let other = try session(id: "other")
         XCTAssertEqual(model.insertTranscript("A", from: task, into: other, catalog: catalog), .unavailable)
@@ -23,7 +25,9 @@ extension CodingTurnModelTests {
     }
 
     func testDraftReusePreservesRawTextAndQuotesEveryReplyLineWithoutSending() throws {
-        let model = CodingTurnModel(), task = try session(), catalog = try grants()
+        let model = CodingTurnModel()
+        let task = try session()
+        let catalog = try grants()
         model.draft = " \n\t"
         let prompt = "  Original\r\n*instruction* 🔎 "
         XCTAssertEqual(model.insert(.reusePrompt(prompt), from: task, into: task, catalog: catalog), .inserted)
@@ -41,7 +45,9 @@ extension CodingTurnModelTests {
     }
 
     func testInsertionCountsUTF16IncludingQuoteAndSeparatorAndNeverTruncates() throws {
-        let model = CodingTurnModel(), task = try session(), catalog = try grants()
+        let model = CodingTurnModel()
+        let task = try session()
+        let catalog = try grants()
         model.draft = String(repeating: "📆", count: 1996)
         let previous = model.draft
         XCTAssertEqual(model.insert(.quoteReply("abc"), from: task, into: task, catalog: catalog), .tooLong)
@@ -56,10 +62,12 @@ extension CodingTurnModelTests {
     }
 
     func testHistoryRequiresSameTaskAndAnEditableOpenQueue() async throws {
-        let model = CodingTurnModel(), task = try session(), catalog = try grants()
+        let model = CodingTurnModel()
+        let task = try session()
+        let catalog = try grants()
         let action = CodeTurnView.DraftAction.reusePrompt("Run tests")
         let running = try session("running", version: 2, attempt: "first")
-        let full = try session("running", version: 3, attempt: "first", pending: "Queued")
+        let full = try session("running", version: 3, attempt: "first", controls: .init(pending: "Queued"))
         model.draft = "Keep this"
         for destination in [try session(id: "another"), try session(target: "elsewhere"), full, try session("stopping")] {
             XCTAssertEqual(model.insert(action, from: task, into: destination, catalog: catalog), .unavailable)

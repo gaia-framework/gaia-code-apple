@@ -1,19 +1,28 @@
 import GaiaSDK
 import SwiftUI
 
-struct CodeSettingsButton: View {
+struct CodeSettingsToolbar: ToolbarContent {
     @Environment(\.codeSpeech) private var speech
     @State private var presented = false
 
-    var body: some View {
+    var body: some ToolbarContent {
         if let speech {
-            Button("Settings", systemImage: "gearshape") { presented = true }
-                .accessibilityIdentifier("code.settings")
-                .keyboardShortcut(",")
-                .disabled(speech.call?.busy == true)
-                .sheet(isPresented: $presented) {
-                    CodeSettingsView(model: speech)
-                }
+            // Expose the button directly to the native toolbar so it gets
+            // the same control metrics as the adjacent sidebar toggle.
+            ToolbarItem {
+                Button("Settings", systemImage: "gearshape") { presented = true }
+                    .accessibilityIdentifier("code.settings")
+                    .help("Settings")
+                    .keyboardShortcut(",")
+                    .disabled(speech.call?.busy == true)
+                    #if os(macOS)
+                    .buttonStyle(.automatic)
+                    .buttonBorderShape(.circle)
+                    #endif
+                    .sheet(isPresented: $presented) {
+                        CodeSettingsView(model: speech)
+                    }
+            }
         }
     }
 }

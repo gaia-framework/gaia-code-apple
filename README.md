@@ -1,5 +1,7 @@
 # GAIA Code for Apple
 
+[![CI](https://github.com/gaia-framework/gaia-code-apple/actions/workflows/apple.yml/badge.svg?branch=main)](https://github.com/gaia-framework/gaia-code-apple/actions/workflows/apple.yml) [![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=gaia-framework_gaia-code-apple&metric=alert_status)](https://sonarcloud.io/dashboard?id=gaia-framework_gaia-code-apple)
+
 GAIA Code is a SwiftUI client for iPhone, iPad and Mac. Pair with a GAIA server to start a coding task, steer an active run, review a diff or continue on another device. You can also open an exported review locally without connecting to a server.
 
 [Build from source](docs/DEVELOPMENT.md) · [Browse the guides](docs/README.md) · [Explore the architecture](docs/ARCHITECTURE.md) · [Release process](docs/RELEASES.md)
@@ -22,7 +24,9 @@ Select the **GaiaCode** scheme and a Mac or simulator. Choose your development t
 
 ## Start a task
 
-1. In GAIA Assistant, open **More → Code** or `/code` on the web. Request a one-time pairing code for the device.
+On iPhone, iPad and Mac, the welcome screen offers **Pair with GAIA** for a connected workspace and **Open offline review** to inspect a saved review locally.
+
+1. In GAIA Assistant on iPhone or iPad, open **More → Code → Pair app**. On the web, choose **Code → Devices → Pair GAIA Code**. Request a one-time pairing code for the device.
 2. In GAIA Code, choose **Pair with GAIA**, enter the issuing server’s HTTPS address ending in `/api/v1`, then enter the code.
 3. Choose **New session**. Check the repository, base branch, host, model and permissions. Start with a small request such as “Read the project overview and explain how to run its tests.”
 4. Follow progress in **Activity**. Answer questions or review tool requests as they arrive. Open **Changes** to inspect the exact revision, files and checks.

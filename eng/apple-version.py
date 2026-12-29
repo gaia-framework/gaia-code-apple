@@ -55,14 +55,7 @@ def calculate(branch, revision, source, head):
         return info
 
 
-def plan(branch, build, source="", head=""):
-    if not re.fullmatch(r"[1-9][0-9]*", build):
-        raise ValueError("The build number must be a positive integer.")
-    sdk = Path("SDK_REVISION").read_text().strip()
-    if not re.fullmatch(SHA, sdk):
-        raise ValueError("SDK_REVISION must contain one complete commit ID.")
-
-    revision = git("rev-parse", "HEAD")
+def validate_branch(branch, revision, source, head):
     if source or head:
         parents = git("show", "-s", "--format=%P", revision).split()
         if (branch != "main" or not re.fullmatch(RELEASE, source)
@@ -73,26 +66,50 @@ def plan(branch, build, source="", head=""):
     if branch.startswith("-") or git("check-ref-format", "--branch", branch) != branch:
         raise ValueError("Invalid build branch.")
 
+
+def validate_version(branch, marketing, version):
+    if not re.fullmatch(VERSION, marketing) or not re.fullmatch(VERSION + r"(?:-[0-9A-Za-z.-]+)?", version):
+        raise ValueError("Unexpected GitVersion output.")
+    if branch == "develop" and not re.fullmatch(VERSION + r"-alpha\.\d+", version, re.ASCII):
+        raise ValueError(f"Expected an alpha build, got {version}.")
+    if candidate := re.fullmatch(RELEASE, branch):
+        if marketing != candidate[1] or not re.fullmatch(VERSION + r"-beta\.\d+", version, re.ASCII):
+            raise ValueError(f"Unexpected candidate {version} for {branch}.")
+
+
+def release_tag(source, revision, marketing, version):
+    if not source:
+        return ""
+    if version != source.split("/")[1] or marketing != version:
+        raise ValueError(f"GitVersion calculated {version} for {source}.")
+    tag = f"apple-v{version}"
+    if git("tag", "--list", tag) and git("rev-parse", f"refs/tags/{tag}^{{commit}}") != revision:
+        raise ValueError(f"{tag} already belongs to another commit.")
+    return tag
+
+
+def plan(branch, build, source="", head=""):
+    if not re.fullmatch(r"[1-9]\d*", build, re.ASCII):
+        raise ValueError("The build number must be a positive integer.")
+    sdk = Path("SDK_REVISION").read_text().strip()
+    if not re.fullmatch(SHA, sdk):
+        raise ValueError("SDK_REVISION must contain one complete commit ID.")
+
+    revision = git("rev-parse", "HEAD")
+    validate_branch(branch, revision, source, head)
     info = calculate(branch, revision, source, head)
     marketing = info["MajorMinorPatch"]
     version = info["SemVer"]
-    if not re.fullmatch(VERSION, marketing) or not re.fullmatch(VERSION + r"(?:-[0-9A-Za-z.-]+)?", version):
-        raise ValueError("Unexpected GitVersion output.")
-    if branch == "develop" and not re.fullmatch(VERSION + r"-alpha\.[0-9]+", version):
-        raise ValueError(f"Expected an alpha build, got {version}.")
-    if candidate := re.fullmatch(RELEASE, branch):
-        if marketing != candidate[1] or not re.fullmatch(VERSION + r"-beta\.[0-9]+", version):
-            raise ValueError(f"Unexpected candidate {version} for {branch}.")
-
-    tag = ""
-    if source:
-        if version != source.split("/")[1] or marketing != version:
-            raise ValueError(f"GitVersion calculated {version} for {source}.")
-        tag = f"apple-v{version}"
-        if git("tag", "--list", tag) and git("rev-parse", f"refs/tags/{tag}^{{commit}}") != revision:
-            raise ValueError(f"{tag} already belongs to another commit.")
-
-    return dict(revision=revision, sdk=sdk, version=version, marketing=marketing, build=build, tag=tag)
+    validate_version(branch, marketing, version)
+    tag = release_tag(source, revision, marketing, version)
+    return {
+        "revision": revision,
+        "sdk": sdk,
+        "version": version,
+        "marketing": marketing,
+        "build": build,
+        "tag": tag,
+    }
 
 
 if __name__ == "__main__":

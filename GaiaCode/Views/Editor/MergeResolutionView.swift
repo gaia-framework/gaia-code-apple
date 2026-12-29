@@ -45,6 +45,12 @@ struct MergeResolutionView: View {
         !busy && !unconfirmed && !expired && original != nil && preview.canSave(resolution)
     }
 
+    private var saveRestriction: LocalizedStringKey {
+        if resolution.utf8.elementsEqual(preview.ours.utf8) { return "No change to the current file." }
+        if resolution.utf8.count > 256 * 1024 { return "Resolutions must fit within 256 KB." }
+        return "Resolve every conflict marker before saving."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: preview.path).font(.headline.monospaced()).lineLimit(2).truncationMode(.middle)
@@ -86,12 +92,7 @@ struct MergeResolutionView: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("merge.conflict")
             } else if original != nil && !canSave && !busy {
-                Text(
-                    resolution.utf8.elementsEqual(preview.ours.utf8)
-                        ? "No change to the current file."
-                        : resolution.utf8.count > 256 * 1024
-                            ? "Resolutions must fit within 256 KB." : "Resolve every conflict marker before saving."
-                ).foregroundStyle(.secondary).font(.callout)
+                Text(saveRestriction).foregroundStyle(.secondary).font(.callout)
             }
             if original != nil {
                 GeometryReader { area in

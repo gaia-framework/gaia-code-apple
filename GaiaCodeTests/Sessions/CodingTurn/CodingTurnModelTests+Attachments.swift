@@ -30,7 +30,7 @@ extension CodingTurnModelTests {
         let model = CodingTurnModel()
         let api = TurnFixture()
         let catalog = try grants(steering: true)
-        let active = try session("running", attempt: "a", steerable: true)
+        let active = try session("running", attempt: "a", controls: .init(steerable: true))
         let chart = try CodeAttachmentFile(name: "Chart.png", mimeType: "image/png", data: Data([1]))
         model.draft = "Explain this chart."
         try model.media.append([chart], kinds: [.image])
@@ -45,7 +45,7 @@ extension CodingTurnModelTests {
         XCTAssertEqual(model.media.ids, [chart.id])
         XCTAssertEqual(model.draft, "Explain this chart.")
         let retry = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, replay: true))
-        api.result = .success(try session("running", version: 2, attempt: "a", pending: first.prompt))
+        api.result = .success(try session("running", version: 2, attempt: "a", controls: .init(pending: first.prompt)))
         await model.submit(retry, using: api, catalog: catalog)
 
         XCTAssertEqual(api.calls.map(\.route), ["queue", "queue"])

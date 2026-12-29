@@ -13,7 +13,8 @@ extension CodingTurnModelTests {
                         try session("stopping", version: 4, attempt: "two", target: "café"),
                         try session("stopped", version: 4, attempt: "one", target: "cafe\u{301}"),
                         try session("stopped", version: 4, attempt: "one", target: "café", id: "other")] {
-            let model = CodingTurnModel(), api = TurnFixture()
+            let model = CodingTurnModel()
+            let api = TurnFixture()
             api.result = .success(invalid)
             await model.stop(running, using: api, catalog: catalog)
             XCTAssertEqual(api.calls.count, 1)
@@ -24,7 +25,9 @@ extension CodingTurnModelTests {
     }
 
     func testStopWarningIgnoresStaleOrUnidentifiedUpdates() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
         let running = try session("running", version: 3, attempt: "first")
         model.draft = "Preserve this"
         await model.stop(running, using: api, catalog: catalog)
@@ -43,7 +46,9 @@ extension CodingTurnModelTests {
     }
 
     func testStopAndRefreshDoNotReplaceQueueRetryExplanation() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
         let running = try session("running", version: 3, attempt: "first")
         model.draft = "Check the date"
         let queued = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false))
@@ -59,7 +64,9 @@ extension CodingTurnModelTests {
     }
 
     func testStopWarningReplacesOldDenialAndEndsWithANewTurn() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
         let running = try session("running", version: 3, attempt: "first")
         model.draft = "Check the date"
         let queued = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false))
@@ -80,7 +87,9 @@ extension CodingTurnModelTests {
     }
 
     func testStopRetryMayReturnANewerAttemptWithoutStoppingIt() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
         let running = try session("running", version: 3, attempt: "one")
         await model.stop(running, using: api, catalog: catalog)
         api.result = .success(try session("running", version: 7, attempt: "two"))
@@ -92,8 +101,10 @@ extension CodingTurnModelTests {
     }
 
     func testUnconfirmedStopReusesKeyAndRetainsDraft() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
-        let running = try session("running", version: 3, attempt: "first", pending: "Next")
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
+        let running = try session("running", version: 3, attempt: "first", controls: .init(pending: "Next"))
         model.draft = "Keep my draft"
         await model.stop(try session(), using: api, catalog: catalog)
         await model.stop(running, using: api, catalog: try grants(create: false))
@@ -112,7 +123,7 @@ extension CodingTurnModelTests {
     }
 
     func testLostStopReplyRecoversByReadingOnceWithoutResending() async throws {
-        let running = try session("running", version: 3, attempt: "one", pending: "Next")
+        let running = try session("running", version: 3, attempt: "one", controls: .init(pending: "Next"))
         let catalog = try grants()
         for state in ["stopping", "stopped", "review", "failed"] {
             let model = CodingTurnModel()
@@ -131,7 +142,9 @@ extension CodingTurnModelTests {
     }
 
     func testDelayedStopObservationAndRetryPreserveTheNextRun() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
         let running = try session("running", version: 3, attempt: "one")
         api.latest = try session("running", version: 4, attempt: "one")
         await model.stop(running, using: api, catalog: catalog)
@@ -153,7 +166,9 @@ extension CodingTurnModelTests {
     }
 
     func testPollCanSettleStopWhileTheResponseIsInFlight() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
         let stopped = try session("stopped", version: 5, attempt: "one")
         api.onStop = {
             XCTAssertTrue(model.stopping)
@@ -173,7 +188,7 @@ extension CodingTurnModelTests {
 
         for changed in [
             try session("running", version: 4, attempt: "cafe\u{301}"),
-            try session("running", version: 4, attempt: "café", pending: "Other work"),
+            try session("running", version: 4, attempt: "café", controls: .init(pending: "Other work")),
             try session("running", version: 4, attempt: "café", target: "other"),
             try session("stopping", version: 4, attempt: "café")
         ] {

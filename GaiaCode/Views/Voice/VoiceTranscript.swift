@@ -120,7 +120,7 @@ struct VoiceTranscript: View {
 
     private func pageLink(earlier: Bool) -> some View {
         Button {
-            if let id = call.sessionID { speech.stop(for: id) }
+            speech.stopTranscript(for: call.sessionID, messages: call.savedRows)
             if let edge = earlier ? call.savedRows.first : call.savedRows.last {
                 selected = .containing(edge.id)
             }
@@ -164,11 +164,7 @@ struct VoiceTranscript: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onDisappear {
-            guard case let .clip(sessionID, messageID) = speech.playback,
-                  sessionID == call.sessionID, messages.contains(where: { $0.id == messageID }) else { return }
-            speech.stop(for: sessionID)
-        }
+        .onDisappear { speech.stopTranscript(for: call.sessionID, messages: messages) }
     }
 
     private func entries(_ messages: ArraySlice<CodeSpeech.Message>) -> some View {
@@ -176,8 +172,9 @@ struct VoiceTranscript: View {
             let outgoing = row.speaker == "user"
             VStack(alignment: outgoing ? .trailing : .leading, spacing: 5) {
                 metadata(at: row.at, alignment: outgoing ? .trailing : .leading) {
-                    Label(row.receipt ? "Task status" : (row.speaker == "user" ? "You" : "Voice assistant"),
-                          systemImage: row.receipt ? "terminal" : (row.speaker == "user" ? "mic" : "waveform"))
+                    let speaker: LocalizedStringKey = outgoing ? "You" : "Voice assistant"
+                    let icon = outgoing ? "mic" : "waveform"
+                    Label(row.receipt ? "Task status" : speaker, systemImage: row.receipt ? "terminal" : icon)
                         .fontWeight(.semibold)
                 }
                 .font(.caption)

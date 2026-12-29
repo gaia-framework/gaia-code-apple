@@ -92,6 +92,30 @@ struct SessionBrowser: View {
         }
     }
 
+    private var sessionOptions: some View {
+        Menu("Session options", systemImage: "ellipsis") {
+            if !model.renewalRequired, let expiration = workspace.expiration {
+                Text("Access until \(expiration.formatted(date: .abbreviated, time: .shortened))")
+            }
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
+                .keyboardShortcut("r")
+            Divider()
+            Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                confirmLogout = true
+            }
+            .disabled(model.renewalRequired)
+        }
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        #endif
+        .confirmationDialog(
+            "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
+            titleVisibility: .visible
+        ) {
+            Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+        }
+    }
+
     private var sidebar: some View {
         Group {
             #if os(macOS)
@@ -125,30 +149,10 @@ struct SessionBrowser: View {
         .navigationSplitViewColumnWidth(min: 256, ideal: 282, max: 360)
         .navigationTitle("GAIA Code")
         .refreshable { await load() }
-        .toolbar {
-            CodeSettingsButton()
-            Menu("Session options", systemImage: "ellipsis") {
-                if !model.renewalRequired, let expiration = workspace.expiration {
-                    Text("Access until \(expiration.formatted(date: .abbreviated, time: .shortened))")
-                }
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
-                    .keyboardShortcut("r")
-                Divider()
-                Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    confirmLogout = true
-                }
-                .disabled(model.renewalRequired)
-            }
-            #if os(macOS)
-            .menuIndicator(.hidden)
-            #endif
-            .confirmationDialog(
-                "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
-                titleVisibility: .visible
-            ) {
-                Button("Disconnect", role: .destructive) { Task { await disconnect() } }
-            }
-        }
+        .toolbar { CodeSettingsToolbar() }
+        #if os(iOS)
+        .toolbar { sessionOptions }
+        #endif
         #if os(macOS)
         .toolbar {
             if #available(macOS 26, *), visibility != .detailOnly {
@@ -287,6 +291,12 @@ struct SessionBrowser: View {
                             ToolbarItem(placement: .topBarLeading) { sidebarButton }
                         }
                     }
+                    #else
+                    // The compact sidebar only has room for Settings and its
+                    // toggle. Keep session actions accessible when it closes.
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) { sessionOptions }
+                    }
                     #endif
                 }
                 .navigationSplitViewStyle(.balanced)
@@ -338,7 +348,7 @@ struct SessionBrowser: View {
             .background { SessionInteractionObserver(model: model) }
             .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
             .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
-                Button("Keep working", role: .cancel) {}
+                Button("Keep working", role: .cancel) { confirmUnprotected = false }
                 Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
             } message: {
                 Text("A file is still saving or its draft couldn’t be protected. Wait for saving to finish or copy your changes before disconnecting.")
@@ -419,13 +429,13 @@ private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         weak var model: SessionBrowserViewModel?
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
             model?.recordInteraction()
             return false
         }
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
         let observer = UITapGestureRecognizer()

@@ -11,7 +11,9 @@ final class BrowserFrameTests: XCTestCase {
         let frame = await BrowserFrame.decode(try evidence(FixtureSharedBrowser.image))
         XCTAssertEqual(frame?.width, 640)
         XCTAssertEqual(frame?.height, 480)
-        for invalid in ["https://example.invalid/image.jpg", "/9j/", "/9j/" + String(repeating: "A", count: 499_996)] {
+        let url = FixtureServer(host: "example.invalid").origin + "/image.jpg"
+        let marker = Data([0xFF, 0xD8, 0xFF]).base64EncodedString()
+        for invalid in [url, marker, marker + String(repeating: "A", count: 499_996)] {
             let image = await BrowserFrame.decode(try evidence(invalid))
             XCTAssertNil(image)
         }

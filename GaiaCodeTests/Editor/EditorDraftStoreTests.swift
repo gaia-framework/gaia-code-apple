@@ -6,13 +6,13 @@ import XCTest
 @testable import GaiaCode
 
 final class EditorDraftStoreTests: XCTestCase {
-    private func scope(server: String = "https://example.test", authority: String = "account-a",
+    private func scope(server: String = FixtureServer().origin, authority: String = "account-a",
                        id: String = "session", target: String = "example", path: String = "README") throws -> EditorDraftScope {
         try fixture(server: server, authority: authority, id: id, target: target, path: path).scope
     }
 
-    private func fixture(server: String = "https://example.test", authority: String = "account-a",
-                         id: String = "session", target: String = "example", path: String = "README") throws
+    func fixture(server: String = FixtureServer().origin, authority: String = "account-a",
+                 id: String = "session", target: String = "example", path: String = "README") throws
         -> (scope: EditorDraftScope, session: CodeSession, file: CodeFile) {
         let decoder = JSONDecoder()
         let catalog = try decoder.decode(CodeCapabilities.self, from: Data("""
@@ -47,16 +47,26 @@ final class EditorDraftStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let context = try scope(id: testID)
         let draft = EditorDraft(id: UUID(), review: "one", revision: "first", text: "Mac draft fixture")
-        try await EditorDraftStore(directory: directory).replace(context, previous: nil, with: draft)
-        let reopened = EditorDraftStore(directory: directory)
-        let restored = try await reopened.read(context)
+        let items = DraftKey.Keychain(service: "gaia-draft-test-" + testID)
+        defer {
+            SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: items.service,
+                kSecUseDataProtectionKeychain as String: true
+            ] as CFDictionary)
+        }
+        let store = EditorDraftStore(directory: directory, items: items)
+        try await store.prepareForEditing()
+        try await store.replace(context, previous: nil, with: draft)
+        let reopened = EditorDraftStore(directory: directory, items: items)
+        let restored = try await reopened.read(context, allowInteraction: true)
         XCTAssertEqual(restored?.text, draft.text)
         try await reopened.replace(context, previous: draft.id, with: nil)
         let removed = try await reopened.read(context)
         XCTAssertNil(removed)
 
         let profile = try XCTUnwrap(DebuggerPreferences.Scope(
-            server: "https://example.test", authority: "qa", session: testID))
+            server: FixtureServer().origin, authority: "qa", session: testID))
         var launch = DebuggerDraft()
         launch.path = "src/example.js"
         let preferences = DebuggerPreferences()
@@ -90,7 +100,7 @@ final class EditorDraftStoreTests: XCTestCase {
         let reopened = EditorDraftStore(directory: dir, key: { _ in key })
         let recovered = try await reopened.read(context)
         XCTAssertEqual(recovered?.text, draft.text)
-        for other in try [scope(server: "https://another.test"), scope(authority: "account-b"),
+        for other in try [scope(server: FixtureServer(host: "another.test").origin), scope(authority: "account-b"),
                           scope(id: "other"), scope(target: "other"), scope(path: "other")] {
             let hidden = try await reopened.read(other)
             XCTAssertNil(hidden)
@@ -98,7 +108,10 @@ final class EditorDraftStoreTests: XCTestCase {
         do {
             try await reopened.replace(context, previous: nil, with: nil)
             XCTFail("A second window must not discard the original draft")
-        } catch EditorDraftStore.Failure.conflict {}
+        } catch EditorDraftStore.Failure.conflict {
+            let preserved = try await reopened.read(context)
+            XCTAssertEqual(preserved?.id, draft.id)
+        }
         try await reopened.replace(context, previous: draft.id, with: nil)
         let removed = try await reopened.read(context)
         XCTAssertNil(removed)
@@ -109,7 +122,8 @@ final class EditorDraftStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let key = SymmetricKey(size: .bits256)
         let store = EditorDraftStore(directory: dir, key: { _ in key })
-        let a = try fixture(path: "a/README.md"), b = try fixture(path: "b/README.md")
+        let a = try fixture(path: "a/README.md")
+        let b = try fixture(path: "b/README.md")
         let first = FileEditorViewModel(snapshot: a.session, file: a.file)
         let second = FileEditorViewModel(snapshot: b.session, file: b.file)
         let draftA = EditorDraftViewModel(scope: a.scope, store: store)
@@ -165,6 +179,7 @@ final class EditorDraftStoreTests: XCTestCase {
         let stale = await local.flush(editor)
         XCTAssertFalse(stale || local.saved)
         XCTAssertEqual(local.issue, .conflict)
+        XCTAssertFalse(local.canRetry)
         let discarded = await local.remove()
         XCTAssertFalse(discarded)
         await local.retry(editor)
@@ -174,6 +189,7 @@ final class EditorDraftStoreTests: XCTestCase {
         try await store.replace(f.scope, previous: other.id, with: nil)
         await local.retry(editor)
         XCTAssertEqual(local.issue, .missingDraft)
+        XCTAssertFalse(local.canRetry)
         let missing = try await store.read(f.scope)
         XCTAssertNil(missing)
     }

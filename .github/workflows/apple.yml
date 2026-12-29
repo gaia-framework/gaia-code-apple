@@ -33,6 +33,7 @@ jobs:
       marketing: ${{ steps.version.outputs.marketing }}
       build: ${{ steps.version.outputs.build }}
       tag: ${{ steps.version.outputs.tag }}
+      sign: ${{ steps.distribution.outputs.sign }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +44,9 @@ jobs:
         run: |
           dotnet tool install GitVersion.Tool --version 6.8.0 --tool-path "$RUNNER_TEMP/gitversion"
           GITVERSION_EXE="$RUNNER_TEMP/gitversion/dotnet-gitversion" python3 eng/test-apple-version.py
+          python3 eng/test-macos-release.py
+          bash -n scripts/sign-macos.sh
+          bash -n scripts/package-macos.sh
       - name: Plan app version and pinned Swift SDK
         id: version
         env:
@@ -59,6 +63,17 @@ jobs:
           else
             python3 eng/apple-version.py --branch "$GITHUB_REF_NAME" --build "$GITHUB_RUN_NUMBER"
           fi
+      - name: Select distribution for this release
+        id: distribution
+        if: steps.version.outputs.tag != ''
+        env:
+          ENABLED: ${{ vars.GAIA_MACOS_SIGNING_ENABLED }}
+        run: |
+          case "$ENABLED" in
+            true) echo 'sign=true' >> "$GITHUB_OUTPUT" ;;
+            false|'') echo 'sign=false' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'GAIA_MACOS_SIGNING_ENABLED must be true or false' >&2; exit 1 ;;
+          esac
 
   build:
     name: Build and test Apple clients
@@ -101,14 +116,85 @@ jobs:
             ${{ runner.temp }}/gaia-code-results/*.xcresult
           retention-days: 7
 
-  release:
+  sign-macos:
     needs: [plan, build]
     if: >-
       github.repository == 'gaia-framework/gaia-code-apple' &&
       github.event_name == 'pull_request' && github.event.action == 'closed' &&
       github.event.pull_request.merged && github.base_ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.repository.fork && needs.plan.outputs.tag != ''
+      !github.event.repository.fork && needs.plan.outputs.tag != '' &&
+      needs.plan.outputs.sign == 'true'
+    runs-on: macos-15
+    environment: macos-signing
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.sign.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: gaia-code-apple
+          ref: ${{ needs.plan.outputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gaia-framework/gaia-ios
+          path: ios
+          ref: ${{ needs.plan.outputs.sdk }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '26.3'
+      - name: Verify release source before importing credentials
+        working-directory: gaia-code-apple
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          SDK: ${{ needs.plan.outputs.sdk }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.marketing }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$MERGE_SHA"
+          git merge-base --is-ancestor "$MERGE_SHA" refs/remotes/origin/main
+          test "$(git -C ../ios rev-parse HEAD)" = "$SDK"
+          test "$(cat SDK_REVISION)" = "$SDK"
+          test "$TAG" = "apple-v$VERSION"
+      - name: Sign the Mac app, notarize and verify its installer
+        id: sign
+        working-directory: gaia-code-apple
+        env:
+          VERSION: ${{ needs.plan.outputs.marketing }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          GAIA_TEAM_ID: ${{ vars.GAIA_TEAM_ID }}
+          GAIA_INSTALLER_IDENTITY: ${{ vars.GAIA_INSTALLER_IDENTITY }}
+          GAIA_MACOS_CERTIFICATES: ${{ secrets.GAIA_MACOS_CERTIFICATES }}
+          GAIA_MACOS_PASSWORD: ${{ secrets.GAIA_MACOS_PASSWORD }}
+          GAIA_MACOS_PROFILE: ${{ secrets.GAIA_MACOS_PROFILE }}
+          GAIA_NOTARY_KEY: ${{ secrets.GAIA_NOTARY_KEY }}
+          GAIA_NOTARY_KEY_ID: ${{ secrets.GAIA_NOTARY_KEY_ID }}
+          GAIA_NOTARY_ISSUER: ${{ secrets.GAIA_NOTARY_ISSUER }}
+        run: bash scripts/sign-macos.sh "$VERSION" "$BUILD"
+      - name: Stage only the verified installer and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: macos-${{ needs.plan.outputs.tag }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macos-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [plan, build, sign-macos]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' &&
+      github.repository == 'gaia-framework/gaia-code-apple' &&
+      github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.merged && github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.repository.fork && needs.plan.outputs.tag != '' &&
+      ((needs.plan.outputs.sign == 'false' && needs.sign-macos.result == 'skipped') ||
+       (needs.plan.outputs.sign == 'true' && needs.sign-macos.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -119,12 +205,31 @@ jobs:
     env:
       REVISION: ${{ needs.plan.outputs.revision }}
       TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.marketing }}
+      DIGEST: ${{ needs.sign-macos.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.REVISION }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Require a signing receipt
+        if: needs.plan.outputs.sign == 'true'
+        env:
+          ARTIFACT_ID: ${{ needs.sign-macos.outputs.artifact }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]] || exit 1
+      - name: Download the installer from the approved signing job
+        if: needs.plan.outputs.sign == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign-macos.outputs.artifact }}
+          merge-multiple: true
+          path: macos-release
+      - name: Check release assets before tagging
+        if: needs.plan.outputs.sign == 'true'
+        run: python3 eng/macos-release.py assets macos-release "$TAG" "$VERSION" "$DIGEST"
       - name: Claim only the tested release commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -152,9 +257,21 @@ jobs:
             [Swift SDK source](https://github.com/gaia-framework/gaia-ios/tree/${{ needs.plan.outputs.sdk }})
           generateReleaseNotes: true
           skipIfReleaseExists: true
+          immutableCreate: true
+          replacesArtifacts: false
+          artifactErrorsFailBuild: true
+          artifacts: ${{ needs.plan.outputs.sign == 'true' && 'macos-release/*.pkg,macos-release/*.sha256' || '' }}
+      - name: Verify the published installer and checksum
+        if: needs.plan.outputs.sign == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --dir "$RUNNER_TEMP/published"
+          python3 eng/macos-release.py assets "$RUNNER_TEMP/published" "$TAG" "$VERSION" "$DIGEST"
 
   sync-main-to-develop:
     needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     permissions:
       contents: write
       pull-requests: write
