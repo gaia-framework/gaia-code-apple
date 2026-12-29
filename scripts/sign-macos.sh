@@ -69,7 +69,10 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode -configuration Release \
 
 app="$work/build/Build/Products/Release/GaiaCode.app"
 python3 eng/macos-release.py app "$app/Contents/Info.plist" "$1" "$2"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/GaiaCode"
+# Some Xcode versions parse the second architecture as another input file.
+for arch in arm64 x86_64; do
+    lipo "$app/Contents/MacOS/GaiaCode" -verify_arch "$arch"
+done
 out="$RUNNER_TEMP/macos-release"
 mkdir "$out"
 package="GaiaCode-$1-macOS.pkg"
