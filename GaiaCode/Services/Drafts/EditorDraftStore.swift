@@ -28,8 +28,8 @@ enum DraftRecoveryIssue: Error, Equatable {
     var message: String {
         switch self {
         case .noScope: "Draft recovery is unavailable for this server."
-        case .locked: "Unlock this device and choose Retry to protect your draft."
-        case .authentication: "Choose Retry to authenticate and protect drafts on this device."
+        case .locked: "Autosave paused. Unlock this device and choose Retry."
+        case .authentication: "Autosave paused. Choose Retry to unlock local drafts."
         case .missingEntitlement: "This build lacks Keychain access. Retry with a correctly signed build."
         case .missingKey: "The original draft key is unavailable. The encrypted draft was left intact."
         case .missingDraft: "The saved draft is missing. Copy your edits before closing."

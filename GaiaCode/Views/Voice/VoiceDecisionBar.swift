@@ -4,26 +4,39 @@ import SwiftUI
 /// This view observes the current transport. Dismissing it never ends a call.
 struct VoiceDecisionBar: View {
     let call: VoiceCallModel
+    var prefix = "voice.sheet"
 
     var body: some View {
         if call.busy {
-            HStack(spacing: 6) {
-                CallStatus(call: call)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                CallActions(call: call, prefix: "voice.sheet")
-                    .buttonStyle(.bordered)
-                    #if os(iOS)
-                    .controlSize(.large)
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                    #endif
-                    .buttonBorderShape(.circle)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    CallStatus(call: call).fixedSize()
+                    Spacer(minLength: 0)
+                    actions
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    CallStatus(call: call).fixedSize(horizontal: false, vertical: true)
+                    actions.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 5)
             .background(.bar)
             .overlay(alignment: .bottom) { Divider() }
         }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 6) {
+            CallActions(call: call, prefix: prefix)
+        }
+        .buttonStyle(.bordered)
+        #if os(iOS)
+        .controlSize(.large)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        #endif
+        .buttonBorderShape(.circle)
+        .fixedSize()
     }
 }
 

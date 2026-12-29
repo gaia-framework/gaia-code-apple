@@ -87,6 +87,120 @@ extension EditorDraftStoreTests {
         XCTAssertEqual(try Data(contentsOf: url), bytes)
     }
 
+    @MainActor
+    func testRetryAfterCanceledEditProtectsTextTypedWhileLocked() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let f = try fixture()
+        let items = Items()
+        items.state.withLock { $0.cancel = true }
+        let store = EditorDraftStore(directory: directory, items: items)
+        let model = FileEditorViewModel(snapshot: f.session, file: f.file)
+        let draft = EditorDraftViewModel(scope: f.scope, store: store)
+        await draft.restore(into: model)
+        await draft.prepareForEditing(model)
+        XCTAssertEqual(draft.issue, .authentication)
+
+        let edits = "Typed before retry"
+        model.text = edits
+        let savedWhileLocked = await draft.flush(model)
+        XCTAssertFalse(savedWhileLocked)
+        XCTAssertFalse(draft.saved)
+        XCTAssertEqual(items.state.withLock { $0.prompts }, 1)
+
+        XCTAssertTrue(draft.needsUnlock)
+        items.state.withLock { $0.cancel = false }
+        let kept = await draft.keepDraft(model)
+        XCTAssertTrue(kept)
+        XCTAssertFalse(draft.needsUnlock)
+        XCTAssertEqual(model.text, edits)
+        XCTAssertNil(draft.issue)
+        XCTAssertTrue(draft.saved)
+        let flushed = await draft.flush(model)
+        XCTAssertTrue(flushed)
+        let restored = try await store.read(f.scope)
+        XCTAssertEqual(restored?.text, edits)
+        XCTAssertEqual(items.state.withLock { $0.prompts }, 2)
+    }
+
+    #if DEBUG
+    @MainActor
+    func testKeepFromComposerUnlocksSuspendedEditsOnlyOnExplicitRetry() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let items = Items()
+        items.state.withLock { $0.cancel = true }
+        let store = EditorDraftStore(directory: directory, items: items)
+        let workspace = DocumentsPreview.fixtureWorkspace()
+        let catalog = try await workspace.sessions.capabilities()
+        let session = try await workspace.sessions.detail(id: "calendar")
+        let files = SessionFiles(draftStore: store)
+        defer { files.invalidate() }
+        let path = FilePath("Example.swift")
+        files.open(path.value)
+        await files.load(path, workspace: workspace, catalog: catalog, session: session, refreshID: UUID())
+        let document = try XCTUnwrap(files.current)
+        let scope = try XCTUnwrap(document.draft.scope)
+        await document.draft.prepareForEditing(document.model)
+        XCTAssertTrue(document.draft.needsUnlock)
+        document.model.text += " Retain suspended text"
+        let expected = document.model.text
+        files.suspend()
+        XCTAssertTrue(document.draft.canRetry)
+        XCTAssertTrue(document.canKeepOnDevice)
+        document.cleanup = .discarded
+        XCTAssertFalse(document.canKeepOnDevice)
+        XCTAssertFalse(document.canSaveOnClose)
+        document.cleanup = nil
+        let denied = await files.keepOnDevice(document)
+        XCTAssertFalse(denied)
+        XCTAssertTrue(files.pendingEdit === document)
+        items.state.withLock { $0.cancel = false }
+        let kept = await files.keepOnDevice(document)
+        XCTAssertTrue(kept)
+        XCTAssertNil(files.pendingEdit)
+        let stored = try await store.read(scope)
+        XCTAssertEqual(stored?.text, expected)
+        XCTAssertNil(files.writes.receipt)
+    }
+    #endif
+
+    @MainActor
+    func testCleanupAfterCanceledRestorePreservesUnseenDraft() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let f = try fixture()
+        let items = Items()
+        let original = EditorDraft(id: UUID(), review: "one", revision: "first", text: "Previous draft")
+        let writer = EditorDraftStore(directory: directory, items: items)
+        try await writer.prepareForEditing()
+        try await writer.replace(f.scope, previous: nil, with: original)
+
+        let reopened = EditorDraftStore(directory: directory, items: items)
+        let model = FileEditorViewModel(snapshot: f.session, file: f.file)
+        let draft = EditorDraftViewModel(scope: f.scope, store: reopened)
+        items.state.withLock { $0.cancel = true }
+        await draft.restore(into: model)
+        XCTAssertEqual(draft.issue, .authentication)
+        XCTAssertEqual(model.text, f.file.content)
+        model.text = "New edits"
+
+        items.state.withLock { $0.cancel = false }
+        let removed = await draft.remove()
+        XCTAssertFalse(removed)
+        XCTAssertEqual(draft.issue, .locked)
+        XCTAssertEqual(items.state.withLock { $0.prompts }, 2)
+        let retried = await draft.remove(allowInteraction: true)
+        XCTAssertFalse(retried)
+        XCTAssertEqual(draft.issue, .conflict)
+        XCTAssertTrue(draft.cleanupBlocked)
+        XCTAssertEqual(items.state.withLock { $0.prompts }, 3)
+        XCTAssertEqual(model.text, "New edits")
+        let retained = try await reopened.read(f.scope)
+        XCTAssertEqual(retained?.id, original.id)
+        XCTAssertEqual(retained?.text, original.text)
+    }
+
     func testDifferentKeysDoNotAllowDeletingEitherCopy() {
         let items = Items()
         let original = SymmetricKey(size: .bits256)

@@ -100,12 +100,14 @@ struct BrowserSurface: View {
 struct BrowserInputBar: View {
     let page: CodeBrowserSession
     @Bindable var model: SharedBrowserModel
+    let typing: FocusState<Bool>.Binding
 
     var body: some View {
         HStack(spacing: 6) {
             if page.allows("text") {
                 TextField(page.kind == "computer" ? "Type on desktop" : "Type into page", text: $model.input)
                     .textFieldStyle(.roundedBorder)
+                    .focused(typing)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -114,12 +116,25 @@ struct BrowserInputBar: View {
                     .disabled(model.stale)
                     .accessibilityIdentifier("sharedBrowser.text")
                     .onSubmit { if canSend { send() } }
-                Button("Send text", systemImage: "arrow.up.circle.fill", action: send)
-                    .labelStyle(.iconOnly)
-                    .font(.title2)
-                    .disabled(!canSend)
-                    .help("Send text to the selected field")
-                    .accessibilityIdentifier("sharedBrowser.send")
+                #if os(iOS)
+                if typing.wrappedValue {
+                    Button { typing.wrappedValue = false } label: {
+                        Label("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down")
+                            .labelStyle(.iconOnly)
+                            .browserControlTarget()
+                    }
+                    .accessibilityIdentifier("sharedBrowser.dismissKeyboard")
+                }
+                #endif
+                Button(action: send) {
+                    Label("Send text", systemImage: "arrow.up.circle.fill")
+                        .labelStyle(.iconOnly)
+                        .font(.title2)
+                        .browserControlTarget()
+                }
+                .disabled(!canSend)
+                .help("Send text to the selected field")
+                .accessibilityIdentifier("sharedBrowser.send")
             }
             if page.allows("key") || page.allows("scroll") {
                 Menu {
@@ -137,8 +152,9 @@ struct BrowserInputBar: View {
                     }
                 } label: {
                     Label(page.kind == "computer" ? "Desktop controls" : "Page controls", systemImage: "keyboard")
+                        .labelStyle(.iconOnly)
+                        .browserControlTarget()
                 }
-                .labelStyle(.iconOnly)
                 .disabled(model.busy || model.stale)
                 .accessibilityIdentifier("sharedBrowser.keyboard")
             }

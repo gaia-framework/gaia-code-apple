@@ -7,6 +7,7 @@ final class QuestionSheetUITests: XCTestCase {
     private func press(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
         #if os(macOS)
+        if app.state != .runningForeground { app.activate() }
         button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         #else
         XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
@@ -124,7 +125,10 @@ final class QuestionSheetUITests: XCTestCase {
         let send = app.buttons["code.question.send"]
         let close = app.buttons["code.question.close"]
         XCTAssertFalse(send.isEnabled)
-        XCTAssertTrue(close.isHittable)
+        #if os(macOS)
+        if app.state != .runningForeground { app.activate() }
+        #endif
+        XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 8))
         capture("Empty")
         press(app.buttons["Local time"])
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
@@ -182,7 +186,7 @@ final class QuestionSheetUITests: XCTestCase {
     }
 
     #if os(iOS)
-    func testKeyboardAndReplySurviveRotation() {
+    func testKeyboardAndReplySurviveRotation() async throws {
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
         launch()
@@ -194,13 +198,22 @@ final class QuestionSheetUITests: XCTestCase {
         let send = app.buttons["code.question.send"]
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertTrue(app.buttons["code.question.close"].isHittable)
-        capture("LandscapeReply")
         let keyboard = app.keyboards.firstMatch
+        // The toolbar becomes hittable before the rotation and keyboard
+        // insets finish updating. Assert the settled position of the editor.
+        if keyboard.exists {
+            for _ in 0..<25 {
+                if field.frame.midY < keyboard.frame.minY && field.frame.midY > send.frame.maxY { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        capture("LandscapeReply")
         if keyboard.exists {
             XCTAssertLessThan(field.frame.midY, keyboard.frame.minY)
             XCTAssertGreaterThan(field.frame.midY, send.frame.maxY)
         }
         if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertFalse(app.buttons["Local time"].exists)
             press(app.buttons["code.question.hideKeyboard"])
             XCTAssertTrue(app.buttons["Local time"].waitForExistence(timeout: 5))
             XCTAssertEqual(field.value as? String, "Local time")

@@ -80,7 +80,14 @@ final class SessionFiles {
         if active == nil && !tools.contains(selectedTool) { select(.changes) }
     }
 
-    private(set) var tabs = [FilePath]()
+    // Only compare paths with the same display name. Selection and resize
+    // can redraw every tab without rebuilding this index.
+    private var tabsByName: [Substring: [FilePath]] = [:]
+    private(set) var tabs = [FilePath]() {
+        didSet {
+            tabsByName = Dictionary(grouping: tabs) { $0.value.split(separator: "/").last ?? "" }
+        }
+    }
     private(set) var recent = [FilePath]()
     private(set) var active: FilePath?
     private var source = Set<FilePath>()
@@ -120,12 +127,12 @@ final class SessionFiles {
     /// Close only the requested buffer and only after protecting its current contents.
     func keepOnDevice(_ document: WorkingDocument) async -> Bool {
         guard document === pendingEdit, !document.invalidated, !document.busy, !writes.invalidated,
-              document.cleanup == nil, !document.closing else { return false }
+              document.canKeepOnDevice, !document.closing else { return false }
         document.finishing = true
         defer { document.finishing = false }
-        if document.draft.older != nil {
-            guard !document.model.dirty else { return false }
-        } else {
+        if document.model.dirty {
+            guard await document.draft.keepDraft(document.model) else { return false }
+        } else if document.draft.older == nil {
             guard await document.draft.flush(document.model) else { return false }
         }
         guard !document.invalidated, !writes.invalidated else { return false }
@@ -148,8 +155,10 @@ final class SessionFiles {
 
     func title(_ path: FilePath) -> String {
         let parts = path.value.split(separator: "/")
-        let peers = tabs.filter { $0 != path }.map { $0.value.split(separator: "/") }
-        for count in 1...max(1, parts.count) {
+        guard let name = parts.last else { return path.value }
+        guard let matches = tabsByName[name], matches.count > 1 else { return String(name) }
+        let peers = matches.filter { $0 != path }.map { $0.value.split(separator: "/") }
+        for count in 1...parts.count {
             let label = parts.suffix(count).joined(separator: "/")
             if !peers.contains(where: { $0.suffix(count).joined(separator: "/") == label }) { return label }
         }

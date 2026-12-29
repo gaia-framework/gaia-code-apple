@@ -148,6 +148,23 @@ final class SharedBrowserTests: XCTestCase {
         await stub.check(lists: 3, actions: 1, stops: 0)
     }
 
+    func testReselectingAndRefreshingKeepTheEditedDestinationWithoutOpeningIt() async throws {
+        let stub = SharedBrowserStub()
+        model.show(stub, workspaceReady: true)
+        try await complete()
+        let workspace = try XCTUnwrap(model.target)
+        model.address = "docs/demo.html"
+        model.select(workspace)
+        XCTAssertEqual(model.address, "docs/demo.html")
+        model.reload()
+        try await complete()
+        XCTAssertEqual(model.target, workspace)
+        XCTAssertEqual(model.address, "docs/demo.html")
+        XCTAssertTrue(model.canOpen)
+        XCTAssertNil(model.session)
+        await stub.check(lists: 2, actions: 0, stops: 0)
+    }
+
     func testStoppingChromeRemovesSpentShareUntilNextDiscovery() async throws {
         let stub = SharedBrowserStub()
         model.show(stub, workspaceReady: false)

@@ -33,6 +33,7 @@ struct MessageComposer<Options: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var expanded = false
+    @State private var narrowColumn = false
     @FocusState private var editingLongDraft: Bool
 
     #if os(macOS)
@@ -45,10 +46,14 @@ struct MessageComposer<Options: View>: View {
     private let fill = Color(uiColor: .secondarySystemBackground)
     #endif
 
+    // A split workspace can leave a phone-sized editor even in a regular
+    // size class. Keep the same text field mounted while moving actions.
+    private var toolsBesideDraft: Bool { width == .compact || narrowColumn }
+
     private var lineLimit: Int {
         if compact { return typeSize.isAccessibilitySize ? 1 : 2 }
         if typeSize.isAccessibilitySize { return focused ? 2 : 3 }
-        if focused && width == .compact && steer != nil { return 3 }
+        if focused && toolsBesideDraft && steer != nil { return 3 }
         return 6
     }
 
@@ -74,31 +79,26 @@ struct MessageComposer<Options: View>: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
-                Group {
-                    if #available(macOS 15, *) {
-                        ComposerSelection(draft: draft, insertion: historyInsertion) { selection in
-                            TextEditor(text: $draft, selection: selection)
+                TextEditor(text: $draft)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .focused($focused)
+                    .accessibilityLabel(prompt)
+                    .accessibilityIdentifier(fieldID)
+                    .onChange(of: historyInsertion) {
+                        // AppKit can restore the previous caret after a SwiftUI
+                        // selection change in the same update as the new text.
+                        let inserted = draft
+                        Task { @MainActor in
+                            await Task.yield()
+                            guard focused, active, !expanded, !locked,
+                                  let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+                                  editor.string.utf8.elementsEqual(inserted.utf8) else { return }
+                            let end = NSRange(location: inserted.utf16.count, length: 0)
+                            editor.setSelectedRange(end)
+                            editor.scrollRangeToVisible(end)
                         }
-                    } else {
-                        TextEditor(text: $draft)
-                            .onChange(of: historyInsertion) {
-                                // macOS 14 has no SwiftUI text selection binding.
-                                Task { @MainActor in
-                                    await Task.yield()
-                                    guard focused, let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
-                                          editor.string.utf8.elementsEqual(draft.utf8) else { return }
-                                    let end = NSRange(location: draft.utf16.count, length: 0)
-                                    editor.setSelectedRange(end)
-                                    editor.scrollRangeToVisible(end)
-                                }
-                            }
                     }
-                }
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .focused($focused)
-                .accessibilityLabel(prompt)
-                .accessibilityIdentifier(fieldID)
             }
         #else
         // Retire the responder on submission. Disabling a focused multiline
@@ -111,7 +111,7 @@ struct MessageComposer<Options: View>: View {
         } else {
             // Keep the full spoken label when the call and context controls
             // leave little room for a single-line placeholder at large sizes.
-            let brief = typeSize.isAccessibilitySize || compact
+            let brief = typeSize.isAccessibilitySize || compact || (toolsBesideDraft && steer != nil)
             ComposerSelection(draft: draft, insertion: historyInsertion) { selection in
                 TextField(prompt, text: $draft, selection: selection,
                           prompt: Text(brief ? shortPrompt : prompt), axis: .vertical)
@@ -150,14 +150,14 @@ struct MessageComposer<Options: View>: View {
                     .frame(maxWidth: .infinity, minHeight: compact ? target : target - 4, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { if !locked { focused = true } }
-                #if os(iOS)
-                if let voice, width == .compact && !compact { callButton(voice) }
-                if width == .compact, let context {
+                if let voice, toolsBesideDraft && !compact { callButton(voice) }
+                if toolsBesideDraft, let context {
                     CodeContextIndicator(session: context) { if !compact { focused = false } }
                 }
-                if !compact && focused && width == .compact && intent != .ask { hideKeyboard }
-                if !compact && width == .compact && steer != nil { expand }
+                #if os(iOS)
+                if !compact && focused && toolsBesideDraft && intent != .ask { hideKeyboard }
                 #endif
+                if !compact && toolsBesideDraft && steer != nil { expand }
                 if compact {
                     if intent != .ask { options().frame(maxWidth: 220) }
                     hideKeyboard
@@ -168,19 +168,23 @@ struct MessageComposer<Options: View>: View {
                 HStack(spacing: 2) {
                     options()
                     Spacer(minLength: 0)
-                    if width != .compact, let context {
+                    if !toolsBesideDraft, let context {
                         CodeContextIndicator(session: context) { if !compact { focused = false } }
                     }
-                    if let voice, width != .compact { callButton(voice) }
+                    if let voice, !toolsBesideDraft { callButton(voice) }
                     #if os(iOS)
-                    if focused && (width != .compact || intent == .ask) { hideKeyboard }
+                    if focused && (!toolsBesideDraft || intent == .ask) { hideKeyboard }
                     #endif
-                    if width != .compact || steer == nil { expand }
+                    if !toolsBesideDraft || steer == nil { expand }
                     submitActions
                 }
             }
         }
         .padding(6)
+        .onGeometryChange(for: Bool.self) { geometry in
+            // Reserve room for the mode, model and a pair of text actions.
+            geometry.size.width < 300 + 5 * target
+        } action: { narrowColumn = $0 }
         .background(fill, in: RoundedRectangle(cornerRadius: radius))
         .overlay {
             let edge = focused ? Color.accentColor : Color.secondary
@@ -196,12 +200,23 @@ struct MessageComposer<Options: View>: View {
 
     @ViewBuilder private var attachmentPicker: some View {
         if let media, intent != .steer {
-            CodeAttachmentPicker(draft: media, kinds: mediaKinds) {
+            let picker = CodeAttachmentPicker(draft: media, kinds: mediaKinds) {
                 focused = false
                 editingLongDraft = false
             }
             .frame(width: target, height: target)
             .disabled(locked)
+            #if DEBUG && targetEnvironment(simulator) && os(iOS)
+            if FixtureMedia.enabled {
+                // Simulators can synchronize the host's clipboard between
+                // launch and Paste. Refresh only the synthetic QA fixture.
+                picker.simultaneousGesture(TapGesture().onEnded { FixtureMedia.seedClipboard() })
+            } else {
+                picker
+            }
+            #else
+            picker
+            #endif
         }
     }
 
@@ -320,7 +335,7 @@ struct MessageComposer<Options: View>: View {
         switch intent {
         case .ask: "Ask about this session"
         case .code: debugging ? "Code with debugging" : "Code"
-        case .queue: "Follow-up"
+        case .queue: steer == nil ? "Follow-up" : "Message"
         case .steer: "Guidance"
         }
     }
@@ -338,20 +353,7 @@ struct MessageComposer<Options: View>: View {
                 .padding()
                 .privacySensitive()
                 .disabled(locked)
-                .safeAreaInset(edge: .bottom) {
-                    attachmentTray
-                    if let modelName {
-                        HStack {
-                            attachmentPicker
-                            Label(modelName, systemImage: "cpu").lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            let count = draft.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count
-                            Text("\(count) / \(CodingTurnModel.limit)")
-                                .monospacedDigit().foregroundStyle(count > CodingTurnModel.limit ? Color.red : .secondary)
-                        }
-                        .font(.callout).padding(.horizontal).padding(.bottom, 8)
-                    }
-                }
+                .safeAreaInset(edge: .bottom) { editorFooter }
                 .navigationTitle(editorTitle)
                 .onChange(of: intent) { expanded = false }
                 #if os(iOS)
@@ -368,31 +370,79 @@ struct MessageComposer<Options: View>: View {
                             .help("Collapse and keep draft")
                             .accessibilityIdentifier(prefix + ".collapse")
                     }
-                    ToolbarItemGroup(placement: .confirmationAction) {
-                        if let steer {
-                            Button("Steer") {
-                                steer()
-                                expanded = false
-                            }
-                            .disabled(!canSteer)
-                            .accessibilityIdentifier("turn.editor.steer")
-                        }
-                        if intent != .steer {
-                            Button(intent.title) {
-                                submit()
-                                expanded = false
-                            }
-                            .keyboardShortcut(.return, modifiers: .command)
-                            .disabled(!canSend)
-                            .accessibilityIdentifier(prefix + ".editor.send")
-                        }
+                    #if os(macOS)
+                    // A Mac sheet displays just one confirmation item. Keep
+                    // both destinations in that item so neither is dropped.
+                    ToolbarItem(placement: .confirmationAction) {
+                        HStack { editorActions }.fixedSize()
                     }
+                    #else
+                    ToolbarItemGroup(placement: .confirmationAction) {
+                        editorActions
+                    }
+                    #endif
                 }
         }
         #if os(macOS)
         .frame(minWidth: 440, idealWidth: 580, minHeight: 280, idealHeight: 420)
         #endif
         .onAppear { editingLongDraft = true }
+    }
+
+    @ViewBuilder private var editorActions: some View {
+        if intent != .steer {
+            Button(intent == .queue ? "Queue" : intent.title) {
+                submit()
+                expanded = false
+            }
+            .accessibilityLabel(intent.title)
+            .accessibilityHint(intent.hint)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(!canSend)
+            .accessibilityIdentifier(prefix + ".editor.send")
+        }
+        if let steer {
+            Button("Steer") {
+                steer()
+                expanded = false
+            }
+            .accessibilityHint("Send the draft to the running task with its current settings.")
+            .disabled(!canSteer)
+            .accessibilityIdentifier("turn.editor.steer")
+        }
+    }
+
+    @ViewBuilder private var editorFooter: some View {
+        if let modelName {
+            VStack(alignment: .leading, spacing: 6) {
+                attachmentTray
+                HStack {
+                    attachmentPicker
+                    let title = intent == .queue && steer != nil ? "Queue · \(modelName)" : modelName
+                    let model = Label(title, systemImage: "cpu").help(title)
+                    let count = draft.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count
+                    let counter = Text("\(count) / \(CodingTurnModel.limit)")
+                        .monospacedDigit()
+                        .foregroundStyle(count > CodingTurnModel.limit ? Color.red : .secondary)
+                        .accessibilityLabel("\(count) of \(CodingTurnModel.limit) characters")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            model.fixedSize()
+                            Spacer(minLength: 0)
+                            counter.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            model
+                            counter.font(.caption)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .font(.callout)
+            }
+            .padding(.horizontal).padding(.bottom, 8)
+        }
     }
 }
 

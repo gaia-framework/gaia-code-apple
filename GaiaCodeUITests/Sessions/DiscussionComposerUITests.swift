@@ -138,6 +138,36 @@ import XCTest
 
 @MainActor
 final class MacDiscussionUITests: XCTestCase {
+    func testSettingsIsAStandaloneSidebarControl() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-workspace"]
+        app.launch()
+        let gear = app.buttons["code.settings"].firstMatch
+        XCTAssertTrue(gear.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        capture(app, "Mac sidebar settings")
+        if #available(macOS 26, *) {
+            // AX reports each toolbar item's entire hit area, including
+            // vertical padding around the circular glass background.
+            let sidebar = app.buttons["Hide Sidebar"].firstMatch
+            XCTAssertTrue(sidebar.exists)
+            XCTAssertEqual(gear.frame.width, sidebar.frame.width, accuracy: 1)
+            XCTAssertEqual(gear.frame.height, sidebar.frame.height, accuracy: 1)
+            XCTAssertEqual(gear.frame.midY, sidebar.frame.midY, accuracy: 1)
+            XCTAssertLessThanOrEqual(gear.frame.maxX, sidebar.frame.minX)
+        }
+        gear.click()
+        let done = app.buttons["voice.settings.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        capture(app, "Mac settings")
+        done.click()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 6))
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(done.waitForNonExistence(timeout: 6))
+    }
+
     func testSidebarShortcutAndAccessibilityAfterReply() {
         continueAfterFailure = false
         let app = XCUIApplication()

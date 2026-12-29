@@ -10,6 +10,19 @@ final class SharedBrowserUITests: XCTestCase {
         #if os(iOS)
         element.tap()
         #else
+        if app.state != .runningForeground { app.activate() }
+        // XCTest can try to scroll an already visible destination behind
+        // the pinned controls. Click inside its visible window bounds.
+        if element.identifier.hasPrefix("sharedBrowser.target.") || element.identifier == "sharedBrowser.refresh" {
+            let window = app.windows.firstMatch
+            let bounds = window.frame
+            let point = CGPoint(x: element.frame.midX, y: element.frame.midY)
+            guard bounds.contains(point) else { return XCTFail("Offscreen control", file: file, line: line) }
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: point.x - bounds.minX, dy: point.y - bounds.minY)).click()
+            return
+        }
+        XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 8), file: file, line: line)
         element.click()
         #endif
     }
@@ -31,6 +44,23 @@ final class SharedBrowserUITests: XCTestCase {
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    func testSetupFromEmptyBrowserListDiscoversWithoutSharing() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-shared-browser",
+                               "--fixture-awaiting-browser"]
+        app.launch()
+        press(control("open"))
+        XCTAssertTrue(control("chromeSetup").waitForExistence(timeout: 8))
+        XCTAssertTrue(control("refresh").exists)
+        XCTAssertFalse(control("target.chrome").exists)
+        XCTAssertFalse(control("start").exists)
+        capture("No browsers")
+        press(control("chromeSetup"))
+        press(control("refreshBrowsers"))
+        XCTAssertTrue(control("target.chrome").waitForExistence(timeout: 8))
+        XCTAssertFalse(control("frame").exists)
     }
 
     func testChromeSetupRefreshOnlyDiscoversDestinations() {
@@ -92,6 +122,47 @@ final class SharedBrowserUITests: XCTestCase {
         XCTAssertTrue(control("start").waitForExistence(timeout: 8))
         XCTAssertFalse(control("target.chrome").exists)
         capture("Chrome stopped")
+        press(control("refresh"))
+        XCTAssertTrue(control("target.chrome").waitForExistence(timeout: 8))
+        XCTAssertFalse(control("frame").exists)
+        XCTAssertFalse(control("target.chrome").isSelected)
+    }
+
+    func testDesktopTypingHideResumeAndReturnControl() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-shared-browser"]
+        app.launch()
+        press(control("open"))
+        press(control("target.desktop"))
+        XCTAssertTrue(control("target.desktop").wait(for: \.isSelected, toEqual: true, timeout: 8))
+        press(control("start"))
+        let frame = control("frame")
+        XCTAssertTrue(frame.waitForExistence(timeout: 8))
+        let input = control("text")
+        press(input)
+        input.typeText("Calendar")
+        #if os(iOS)
+        press(control("dismissKeyboard"))
+        #endif
+        XCTAssertEqual(input.value as? String, "Calendar")
+        press(control("send"))
+        XCTAssertTrue(control("send").wait(for: \.isEnabled, toEqual: false, timeout: 8))
+        press(control("options"))
+        #if os(iOS)
+        press(app.buttons["Hide view"].firstMatch)
+        #else
+        press(app.menuItems["Hide view"].firstMatch)
+        #endif
+        XCTAssertTrue(control("show").waitForExistence(timeout: 8))
+        XCTAssertFalse(frame.exists)
+        capture("Desktop hidden")
+        press(control("show"))
+        XCTAssertTrue(frame.waitForExistence(timeout: 8))
+        capture("Desktop resumed")
+        press(control("stop"))
+        press(confirmation.buttons["Return control"])
+        XCTAssertTrue(control("start").waitForExistence(timeout: 8))
+        XCTAssertFalse(frame.exists)
     }
 
     func testSharedBrowserAndControlHandoff() {

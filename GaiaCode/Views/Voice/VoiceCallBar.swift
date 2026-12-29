@@ -76,7 +76,7 @@ struct VoiceCallBar: View {
             .background(Color.accentColor.opacity(0.065))
             .sheet(isPresented: $settings) { CodeSettingsView(model: speech) }
             .popover(isPresented: $commands) {
-                VoiceCommandGuide(microphoneOnly: model?.textInput != true)
+                VoiceCommandGuide(call: call, microphoneOnly: model?.textInput != true)
             }
             .onChange(of: call.active) {
                 if !call.active { editing = false; typing = false; commands = false }
@@ -260,6 +260,7 @@ struct VoiceCallBar: View {
                 .controlSize(.large)
                 #endif
                 .disabled(!call.canSend)
+                .help("Send to call")
                 .accessibilityIdentifier("voice.send")
             }
             let length = call.prompt.utf16.count
@@ -274,20 +275,49 @@ struct VoiceCallBar: View {
 
 /// A menu of static text clips the longer commands and reads as disabled actions.
 private struct VoiceCommandGuide: View {
+    let call: VoiceCallModel
     let microphoneOnly: Bool
     @Environment(\.dismiss) private var dismiss
 
+    private var done: some View {
+        Button("Done") { dismiss() }
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("voice.commands.done")
+    }
+
     var body: some View {
+        #if os(macOS)
         VStack(spacing: 0) {
             HStack {
                 Text("Voice commands").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("voice.commands.done")
+                done
             }
             .padding()
             Divider()
+            guide
+        }
+        .buttonStyle(.automatic)
+        .controlSize(.regular)
+        .frame(width: 390, height: 510)
+        #else
+        NavigationStack {
+            guide
+                .navigationTitle("Voice commands")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { done }
+                }
+        }
+        .frame(idealWidth: 390, idealHeight: 560)
+        .presentationDetents([.large])
+        #endif
+    }
+
+    private var guide: some View {
+        VStack(spacing: 0) {
+            // On a phone the guide covers the microphone controls in Activity.
+            VoiceDecisionBar(call: call, prefix: "voice.commands")
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     section("Tasks", icon: "terminal") {
@@ -318,13 +348,6 @@ private struct VoiceCommandGuide: View {
                 .padding()
             }
         }
-        .buttonStyle(.automatic)
-        .controlSize(.regular)
-        #if os(macOS)
-        .frame(width: 390, height: 510)
-        #else
-        .presentationDetents([.large])
-        #endif
     }
 
     private func section<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {

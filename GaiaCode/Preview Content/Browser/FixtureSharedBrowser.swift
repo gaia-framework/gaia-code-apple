@@ -7,6 +7,7 @@ import ImageIO
 struct FixtureSharedBrowser {
     static let enabled = CommandLine.arguments.contains("--fixture-shared-browser")
 
+    private var awaitingBrowser = CommandLine.arguments.contains("--fixture-awaiting-browser")
     private var version = 0
     private var open = false
     private var agent = false
@@ -36,6 +37,10 @@ struct FixtureSharedBrowser {
     mutating func reply(_ payload: [String: Any]) throws -> [String: Any] {
         guard let op = payload["op"] as? String else { throw URLError(.badURL) }
         if op == "list" {
+            if awaitingBrowser {
+                awaitingBrowser = false
+                return ["targets": []]
+            }
             var response: [String: Any] = ["targets": targets]
             if open { response["session"] = snapshot }
             return response

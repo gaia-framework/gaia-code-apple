@@ -300,6 +300,33 @@ final class WorkbenchTests: XCTestCase {
     }
 
     @MainActor
+    func testKeepRequiresReviewWhenAnotherWindowChangedTheDraft() async throws {
+        let workspace = DocumentsPreview.fixtureWorkspace()
+        let catalog = try await workspace.sessions.capabilities()
+        let session = try await workspace.sessions.detail(id: "calendar")
+        let store = isolatedDraftStore()
+        let files = SessionFiles(draftStore: store)
+        defer { files.invalidate() }
+        let path = FilePath("Example.swift")
+        files.open(path.value)
+        await files.load(path, workspace: workspace, catalog: catalog, session: session, refreshID: UUID())
+        let document = try XCTUnwrap(files.current)
+        let scope = try XCTUnwrap(document.draft.scope)
+        let other = EditorDraft(id: UUID(), review: "other", revision: "external", text: "other edits")
+        try await store.replace(scope, previous: nil, with: other)
+        document.model.text = "my edits"
+        XCTAssertTrue(document.canKeepOnDevice)
+        let kept = await files.keepOnDevice(document)
+        XCTAssertFalse(kept)
+        XCTAssertFalse(document.canKeepOnDevice)
+        XCTAssertFalse(document.draft.canRetry)
+        XCTAssertTrue(files.pendingEdit === document)
+        XCTAssertEqual(document.model.text, "my edits")
+        let diskDraft = try await store.read(scope)
+        XCTAssertEqual(diskDraft?.id, other.id)
+    }
+
+    @MainActor
     func testDisconnectFlushesPendingDeletionWhenTextWasReverted() async throws {
         let workspace = DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()

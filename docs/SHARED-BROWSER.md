@@ -19,7 +19,9 @@ The host advertises destinations for each task. Devices only display supported o
 
 Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive this data and it may be saved with the run. Avoid sharing sensitive pages.
 
-Choose **Install Chrome extension** in the destination picker, including when there are no destinations. Choose **Open Chrome Web Store** on Mac or **Copy Chrome Web Store link** on iPhone or iPad. Open the link on your paired desktop in the Chrome profile with your tabs, choose **Add to Chrome** and review the permissions before confirming.
+If the list is empty, this task has no available browser or desktop. You can still use the task without sharing anything. If you already shared a tab or desktop, choose **Refresh browsers**. Refreshing checks what’s available without starting a new session.
+
+Choose **Set up Chrome** to see the installation and sharing instructions. Choose **Open Chrome Web Store** on Mac or **Copy Chrome Web Store link** on iPhone or iPad. Open the link on your paired desktop in the Chrome profile with your tabs, choose **Add to Chrome** and review the permissions before confirming.
 
 Debug and Release builds use the GAIA listing by default. Override the Xcode build setting `GAIA_CODE_CHROME_EXTENSION_ID` to use a different listing. Use `GAIA_CODE_CHROME_EXTENSION_ID=unpacked` for local setup. An override must contain exactly 32 lowercase letters from a through p to enable the Store action. Other values show local setup.
 
@@ -75,7 +77,7 @@ The desktop extension controls website permissions for every paired client. New 
 ## Share tabs manually
 
 1. For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Open an approved page in a regular Chrome window. Click the GAIA Code extension on each tab you want to use before connecting from the app. All selected tabs must share the same origin and window. A Chrome group is only a visual aid. Adding tabs to it never grants access.
-2. Choose **Refresh browsers** in the setup sheet. Select the desktop and choose **Open browser**. Refresh does not open a browser or grant control.
+2. Choose **Refresh browsers** in the setup sheet or use the refresh arrow beside the destination heading. Refresh keeps an edited address if the same destination is still selected. It never opens a new browser or grants control. Select the desktop and choose **Open browser**.
 3. Choose **Give control** only if all selected tabs can be sent to the model. The app marks the tab being controlled with an arrow. An unmodified temporary Chrome group also indicates the active position. Background and minimized windows remain shared.
 4. **Take over** keeps the connection and pauses agent input. **Stop browser** ends the entire share without closing the desktop tabs. The app removes the spent destination. To reconnect or change the set, share tabs in Chrome again and refresh.
 
@@ -85,6 +87,7 @@ The desktop extension controls website permissions for every paired client. New 
 - **Take over** pauses further agent input. The active controller and available actions come from the server. The activity sheet lists recent events. The conversation’s browser activity row reopens the pane.
 - **Hide view**, changing panes and backgrounding pause the viewer and drop its displayed frame. These actions leave the current controller in place. **Stop browser** ends the shared session for the task.
 - Tap or click the captured page, drag to scroll or use the Mac scroll wheel. To type, select a field on the page, enter a line locally, then send it. Additional keys and scrolling are available in the keyboard menu.
+- On iPhone in landscape, focusing the typing field temporarily hides the navigation controls. Use **Dismiss keyboard** beside the field to bring them back and keep your unsent line. **Go** in a file or address field opens a valid destination.
 - Pinch or choose **Zoom in** for a larger local image. Drag to pan and use **Reset zoom** to return to normal scrolling. Only **Fit to pane** requests a change to an existing host viewport, and it appears only for resizable targets.
 - After an interrupted command, check the page before trying again. A stale control version or ended session triggers discovery. Input is never automatically repeated.
 

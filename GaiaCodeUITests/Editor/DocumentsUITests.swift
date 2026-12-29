@@ -20,6 +20,14 @@ final class DocumentsUITests: XCTestCase {
         tap(app.buttons["tabs.add.Files"])
     }
 
+    private func openFile(_ path: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        // An open tab has the same label. Only a file list row triggers a fresh read.
+        let row = app.cells.buttons[path]
+        XCTAssertTrue(row.waitForExistence(timeout: 8), file: file, line: line)
+        XCTAssertTrue(row.wait(for: \.isEnabled, toEqual: true, timeout: 8), file: file, line: line)
+        row.tap()
+    }
+
     private func start(extraArguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -81,12 +89,12 @@ final class DocumentsUITests: XCTestCase {
 
     func testReadWithLargerText() {
         let app = start(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
-        tap(app.buttons["README.md"])
+        openFile("README.md", in: app)
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["document.edit"].isHittable)
         capture("Larger text", app)
         chooseFiles(in: app)
-        tap(app.buttons["report.csv"])
+        openFile("report.csv", in: app)
         tap(app.buttons["table.B2"])
         XCTAssertTrue(app.buttons["table.value"].label.contains("Passed"))
         let cell = app.buttons["table.B2"].frame
@@ -98,14 +106,14 @@ final class DocumentsUITests: XCTestCase {
 
     func testOpenSwitchAndClosePreviews() {
         let app = start()
-        tap(app.buttons["README.md"])
+        openFile("README.md", in: app)
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
         capture("Markdown", app)
         tap(app.buttons["Source"])
         XCTAssertTrue(app.staticTexts["document.source"].label.contains("# Calendar notes"))
         capture("Source", app)
         chooseFiles(in: app)
-        tap(app.buttons["report.csv"])
+        openFile("report.csv", in: app)
         tap(app.buttons["table.B2"])
         XCTAssertTrue(app.buttons["table.value"].label.contains("Passed"))
         capture("Spreadsheet", app)
@@ -113,7 +121,7 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Passed"].waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
         chooseFiles(in: app)
-        tap(app.buttons["index.html"])
+        openFile("index.html", in: app)
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 12))
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Layout report"].waitForExistence(timeout: 6))
         capture("Web page", app)
@@ -129,10 +137,10 @@ final class DocumentsUITests: XCTestCase {
 
     func testReopeningActiveFileReadsNewRevision() {
         let app = start(extraArguments: ["--fixture-next-revision"])
-        tap(app.buttons["README.md"])
+        openFile("README.md", in: app)
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
         chooseFiles(in: app)
-        tap(app.cells.buttons["README.md"])
+        openFile("README.md", in: app)
         XCTAssertTrue(app.staticTexts["Updated calendar"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.README.md").count, 1)
         tap(app.buttons["document.edit"])
@@ -143,7 +151,7 @@ final class DocumentsUITests: XCTestCase {
 
     func testReopeningDirtyMarkdownPreservesTheWorkingCopy() {
         let app = start(extraArguments: ["--fixture-next-revision"])
-        tap(app.buttons["README.md"])
+        openFile("README.md", in: app)
         tap(app.buttons["document.edit"])
         let editor = app.textViews["source.editor"]
         tap(editor)
@@ -152,7 +160,7 @@ final class DocumentsUITests: XCTestCase {
         let original = editor.value as? String
         XCTAssertTrue(original?.contains("my edits") == true)
         chooseFiles(in: app)
-        tap(app.cells.buttons["README.md"])
+        openFile("README.md", in: app)
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertEqual(editor.value as? String, original)
         XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.README.md").count, 1)
@@ -166,6 +174,7 @@ final class DocumentsUITests: XCTestCase {
         tap(app.buttons["Cancel"])
         tap(app.buttons["tabs.close.README.md"])
         tap(app.buttons["Discard changes"])
+        XCTAssertTrue(app.buttons["tabs.select.README.md"].waitForNonExistence(timeout: 8))
     }
 
     func testOpenFromDiscussionAndReturn() {
@@ -187,7 +196,7 @@ final class DocumentsUITests: XCTestCase {
 
     func testEditMarkdownAsPageAndSave() {
         let app = start()
-        tap(app.buttons["README.md"])
+        openFile("README.md", in: app)
         tap(app.buttons["document.edit"])
         if UIDevice.current.userInterfaceIdiom == .pad {
             tap(app.buttons["Expand inspector"])

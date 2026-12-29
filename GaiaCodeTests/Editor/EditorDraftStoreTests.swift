@@ -175,6 +175,7 @@ final class EditorDraftStoreTests: XCTestCase {
         let stale = await local.flush(editor)
         XCTAssertFalse(stale || local.saved)
         XCTAssertEqual(local.issue, .conflict)
+        XCTAssertFalse(local.canRetry)
         let discarded = await local.remove()
         XCTAssertFalse(discarded)
         await local.retry(editor)
@@ -184,6 +185,7 @@ final class EditorDraftStoreTests: XCTestCase {
         try await store.replace(f.scope, previous: other.id, with: nil)
         await local.retry(editor)
         XCTAssertEqual(local.issue, .missingDraft)
+        XCTAssertFalse(local.canRetry)
         let missing = try await store.read(f.scope)
         XCTAssertNil(missing)
     }

@@ -30,7 +30,7 @@
         000000001111111100000005 = {
             isa = PBXNativeTarget;
             buildConfigurationList = 000000001111111100000011;
-            buildPhases = (000000001111111100000012, 000000001111111100000013);
+            buildPhases = (000000001111111100000012, 000000001111111100000013, 000000001111111100000029);
             buildRules = ();
             dependencies = ();
             fileSystemSynchronizedGroups = (000000001111111100000008);
@@ -51,6 +51,7 @@
             defaultConfigurationName = Release;
         };
         000000001111111100000012 = {isa = PBXSourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+        000000001111111100000029 = {isa = PBXResourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
         000000001111111100000013 = {isa = PBXFrameworksBuildPhase; files = (000000001111111100000018, 000000001111111100000028); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
         000000001111111100000014 = {isa = XCSwiftPackageProductDependency; package = 000000001111111100000010; productName = GaiaSDK; };
         000000001111111100000024 = {isa = XCSwiftPackageProductDependency; package = 000000001111111100000010; productName = GaiaCodeReview; };
