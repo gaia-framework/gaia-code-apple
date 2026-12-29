@@ -30,21 +30,22 @@ Debug and Release builds use the GAIA listing by default. Override the Xcode bui
 Use Chrome 116 or later and Node.js 24 on the desktop. From the matching Framework checkout on Mac, prepare the combined build for **Connect from chat** and optional toolbar sharing. Choose a fresh output folder.
 
 ```sh
-node apps/local-agent/browser/native/prepare.mjs "$HOME/GAIA-Code-Chrome"
+yarn install --immutable
+node apps/local-agent/browser/native/prepare.ts "$HOME/GAIA-Code-Chrome"
 ```
 
-In desktop Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the prepared folder. To support only manual toolbar sharing, load `apps/local-agent/browser/extension` directly. Record the ID shown by Chrome. Unpacked copies can have a different ID from the Store version.
+In desktop Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the prepared folder. To support only manual toolbar sharing, run `yarn workspace @gaia-framework/local-agent-app browser:build` instead of the prepare command, then load `apps/local-agent/dist/browser/extension`. Record the ID shown by Chrome. Unpacked copies can have a different ID from the Store version.
 
 ## Register and pair the desktop
 
-Follow the [Framework Chrome guide](https://github.com/gaia-framework/gaia-framework/blob/345b2f1e31d0118badf87c8b9be9677bcbbbe876/apps/local-agent/docs/chrome.md) for server policy, keys, registration and Windows commands. Keep the desktop key and bridge configuration outside the extension folder.
+Follow the [Framework Chrome guide](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md) for server policy, keys, registration and Windows commands. Keep the desktop key and bridge configuration outside the extension folder.
 
 For one combined installation set `extensionId` and `chatExtensionId` to its installed ID. Enable `allowTaskRequests` on the host and the approved server target for chat. Check the configuration before registering it as the desktop Chrome user.
 
 ```sh
 bridge="$HOME/.gaia-code-bridge/bridge.json"
-node apps/local-agent/browser/native/register.mjs "$bridge" --check
-node apps/local-agent/browser/native/register.mjs "$bridge"
+node apps/local-agent/browser/native/register.mts "$bridge" --check
+node apps/local-agent/browser/native/register.mts "$bridge"
 ```
 
 Use `--update` on the registration command for an existing bridge. Keep the checkout and Node installation in place. [Pair the client](SESSIONS.md#pairing-and-access) with that server. iPhone and iPad control the connected desktop through GAIA.
@@ -65,7 +66,7 @@ If your server supports it, enable **Connect from chat** in the Chrome extension
 
 **Choosing one tab** keeps matching on your desktop. If more than one tab matches, GAIA stops and you can retry with a more specific quoted title. Once approved, the agent can control that tab for one turn. Review the page for sensitive information first. Use toolbar sharing to choose several tabs manually.
 
-**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/345b2f1e31d0118badf87c8b9be9677bcbbbe876/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. Enable `allowSelectedHttps` on both sides only if the deployment permits any selected HTTPS site. A list request alone does not grant control of any tab.
+**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. Enable `allowSelectedHttps` on both sides only if the deployment permits any selected HTTPS site. A list request alone does not grant control of any tab.
 
 You can also start a message with `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` or `@chrome tabs` followed by your instructions.
 

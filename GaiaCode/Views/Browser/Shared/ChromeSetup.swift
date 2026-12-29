@@ -100,8 +100,8 @@ struct ChromeSetup: View {
                 Text("Open the link in Chrome on your paired computer. Choose Add to Chrome and review the permissions before confirming.")
             } else {
                 Text("Open chrome://extensions in desktop Chrome. Turn on Developer mode and choose Load unpacked.")
-                Text("For toolbar sharing only, select this folder from a trusted GAIA Framework checkout.")
-                Text(verbatim: "apps/local-agent/browser/extension")
+                Text("For toolbar sharing only, run the browser:build step in the Framework guide and select the generated folder.")
+                Text(verbatim: "apps/local-agent/dist/browser/extension")
                     .font(.callout.monospaced())
                     .accessibilityIdentifier("sharedBrowser.extensionFolder")
                 Text("For Connect from chat, prepare a separate folder using apps/local-agent/docs/chrome.md.")
