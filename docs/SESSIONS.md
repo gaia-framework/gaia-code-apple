@@ -7,8 +7,9 @@
 Each new window starts at **GAIA Code**. Choose **Open offline review**
 to read a saved session JSON file locally. To connect, follow the steps below.
 
-In Assistant, choose **More → Code → Pair app** (or open `/code` on the web) and request
-a one-time code. In the dedicated app, choose **Pair with GAIA**, enter
+In GAIA Assistant on iPhone or iPad, choose **More → Code → Pair app**.
+On the web, choose **Code → Devices → Pair GAIA Code**. Request a one-time
+code for this device. In the dedicated app, choose **Pair with GAIA**, enter
 the issuing server’s HTTPS API address ending in `/api/v1`, and enter
 the code. Local development also accepts HTTP on loopback. Use only
 trusted deployments. Connect before opening local files as pairing
@@ -28,6 +29,7 @@ resent automatically. Idle windows, revocation and the server’s maximum
 lifetime can end access even while a task is running.
 Choose **Pair again** and use a fresh one-time code. The server address is
 prefilled for this reconnect. Reopen the session to continue from its saved history.
+To review connected clients on the web, open **Code → Devices → Paired sessions**.
 
 The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
