@@ -41,7 +41,7 @@ final class MultiFileUITests: XCTestCase {
 
     private func open(_ path: String, in app: XCUIApplication, initial: Bool = false, search: Bool = false) {
         if initial {
-            tap(app.buttons["Files"])
+            tap(app.navigationBars.buttons["Files"])
         } else {
             tap(app.buttons["tabs.open"])
             tap(app.buttons["tabs.add.Files"])
@@ -53,7 +53,14 @@ final class MultiFileUITests: XCTestCase {
             tap(query)
             query.typeText(path)
         }
-        tap(app.buttons[path])
+        let row = app.cells.buttons[path]
+        if !search && !row.waitForExistence(timeout: 2) {
+            // The file list creates rows as they scroll into view. Target the
+            // picker itself, not the session behind it or a same-named tab.
+            let picker = app.collectionViews.containing(.button, identifier: alpha).firstMatch
+            if picker.exists { picker.swipeUp() }
+        }
+        tap(row)
         XCTAssertTrue(app.buttons["tabs.select.\(path)"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["document.edit"].waitForExistence(timeout: 10))
     }
@@ -96,9 +103,23 @@ final class MultiFileUITests: XCTestCase {
         open(alpha, in: app, initial: true)
         tap(app.buttons["File options"])
 
-        XCTAssertTrue(app.buttons["Copy path"].waitForExistence(timeout: 8))
+        // The underlying Changes pane can still expose its own Copy path button.
+        let copyPath = app.buttons.matching(NSPredicate(
+            format: "label == 'Copy path' AND NOT (identifier BEGINSWITH 'review.copyPath.')"
+        )).firstMatch
+        XCTAssertTrue(copyPath.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Copy contents"].exists)
         capture("CopyPath")
+        #if targetEnvironment(simulator)
+        if app.verifiesFixtureCopies {
+            tap(copyPath)
+            // The confirmation disappears after two seconds. Validate the
+            // copied bytes even when the UI test runner misses that window.
+            XCTAssertTrue(copyPath.waitForNonExistence(timeout: 8))
+            tap(app.buttons["document.edit"])
+            app.verifyFixturePaste(alpha, into: app.textViews["source.editor"])
+        }
+        #endif
     }
 
     func testSwitchRestoreAndDiscardOneDraft() {
@@ -206,8 +227,14 @@ final class MultiFileUITests: XCTestCase {
 
     func testTwelveFilesKeepTheFirstTab() {
         let app = launch()
+        // Exercise both the searchable phone picker and the wider iPad file list.
+        let search = UIDevice.current.userInterfaceIdiom == .phone
         for index in 1...12 {
-            open(String(format: "File%02d.txt", index), in: app, initial: index == 1, search: true)
+            let name = String(format: "File%02d.txt", index)
+            open(name, in: app, initial: index == 1, search: search)
+            let active = app.buttons["tabs.select.\(name)"]
+            XCTAssertTrue(active.wait(for: \.isHittable, toEqual: true, timeout: 5), "\(name) is outside the tab strip")
+            XCTAssertTrue(active.isSelected)
         }
         tap(app.buttons["File options"])
         tap(app.buttons["Open tabs"])
@@ -216,7 +243,31 @@ final class MultiFileUITests: XCTestCase {
         tap(firstFile)
         let tab = app.buttons["tabs.select.File01.txt"]
         XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 8))
+        XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "tabs.select.File01.txt").count, 1)
     }
 }
+
+#if targetEnvironment(simulator)
+extension XCUIApplication {
+    // Opt in only on a disposable simulator with host clipboard sync off.
+    var verifiesFixtureCopies: Bool {
+        ProcessInfo.processInfo.environment["GAIA_VERIFY_COPY"] == "1"
+    }
+
+    // Use the app's own edit menu after copying. The runner never
+    // requests pasteboard access or includes the received text in failures.
+    func verifyFixturePaste(_ path: String, into field: XCUIElement,
+                            file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
+        field.tap()
+        let paste = descendants(matching: .any).matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+        if !paste.waitForExistence(timeout: 1) { field.press(forDuration: 1) }
+        XCTAssertTrue(paste.wait(for: \.isHittable, toEqual: true, timeout: 5), file: file, line: line)
+        paste.tap()
+        let matches = (field.value as? String)?.utf8.elementsEqual(path.utf8) == true
+        XCTAssertTrue(matches, "The pasted path differs from the repository path.", file: file, line: line)
+    }
+}
+#endif
 #endif

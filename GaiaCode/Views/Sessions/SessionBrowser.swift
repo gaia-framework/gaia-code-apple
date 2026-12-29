@@ -92,6 +92,30 @@ struct SessionBrowser: View {
         }
     }
 
+    private var sessionOptions: some View {
+        Menu("Session options", systemImage: "ellipsis") {
+            if !model.renewalRequired, let expiration = workspace.expiration {
+                Text("Access until \(expiration.formatted(date: .abbreviated, time: .shortened))")
+            }
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
+                .keyboardShortcut("r")
+            Divider()
+            Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                confirmLogout = true
+            }
+            .disabled(model.renewalRequired)
+        }
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        #endif
+        .confirmationDialog(
+            "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
+            titleVisibility: .visible
+        ) {
+            Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+        }
+    }
+
     private var sidebar: some View {
         Group {
             #if os(macOS)
@@ -125,30 +149,10 @@ struct SessionBrowser: View {
         .navigationSplitViewColumnWidth(min: 256, ideal: 282, max: 360)
         .navigationTitle("GAIA Code")
         .refreshable { await load() }
-        .toolbar {
-            CodeSettingsButton()
-            Menu("Session options", systemImage: "ellipsis") {
-                if !model.renewalRequired, let expiration = workspace.expiration {
-                    Text("Access until \(expiration.formatted(date: .abbreviated, time: .shortened))")
-                }
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
-                    .keyboardShortcut("r")
-                Divider()
-                Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    confirmLogout = true
-                }
-                .disabled(model.renewalRequired)
-            }
-            #if os(macOS)
-            .menuIndicator(.hidden)
-            #endif
-            .confirmationDialog(
-                "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
-                titleVisibility: .visible
-            ) {
-                Button("Disconnect", role: .destructive) { Task { await disconnect() } }
-            }
-        }
+        .toolbar { CodeSettingsToolbar() }
+        #if os(iOS)
+        .toolbar { sessionOptions }
+        #endif
         #if os(macOS)
         .toolbar {
             if #available(macOS 26, *), visibility != .detailOnly {
@@ -286,6 +290,12 @@ struct SessionBrowser: View {
                         if visibility == .detailOnly {
                             ToolbarItem(placement: .topBarLeading) { sidebarButton }
                         }
+                    }
+                    #else
+                    // The compact sidebar only has room for Settings and its
+                    // toggle. Keep session actions accessible when it closes.
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) { sessionOptions }
                     }
                     #endif
                 }

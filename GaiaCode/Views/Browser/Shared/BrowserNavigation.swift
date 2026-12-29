@@ -1,6 +1,17 @@
 import GaiaSDK
 import SwiftUI
 
+extension View {
+    /// Use a full touch target on iPhone and iPad without stretching Mac toolbar items.
+    func browserControlTarget() -> some View {
+        #if os(iOS)
+        frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        #else
+        contentShape(Rectangle())
+        #endif
+    }
+}
+
 enum BrowserSheet: String, Identifiable {
     case navigate = "Open address"
     case newTab = "New tab"
@@ -35,7 +46,7 @@ struct BrowserNavigation: View {
                                     }
                                     .padding(.horizontal, 10)
                                     .frame(maxWidth: 190, minHeight: 38)
-                                    .contentShape(Rectangle())
+                                    .browserControlTarget()
                                 }
                                 .accessibilityAddTraits(tab.active ? .isSelected : [])
                                 .accessibilityValue(tab.active && !page.human ? "Agent has control" : "")
@@ -79,8 +90,11 @@ struct BrowserNavigation: View {
                     .padding(.horizontal, 8)
                     .frame(minHeight: 34)
                     .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+                    .browserControlTarget()
                 }
                 .disabled(!model.permits("navigate"))
+                .accessibilityLabel("Open address")
+                .accessibilityValue(page.address.isEmpty ? page.label : page.address)
                 .accessibilityIdentifier("sharedBrowser.navigate")
             } else {
                 location
@@ -107,7 +121,7 @@ struct BrowserNavigation: View {
             Button(action: action) {
                 Image(systemName: symbol)
                     .frame(minWidth: 34, minHeight: 38)
-                    .contentShape(Rectangle())
+                    .browserControlTarget()
             }
             .disabled(!model.permits(op))
             .accessibilityLabel(title)
@@ -125,6 +139,16 @@ struct BrowserPanel: View {
 
     private var desktop: Bool { model.session?.kind == "computer" }
 
+    private var canOpen: Bool {
+        model.target?.accepts(address) == true && model.permits(sheet == .newTab ? "newTab" : "navigate")
+    }
+
+    private func openAddress() {
+        guard canOpen else { return }
+        model.perform(sheet == .newTab ? .newTab(address) : .navigate(address))
+        dismiss()
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -134,15 +158,14 @@ struct BrowserPanel: View {
                     ScrollView {
                         BrowserAddress(target: target, address: $address).padding()
                     }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onSubmit { openAddress() }
                     .onAppear { address = sheet == .newTab ? target.initialAddress ?? "" : model.session?.address ?? "" }
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Open") {
-                                model.perform(sheet == .newTab ? .newTab(address) : .navigate(address))
-                                dismiss()
-                            }
-                            .disabled(!target.accepts(address) || !model.permits(sheet == .newTab ? "newTab" : "navigate"))
-                            .accessibilityIdentifier("sharedBrowser.go")
+                            Button("Open", action: openAddress)
+                                .disabled(!canOpen)
+                                .accessibilityIdentifier("sharedBrowser.go")
                         }
                     }
                 }

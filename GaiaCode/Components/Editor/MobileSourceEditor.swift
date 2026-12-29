@@ -76,7 +76,7 @@ struct NativeSourceEditor: UIViewRepresentable {
         guard let view = mount.buffer, view.superview === host else { return }
         mount.binding = nil
         let canEdit = editable && context.environment.isEnabled
-        if view.isEditable != canEdit { view.isEditable = canEdit }
+        mount.applyEditability(canEdit, to: view)
         if view.font?.pointSize != pointSize {
             view.font = .monospacedSystemFont(ofSize: pointSize, weight: .regular)
             view.invalidateNumbers()
@@ -85,11 +85,30 @@ struct NativeSourceEditor: UIViewRepresentable {
             // A page edit or fresh revision invalidates the native undo ranges.
             view.replaceBuffer(text)
         }
-        mount.binding = $text
+        mount.binding = canEdit ? $text : nil
     }
 }
 
 extension SourceEditorMount: UITextViewDelegate {
+    func applyEditability(_ editable: Bool, to view: SourceEditorBuffer) {
+        guard view.isEditable != editable else { return }
+        if !editable && view.isFirstResponder {
+            // Setting isEditable resigns first responder. Asking SwiftUI for
+            // its next responder inside updateUIView can re-enter the layout
+            // graph. Block edits now and let UIKit resign after this update.
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view, self.buffer === view, self.binding == nil else { return }
+                view.isEditable = false
+            }
+        } else {
+            view.isEditable = editable
+        }
+    }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        textView === buffer && binding != nil
+    }
+
     func textViewDidChange(_ textView: UITextView) {
         guard let buffer, textView === buffer, buffer.isEditable, let binding else { return }
         buffer.invalidateNumbers()

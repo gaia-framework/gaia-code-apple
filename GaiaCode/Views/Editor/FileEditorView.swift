@@ -72,18 +72,29 @@ struct FileEditorView: View {
             }
             if !compact { fileHeading }
             if let warning = draft.warning {
-                HStack {
-                    Text(warning).font(.caption).foregroundStyle(.secondary)
-                    if draft.scope != nil {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                    : AnyLayout(HStackLayout())
+                layout {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if draft.canRetry {
                         Button("Retry") {
                             finishing = true
                             Task {
                                 await draft.retry(model)
                                 finishing = false
                             }
-                        }.disabled(finishing || model.busy)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(finishing || model.busy)
+                        .accessibilityIdentifier("editor.retry")
                     }
                 }
+                .padding(10)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
             }
             if let older = draft.older {
                 Text("The file changed. This draft is from an earlier revision. Copy any edits you want to keep.")

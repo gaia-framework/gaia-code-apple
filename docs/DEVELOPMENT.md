@@ -69,6 +69,16 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode \
 (cd ../ios && swift test)
 ~~~
 
+## Browser and tab checks
+
+Run `SharedBrowserUITests` with sample destinations. The empty-list test
+starts without a browser, opens Chrome setup, then discovers a new destination
+on refresh. It must not start sharing. No desktop bridge is required.
+
+Use `TEST_RUNNER_GAIA_IDLE_TEST=1` with `xcodebuild` to include
+`BrowserPreviewUITests/testVisibleBrowserAfter315SecondsWithoutLive`.
+Leave the preview in the foreground during the five-minute idle interval.
+
 ## Multi-file fixture checks
 
 Run [MultiFileUITests](../GaiaCodeUITests/Editor/MultiFileUITests.swift) on a
@@ -79,6 +89,13 @@ xcodebuild -project GaiaCode.xcodeproj -scheme GaiaCode -configuration Debug \
   -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO \
   -only-testing:GaiaCodeUITests/MultiFileUITests test
 ~~~
+
+On a disposable simulator with clipboard sharing turned off, set
+`TEST_RUNNER_GAIA_VERIFY_COPY=1` in the environment of xcodebuild to
+exercise native paste and compare the path bytes. Run
+`MultiFileUITests/testFileOptionsOfferCopyPath` and
+`CodingTurnUITests/testActivityOpensFirstAndChangesRetainsTheSession`
+for the file and diff actions. These checks replace the simulator clipboard.
 
 The Debug arguments `--ui-test-documents --fixture-multifile` provide
 empty `Alpha.txt` and `Beta.txt` plus `File01.txt` through `File12.txt`.

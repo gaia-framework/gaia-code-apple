@@ -11,32 +11,7 @@ struct Workbench: View {
     var body: some View {
         Group {
             if model.snapshots.isEmpty {
-                NavigationStack {
-                    ContentUnavailableView {
-                        Label {
-                            Text("GAIA Code").font(.largeTitle.bold())
-                        } icon: {
-                            Image(systemName: "chevron.left.forwardslash.chevron.right")
-                                .foregroundStyle(.tint)
-                        }
-                    } description: {
-                        Text("Pair with GAIA to work on repositories, or open a saved review on this device.")
-                            .frame(maxWidth: 360)
-                    } actions: {
-                        VStack(spacing: 14) {
-                            Button("Pair with GAIA", systemImage: "link", action: onPair)
-                                .buttonStyle(.borderedProminent)
-                                .keyboardShortcut(.defaultAction)
-                            Button("Open offline review", systemImage: "folder") { importing = true }
-                                .buttonStyle(.bordered)
-                                .keyboardShortcut("o")
-                                .accessibilityHint("Opens a session JSON file without uploading it.")
-                        }
-                        #if os(iOS)
-                            .controlSize(.large)
-                        #endif
-                    }
-                }
+                WelcomeView(onPair: onPair, openReview: { importing = true })
             } else {
                 reviews
             }

@@ -4,6 +4,9 @@
 
 ## Pairing and access
 
+Each new window starts at **GAIA Code**. Choose **Open offline review**
+to read a saved session JSON file locally. To connect, follow the steps below.
+
 In Assistant, choose **More → Code → Pair app** (or open `/code` on the web) and request
 a one-time code. In the dedicated app, choose **Pair with GAIA**, enter
 the issuing server’s HTTPS API address ending in `/api/v1`, and enter
@@ -13,6 +16,10 @@ replaces the offline workspace, including unsaved local notes.
 Before disconnecting, check each edited file for **Draft saved on this
 device**. If recovery is unavailable, copy your edits while you still
 have access. Check **Session options** for the current access deadline.
+On Mac the ellipsis menu stays in the main toolbar when the sidebar
+is hidden. Open Settings from the [gear beside the sidebar toggle](images/mac-sidebar.png)
+or press Command-Comma.
+
 The foreground app renews eligible access near that deadline while in use
 or while the selected task is active. It checks again when you return or
 submit a message, sharing simultaneous renewal requests. A temporary connection
@@ -101,8 +108,9 @@ These details load on demand. Use the separate file button to open the
 current version when editing is available. Copy a command or its output
 using the button beside it.
 
-When the latest turn reports context use, the ring in the composer shows
-how much of the input budget the last request used. Tap or click it for
+The context ring shows how much of the input budget the last request used.
+During a run it sits beside the running model. Once the task finishes,
+it returns to the composer. Tap or click it for
 the percentage, token counts, output reserve and capture time. **≈** marks
 an estimate. VoiceOver can read the percentage without opening the details.
 Missing samples and samples older than the
@@ -133,8 +141,11 @@ Command-Shift-R requests changes from a review. Command-S saves a file.
 
 When the agent asks a question, open **Reply requested**. Choose a suggestion
 or write your own reply. Switching to a suggestion keeps your typed draft.
-Choose **Continue your draft** to return to it. Use the up arrow on iPhone
-or iPad, or **Send reply** on Mac (⌘Return), to send your choice.
+Choose **Continue your draft** to return to it. In a short landscape window,
+the [reply stays above the keyboard](images/iphone-landscape-reply.png) while you type.
+Tap **Hide keyboard** to see the suggestions again. Use the up arrow on
+iPhone or iPad, or **Send reply** on Mac
+(⌘Return), to send your choice.
 
 **Close** keeps the question and your draft in the current session. **Skip
 question** dismisses it without sending a reply. If you already chose or
@@ -169,9 +180,10 @@ or **Keep draft on device** to close it after protecting the draft locally.
 Local drafts are excluded from the next task. Save changes to the task
 first if you want the agent to use them.
 
-While the agent is running, **Queue** can hold one follow-up with its own
-model. The running task keeps its model. Choose **Up next** to read the full accepted prompt. The follow-up runs
-after the current turn succeeds. Stopping also cancels queued work.
+When available, **Steer** sends text to the running task using its current
+model. **Queue** schedules one follow-up using the model selected in the
+composer. Expanding or collapsing the composer keeps your draft and
+attachments. Choose **Up next** to read the accepted follow-up.
 Open **Permissions** on supported targets to allow debugging for a single
 turn or the session. The default is off. **Auto** appears only for the
 listed operator-approved tools. A queued task uses the session’s existing
@@ -182,9 +194,8 @@ permission changes.
 If a request is unconfirmed, check the task before choosing **Retry**.
 Retry uses the original request, including its model and attempt.
 
-Send a follow-up from **Activity**. While the agent is running, the send
-control changes to **Queue follow-up**. Only one follow-up can be queued for
-that run. Its text appears above the keyboard until the server processes it.
+A queued follow-up starts after the current turn succeeds. Its text stays
+above the keyboard until the server processes it.
 **Stop task** asks for confirmation. If work is queued, **Stop both**
 cancels the current task and its follow-up. If the connection drops during
 Stop, GAIA Code checks the task before offering a retry. Expand **Stopped
@@ -210,9 +221,10 @@ repository, host, base branch, coding model and permissions. For a local
 target, wait for the checkout inspection. In Activity, open **Call history**
 and choose the date of a saved call. **Task status** shows a receipt from the
 coding agent, and **Voice assistant** identifies a spoken reply.
-Under a transcript, use Copy or Add to
-draft. The speaker plays the original voice recording when available
-and turns into Stop during playback. Adding text appends it without sending.
+Under a transcript, use Copy or Add to draft. The speaker plays the original
+voice recording when available and turns into Stop during playback. Paging
+through call history stops its recording while Read aloud can continue
+playing a saved answer. Adding text appends it without sending.
 
 **Start call** requests microphone access. The selected voice provider
 receives task history and your input. GAIA saves transcripts and assistant
@@ -222,7 +234,8 @@ assistant separately from your coding draft. Live transcripts appear
 beside task updates. The controls stay available as you open Files,
 switch to Changes or use the terminal. You can still answer questions
 and review tool approvals on screen. Open **Voice commands** for examples
-before or during a call.
+before or during a call. Mute and End call stay above the examples while
+a call is active. Closing the guide keeps the call and its mute setting.
 
 - “Code task, check the calendar” submits work with the current task
   permissions. Activity opens when GAIA creates the task and the call continues.

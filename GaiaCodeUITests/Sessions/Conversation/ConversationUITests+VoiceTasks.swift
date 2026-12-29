@@ -114,6 +114,32 @@ extension ConversationUITests {
         XCTAssertTrue(app.buttons["code.approval.reject"].isHittable)
     }
 
+    func testEndCallFromCommandGuideAtAccessibilitySize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-voice", "--fixture-activity",
+                               "--fixture-effort", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        let open = app.buttons["voice.open"]
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 18))
+        open.tap()
+        let start = app.buttons["voice.start"]
+        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        start.tap()
+        XCTAssertTrue(app.buttons["voice.mute"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        app.buttons["voice.commands"].tap()
+        let end = app.buttons["voice.commands.end"]
+        XCTAssertTrue(end.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        let mute = app.buttons["voice.commands.mute"]
+        XCTAssertTrue(mute.isHittable)
+        XCTAssertFalse(mute.frame.intersects(end.frame))
+        capture(app, "VoiceGuideLarge")
+        end.tap()
+        XCTAssertTrue(app.buttons["voice.commands.done"].waitForNonExistence(timeout: 6))
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    }
+
     func testNewTaskVoiceDelegationOpensSession() {
         continueAfterFailure = false
         let app = XCUIApplication()

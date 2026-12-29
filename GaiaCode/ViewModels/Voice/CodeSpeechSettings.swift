@@ -132,6 +132,14 @@ final class CodeSpeechSettings {
         stop()
     }
 
+    /// Paging or collapsing a transcript only removes the Stop controls for
+    /// its own recordings. A saved answer can still be reading above it.
+    func stopTranscript(for sessionID: String?, messages: ArraySlice<CodeSpeech.Message>) {
+        guard case let .clip(session, messageID) = playback, session == sessionID,
+              messages.contains(where: { $0.id == messageID }) else { return }
+        stop()
+    }
+
     /// Paging can remove the answer's Stop button while its session stays open.
     func stopEvictedAnswer(for sessionID: String, visibleTurns: Range<Int>) {
         guard case let .answer(session, turn) = playback,

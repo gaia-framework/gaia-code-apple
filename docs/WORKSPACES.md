@@ -17,8 +17,9 @@ Choose **+** then **Files** to open another file. On wide screens, continue the
 conversation beside the file. On compact screens, switch between
 **Files**, **Activity** and **Discuss**.
 
-Tabs stay in opening order. To find a hidden tab or distinguish files
-with the same name, choose **File options → Open tabs**. It lists full
+Tabs stay in opening order. The selected tab scrolls into view, and faded
+edges indicate more tabs. To find a hidden tab or distinguish files
+with the same name, choose **File options → [Open tabs](images/ipad-open-tabs.png)**. It lists full
 paths with the most recently used first. Selecting an open file returns
 to its working copy. Use **Reload file** on a clean reader to fetch the
 latest version.
@@ -79,8 +80,12 @@ The app encrypts draft contents with AES-GCM in Application Support and
 excludes that directory from backup. The encryption key stays in the
 device-only Keychain and is accessible only while unlocked. When you edit
 a file or reopen a saved draft, your device may ask you to authenticate.
-Autosave runs silently. If you cancel or your device locks, choose **Retry**
-to resume local protection. You can still save to the task if authorized.
+Autosave runs silently. If you cancel or your device locks, autosave pauses.
+You can still edit. When closing a tab, choose **Unlock and Keep Draft** to
+protect those edits locally. If the stored draft differs, compare the copies
+before closing. **Close without deleting** leaves the stored copy untouched
+when cleanup cannot confirm its identity. Choose **Retry** to resume local
+protection without closing the tab. You can still save to the task if authorized.
 After the key is upgraded, older versions of GAIA Code can no longer open
 these drafts. Save or copy your edits before downgrading.
 

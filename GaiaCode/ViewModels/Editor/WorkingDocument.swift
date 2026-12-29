@@ -26,6 +26,18 @@ final class WorkingDocument: Identifiable {
     }
 
     var hasEdits: Bool { model.dirty || draft.older != nil }
+    var canSaveOnClose: Bool {
+        cleanup == nil && model.dirty && !model.needsRefresh && draft.older == nil
+    }
+
+    // Keeping a clean buffer with an older draft only closes the tab. Two
+    // different sets of edits require an explicit comparison first.
+    var canKeepOnDevice: Bool {
+        guard cleanup == nil, !invalidated else { return false }
+        if draft.older != nil { return !model.dirty }
+        return draft.issue == nil || (model.dirty && draft.needsUnlock)
+    }
+
     var needsCheckpoint: Bool {
         !busy && cleanup == nil && (draft.pendingWrite || model.dirty && !draft.saved)
     }

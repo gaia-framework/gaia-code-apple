@@ -253,6 +253,28 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
+    func testPagingVoiceHistoryStopsOnlyItsOwnRecording() async {
+        let settings = CodeSpeechSettings()
+        let workspace = DocumentsPreview.fixtureWorkspace(voice: true)
+        await settings.connect(workspace, scope: nil)
+        defer { settings.disconnect() }
+        let call = VoiceCallModel(sessionID: "calendar", preparing: false)
+        await call.history(using: workspace)
+        let answer = CodeSpeechSettings.Playback.answer("calendar", 0)
+        settings.toggle(answer)
+        settings.stopTranscript(for: call.sessionID, messages: call.savedRows)
+        XCTAssertEqual(settings.playback, answer)
+
+        let clip = CodeSpeechSettings.Playback.clip("calendar", "saved-answer")
+        settings.toggle(clip)
+        settings.stopTranscript(for: "other", messages: call.savedRows)
+        settings.stopTranscript(for: call.sessionID, messages: call.savedRows.prefix(1))
+        XCTAssertEqual(settings.playback, clip)
+        settings.stopTranscript(for: call.sessionID, messages: call.savedRows)
+        XCTAssertNil(settings.playback)
+    }
+
+    @MainActor
     func testAnswerEvictionStopsOnlyTheMissingTurnInTheCurrentSession() async {
         let settings = CodeSpeechSettings()
         await settings.connect(DocumentsPreview.fixtureWorkspace(voice: true), scope: nil)

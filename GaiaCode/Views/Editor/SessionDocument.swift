@@ -83,25 +83,45 @@ private struct DocumentSurface: View {
         .confirmationDialog("Close \(files.title(FilePath(path)))?", isPresented: $document.closing,
                             titleVisibility: .visible) {
             if document.cleanup != nil {
-                Button("Retry cleanup") { cleanup(closing: true) }
+                if !draft.cleanupBlocked {
+                    Button("Retry cleanup") { cleanup(closing: true) }
+                }
                 Button("Close without deleting", role: .destructive) { files.remove(FilePath(path)) }
+            } else if !document.hasEdits && draft.warning == nil {
+                // Undo can restore the original text just before its checkpoint finishes.
+                Button("Close") { cleanup(closing: true) }
             } else {
-                if model.dirty && !model.needsRefresh && draft.older == nil {
+                if document.canSaveOnClose {
                     Button("Save") { save(closing: true) }
                 }
-                if draft.older == nil && model.dirty {
-                    Button("Keep Draft") { keep() }
+                if model.dirty && document.canKeepOnDevice {
+                    Button(draft.needsUnlock ? "Unlock and Keep Draft" : "Keep Draft") { keep() }
                 }
-                if draft.older != nil && !model.dirty {
+                if !model.dirty && (draft.older != nil || draft.warning != nil) {
                     Button("Leave draft on device") { files.remove(FilePath(path)) }
                 }
-                Button("Discard changes", role: .destructive) { cleanup(closing: true) }
+                if model.dirty || draft.older != nil {
+                    Button("Discard changes", role: .destructive) { cleanup(closing: true) }
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(document.cleanup == nil
-                 ? "Save writes to the task. A protected draft stays on this device."
-                 : "The local draft could not be removed. Closing leaves the stored copy untouched.")
+            if document.cleanup != nil {
+                Text("Closing leaves any stored draft untouched.")
+            } else if draft.older != nil {
+                Text(model.dirty ? "Cancel to compare your edits with the draft on this device."
+                     : "Leave the local draft on this device to review it later.")
+            } else if model.dirty && !document.canSaveOnClose {
+                Text("The task or file changed. Cancel to review your edits before saving.")
+            } else if draft.warning != nil {
+                Text(model.dirty
+                     ? "Your latest edits aren’t protected on this device. Save writes them to the task."
+                     : "Closing this tab leaves any stored draft untouched.")
+            } else if !document.hasEdits {
+                Text("No changes to save.")
+            } else {
+                Text("Save writes to the task. A protected draft stays on this device.")
+            }
         }
         .sheet(isPresented: $comparing) {
             comparison
@@ -339,15 +359,21 @@ private struct DocumentSurface: View {
         if document.busy {
             ProgressView(document.saving ? "Saving to task…" : model.busy ? "Checking task…" : "Updating draft…").controlSize(.small).padding(6)
         } else if let cleanup = document.cleanup {
-            banner(cleanup == .saved ? "Saved to the task. Couldn’t remove the local draft." : "Couldn’t remove this draft.",
-                   action: "Retry cleanup") { self.cleanup(closing: cleanup == .discarded) }
+            if draft.cleanupBlocked {
+                banner(cleanup == .saved ? "Saved to the task. The local draft changed or is missing."
+                                         : "The local draft changed or is missing.",
+                       action: "Close tab") { document.closing = true }
+            } else {
+                banner(cleanup == .saved ? "Saved to the task. Couldn’t remove the local draft." : "Couldn’t remove this draft.",
+                       action: "Retry cleanup") { self.cleanup(closing: cleanup == .discarded) }
+            }
         } else if draft.older != nil || model.comparison != nil {
             banner(draft.older != nil ? "A local draft needs review." : "The task or file changed.",
                    action: "Compare") { comparing = true }
         } else if let problem = model.problem {
             banner(problem, action: "Check again", run: reconcile)
         } else if let warning = draft.warning {
-            banner(warning, action: draft.scope == nil ? nil : "Retry") {
+            banner(warning, action: draft.canRetry ? "Retry" : nil) {
                 perform { await draft.retry(model) }
             }
         } else if inlineStatus || copied != nil || document.hasEdits || files.lastSaved == FilePath(path) {
@@ -373,6 +399,7 @@ private struct DocumentSurface: View {
             HStack {
                 if let action {
                     Button(action, action: run)
+                        .buttonStyle(.bordered)
                         .accessibilityIdentifier("document.recoveryAction")
                 }
                 Button(copied == .contents ? "Copied" : "Copy") { copy(.contents) }
@@ -474,7 +501,7 @@ private struct DocumentSurface: View {
 
     private func keep() {
         perform {
-            if await draft.flush(model) { files.finish(document, closing: true, saved: false) }
+            if await draft.keepDraft(model) { files.finish(document, closing: true, saved: false) }
         }
     }
 

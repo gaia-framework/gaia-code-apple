@@ -30,7 +30,8 @@ struct FileTabStrip: View {
         HStack(spacing: 4) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 4) {
+                    // Register even offscreen targets before scrolling to a newly opened tab.
+                    HStack(spacing: 4) {
                         ForEach(visibleTools) { tool in
                             toolTab(tool).id(InspectorSelection.tool(tool))
                         }
@@ -44,7 +45,7 @@ struct FileTabStrip: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
+                .modifier(TabOverflow())
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                     availableWidth = width
                     reader.scrollTo(selection, anchor: .center)
@@ -177,6 +178,44 @@ struct FileTabStrip: View {
         #else
         44
         #endif
+    }
+}
+
+// Indicate that more tabs are available without fading the adjacent add button.
+// Only update when an edge becomes clipped or fully visible.
+private struct TabOverflow: ViewModifier {
+    private struct Edges: Equatable {
+        var leading = false
+        var trailing = false
+    }
+
+    @State private var hidden = Edges()
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content
+                .scrollIndicators(.hidden)
+                .onScrollGeometryChange(for: Edges.self) { geometry in
+                    Edges(leading: geometry.visibleRect.minX > 1,
+                          trailing: geometry.visibleRect.maxX + 1 < geometry.contentSize.width)
+                } action: { _, edges in
+                    hidden = edges
+                }
+                .mask {
+                    HStack(spacing: 0) {
+                        if hidden.leading { fade(from: .leading, to: .trailing) }
+                        Rectangle()
+                        if hidden.trailing { fade(from: .trailing, to: .leading) }
+                    }
+                }
+        } else {
+            content
+        }
+    }
+
+    private func fade(from start: UnitPoint, to end: UnitPoint) -> some View {
+        LinearGradient(colors: [.clear, .black], startPoint: start, endPoint: end)
+            .frame(width: 12)
     }
 }
 

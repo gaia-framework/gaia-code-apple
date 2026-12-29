@@ -18,6 +18,11 @@ final class EditorDraftViewModel {
     private(set) var issue: DraftRecoveryIssue?
     private(set) var keychainStatus: Int32?
     var warning: String? { issue?.message }
+    var needsUnlock: Bool { issue == .authentication || issue == .locked }
+
+    // Retrying with the same expected draft ID can never resolve a mismatch.
+    var cleanupBlocked: Bool { issue == .conflict || issue == .missingDraft }
+    var canRetry: Bool { scope != nil && issue != nil && !cleanupBlocked }
 
     init(scope: EditorDraftScope?, store: EditorDraftStore = .shared) {
         self.scope = scope
@@ -157,6 +162,15 @@ final class EditorDraftViewModel {
         while !removing, let pending { await pending.value }
         return !Task.isCancelled && !removing && matches(editor) && issue == nil && older == nil
             && (editor.dirty ? saved : previous == nil)
+    }
+
+    /// Only an explicit Keep action may ask for authentication while closing.
+    /// Retry may discover another draft that needs comparison before we leave.
+    func keepDraft(_ editor: FileEditorViewModel) async -> Bool {
+        guard editor.dirty else { return false }
+        guard needsUnlock else { return await flush(editor) }
+        await retry(editor)
+        return saved && issue == nil && older == nil && matches(editor) && !Task.isCancelled
     }
 
     func retry(_ editor: FileEditorViewModel) async {

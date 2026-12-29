@@ -100,7 +100,13 @@ final class CodingTurnUITests: XCTestCase {
         if alongside.exists {
             let openX = alongside.frame.midX
             XCTAssertGreaterThan(alongside.frame.minX - pane("Discuss").frame.maxX, 40)
+            #if os(macOS)
+            // Also cover the native Mac shortcut. A system notification
+            // can temporarily cover the trailing edge of the toolbar.
+            app.typeKey("i", modifierFlags: [.command, .option])
+            #else
             tap(alongside)
+            #endif
             let close = app.buttons["Close inspector"]
             XCTAssertTrue(close.waitForExistence(timeout: 6))
             XCTAssertEqual(close.frame.midX, openX, accuracy: 8)
@@ -132,8 +138,7 @@ final class CodingTurnUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["turn.guidance.applied"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(send.exists)
         XCTAssertFalse(picker.exists)
-        tap(prompt)
-        prompt.typeText("Check the date boundary")
+        write("Check the date boundary", action: steer)
         tap(steer)
         let reuse = app.buttons["turn.guidance.reuse"]
         XCTAssertTrue(reuse.waitForExistence(timeout: 8))
@@ -144,6 +149,43 @@ final class CodingTurnUITests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "Check the date boundary")
         XCTAssertTrue(steer.isEnabled)
         XCTAssertFalse(send.exists)
+    }
+
+    func testExpandedSteeringWithVoiceAndMediaControls() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-running",
+                               "--fixture-steering", "--fixture-effort", "--fixture-voice",
+                               "--fixture-media", "--fixture-tools"]
+        #if os(iOS)
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        #endif
+        app.launch()
+        let expand = app.buttons["turn.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 12))
+        let text = "Check DST"
+        write(text)
+        let steering = app.buttons["turn.steer"]
+        let context = app.buttons["code.run.context"].firstMatch
+        let media = app.descendants(matching: .any)["code.attachments.add"].firstMatch
+        for button in [expand, media, app.buttons["voice.open"], context, steering, send] {
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), button.identifier)
+            XCTAssertFalse(prompt.frame.intersects(button.frame), button.identifier)
+        }
+        XCTAssertFalse(steering.frame.intersects(send.frame))
+        capture("Running task controls")
+        tap(expand)
+        let editor = app.textViews["turn.editor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        XCTAssertEqual(editor.value as? String, text)
+        let queue = app.buttons["turn.editor.send"]
+        let steer = app.buttons["turn.editor.steer"]
+        XCTAssertTrue(queue.waitForExistence(timeout: 6))
+        XCTAssertEqual(queue.label, "Queue follow-up")
+        capture("Expanded running task")
+        tap(steer)
+        XCTAssertTrue(app.descendants(matching: .any)["turn.guidance.pending"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.descendants(matching: .any)["turn.queued"].firstMatch.exists)
     }
 
     #if os(iOS)
@@ -242,6 +284,11 @@ final class CodingTurnUITests: XCTestCase {
         XCTAssertTrue(send.isEnabled)
         XCTAssertEqual(send.label, "Send task")
         capture("Quoted draft")
+        #if os(macOS)
+        app.typeKey(.leftArrow, modifierFlags: .option)
+        app.typeText("Please ")
+        XCTAssertEqual(prompt.value as? String, expected + "Please Continue")
+        #endif
     }
 
     func testActivityOpensFirstAndChangesRetainsTheSession() {
@@ -268,6 +315,19 @@ final class CodingTurnUITests: XCTestCase {
             #endif
             capture("Activity alongside changes")
         }
+        #if os(iOS) && targetEnvironment(simulator)
+        if app.verifiesFixtureCopies {
+            if app.buttons["Close inspector"].exists { tap(app.buttons["Close inspector"]) }
+            tap(pane("Changes"))
+            let copy = app.buttons["review.copyPath.0"]
+            XCTAssertTrue(copy.waitForExistence(timeout: 6))
+            if !copy.isHittable { app.swipeUp() }
+            tap(copy)
+            XCTAssertTrue(copy.wait(for: \.label, toEqual: "Copied", timeout: 4))
+            tap(pane("Activity"))
+            app.verifyFixturePaste("Example.swift", into: prompt)
+        }
+        #endif
     }
 
     func testRecordedModelIsSeparateFromSessionModel() {
@@ -293,20 +353,24 @@ final class CodingTurnUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS 'Why do some meetings' OR value CONTAINS 'Why do some meetings'"))
             .firstMatch
         #if os(iOS)
-        if !first.exists { app.swipeDown() }
+        // In a split workspace the window center may be over Changes.
+        // Drag inside the actual Activity column, including on iPad.
+        let activity = pane("Activity")
+        let height = prompt.frame.minY - activity.frame.maxY
+        let top = activity.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+        for _ in 0..<3 {
+            if first.exists && first.isHittable && first.frame.minY >= activity.frame.maxY { break }
+            top.withOffset(CGVector(dx: 0, dy: height * 0.2)).press(forDuration: 0.05,
+                thenDragTo: top.withOffset(CGVector(dx: 0, dy: height * 0.8)))
+        }
         #endif
         XCTAssertTrue(first.waitForExistence(timeout: 6))
         #if os(macOS)
         first.rightClick()
         let copy = app.menuItems["Copy model ID"]
         #else
-        // Activity opens at the latest message. A partly clipped first
-        // bubble can exist in the tree while its center is under the picker.
-        if first.frame.minY < pane("Activity").frame.maxY {
-            app.swipeDown()
-            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 4))
-            capture("Earlier messages")
-        }
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        capture("Earlier messages")
         first.press(forDuration: 0.8)
         let copy = app.buttons["Copy model ID"]
         #endif
@@ -361,14 +425,24 @@ final class CodingTurnUITests: XCTestCase {
         tap(app.buttons["voice.commands"])
         let done = app.buttons["voice.commands.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["voice.commands.end"].exists)
         capture("CommandGuide")
         tap(done)
         tap(app.buttons["voice.start"])
         let mute = app.buttons["voice.mute"]
         XCTAssertTrue(mute.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        tap(app.buttons["voice.commands"])
+        let guideMute = app.buttons["voice.commands.mute"]
+        tap(guideMute)
+        XCTAssertTrue(guideMute.wait(for: \.label, toEqual: "Unmute", timeout: 5))
+        XCTAssertTrue(app.buttons["voice.commands.end"].isHittable)
+        capture("VoiceActiveGuide")
+        tap(done)
+        XCTAssertTrue(mute.wait(for: \.label, toEqual: "Unmute", timeout: 5))
         tap(app.buttons["code.question"])
         XCTAssertTrue(app.buttons["voice.sheet.end"].wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertTrue(app.buttons["voice.sheet.mute"].isHittable)
+        XCTAssertEqual(app.buttons["voice.sheet.mute"].label, "Unmute")
         capture("VoiceSingleQuestion")
         tap(app.buttons["Local time"])
         tap(app.buttons["code.question.send"])
@@ -401,8 +475,11 @@ final class CodingTurnUITests: XCTestCase {
         XCTAssertTrue(task.waitForNonExistence(timeout: 6))
     }
 
-    private func write(_ text: String) {
+    private func write(_ text: String, action: XCUIElement? = nil) {
+        let destination = action ?? send
         #if os(macOS)
+        // AppKit can mark an editable TextEditor disabled in the AX
+        // hierarchy. Check the typed value and the intended action instead.
         prompt.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).click()
         app.typeText(text)
         #else
@@ -410,11 +487,11 @@ final class CodingTurnUITests: XCTestCase {
         prompt.typeText(text)
         #endif
         XCTAssertEqual(prompt.value as? String, text)
-        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(destination.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         #if os(iOS)
-        if !send.wait(for: \.isHittable, toEqual: true, timeout: 6) {
-            capture("Blocked send")
-            XCTFail("Send is obscured after typing")
+        if !destination.wait(for: \.isHittable, toEqual: true, timeout: 6) {
+            capture("Blocked action")
+            XCTFail("\(destination.identifier) is obscured after typing")
         }
         #endif
     }
