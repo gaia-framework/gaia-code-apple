@@ -30,7 +30,7 @@ struct CodeHome: View {
             }
         }
         .alert("Disconnected on this device", isPresented: $logoutUnconfirmed) {
-            Button("OK") {}
+            Button("OK") { logoutUnconfirmed = false }
         } message: {
             Text("GAIA couldn’t confirm server revocation. Access may remain valid until expiration.")
         }

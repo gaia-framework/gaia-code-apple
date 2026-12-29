@@ -12,18 +12,19 @@ final class TurnFixture: CodingTurnClient {
     var files = [[String]]()
     var onStop: (() -> Void)?
     var calls: [(route: String, session: CodeSession, prompt: String?, model: String?, debug: Bool, id: UUID)] = []
+    var turns: [CodingTurnOptions] = []
 
-    func turn(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
-              capabilities: CodeCapabilities?,
-              allowDebug: Bool, permissions: CodeSession.Permissions?, requestId: UUID,
+    func turn(_ session: CodeSession, prompt: String, options: CodingTurnOptions,
+              capabilities _: CodeCapabilities, requestId: UUID,
               attachments: [CodeAttachmentFile]) async throws -> CodeSession {
         files.append(attachments.map(\.id))
-        calls.append(("turn", session, prompt, model, allowDebug, requestId))
+        turns.append(options)
+        calls.append(("turn", session, prompt, options.model, options.allowDebug, requestId))
         return try result.get()
     }
 
-    func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort: CodeReasoning?,
-               capabilities: CodeCapabilities, requestId: UUID,
+    func queue(_ session: CodeSession, prompt: String, model: String?, reasoningEffort _: CodeReasoning?,
+               capabilities _: CodeCapabilities, requestId: UUID,
                attachments: [CodeAttachmentFile]) async throws -> CodeSession {
         files.append(attachments.map(\.id))
         calls.append(("queue", session, prompt, model, false, requestId))
@@ -36,7 +37,7 @@ final class TurnFixture: CodingTurnClient {
         return try result.get()
     }
 
-    func steer(_ session: CodeSession, prompt: String, capabilities: CodeCapabilities,
+    func steer(_ session: CodeSession, prompt: String, capabilities _: CodeCapabilities,
                requestId: UUID) async throws -> CodeSession {
         calls.append(("steer", session, prompt, nil, false, requestId))
         return try result.get()
@@ -61,32 +62,40 @@ final class CodingTurnModelTests: XCTestCase {
             """.utf8))
     }
 
+    struct SessionControls {
+        var pending: String?
+        var steerable: Bool?
+        var approval = false
+        var guidance: UUID?
+    }
+
     func session(_ state: String = "review", version: Int = 1, attempt: String? = nil,
-                         pending: String? = nil, target: String = "app", model: String = "swift",
-                         id: String = "task", steerable: Bool? = nil, approval: Bool = false,
-                         guidance: UUID? = nil) throws -> CodeSession {
+                 target: String = "app", model: String = "swift", id: String = "task",
+                 controls: SessionControls = .init()) throws -> CodeSession {
         var row: [String: Any] = [
             "id": id, "targetId": target, "title": "Fix dates", "repository": "Calendar", "branch": "main",
             "host": "QA", "state": state, "version": version, "model": model, "updatedAt": "2026-01-01T00:00:00Z"
         ]
         row["attempt"] = attempt
-        row["queuedPrompt"] = pending
-        row["steerable"] = steerable
-        if approval {
+        row["queuedPrompt"] = controls.pending
+        row["steerable"] = controls.steerable
+        if controls.approval {
             row["approval"] = ["id": "approval", "summary": "Allow tool?", "tools": [],
                                "createdAt": "2026-01-01T00:00:00Z"] as [String: Any]
         }
-        if let guidance {
+        if let guidance = controls.guidance {
             row["steering"] = [["id": guidance.uuidString, "prompt": "Check DST",
                                 "status": "applied", "at": "2026-01-01T00:00:01Z"]]
         }
-        if pending != nil { row["queuedModel"] = "swift" }
+        if controls.pending != nil { row["queuedModel"] = "swift" }
         return try JSONDecoder().decode(CodeSession.self, from: JSONSerialization.data(withJSONObject: row))
     }
 
     func testSwitchModelsAndQueueOneFollowUpWithoutSharingDebugConsent() async throws {
-        let api = TurnFixture(), model = CodingTurnModel()
-        let catalog = try grants(), review = try session()
+        let api = TurnFixture()
+        let model = CodingTurnModel()
+        let catalog = try grants()
+        let review = try session()
         let running = try session("running", version: 2, attempt: "first", model: "deep")
         model.draft = "  Fix Friday\n"
         model.choose("deep", for: review, catalog: catalog)
@@ -111,7 +120,7 @@ final class CodingTurnModelTests: XCTestCase {
         let next = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false))
         XCTAssertTrue(next.queued)
         XCTAssertFalse(next.debug)
-        let full = try session("running", version: 3, attempt: "first", pending: model.draft, model: "deep")
+        let full = try session("running", version: 3, attempt: "first", model: "deep", controls: .init(pending: model.draft))
         api.result = .success(full)
         await model.submit(next, using: api, catalog: catalog)
         XCTAssertEqual(api.calls.map { $0.route }, ["turn", "queue"])
@@ -130,8 +139,10 @@ final class CodingTurnModelTests: XCTestCase {
     }
 
     func testLostQueueReplyReplaysOriginalAttemptAfterTaskAdvances() async throws {
-        let api = TurnFixture(), model = CodingTurnModel()
-        let catalog = try grants(), original = try session("running", version: 3, attempt: "first")
+        let api = TurnFixture()
+        let model = CodingTurnModel()
+        let catalog = try grants()
+        let original = try session("running", version: 3, attempt: "first")
         model.draft = "Add a test"
         model.choose("deep", for: original, catalog: catalog)
         let first = try XCTUnwrap(model.begin(original, catalog: catalog, hasEdits: false))
@@ -169,11 +180,13 @@ final class CodingTurnModelTests: XCTestCase {
     }
 
     func testConflictOrAccessLossPreservesDraftAndBlocksOldSnapshot() async throws {
-        let catalog = try grants(), review = try session()
+        let catalog = try grants()
+        let review = try session()
         for error in [NetworkError.httpError(statusCode: 409, message: nil),
                       .apiError(statusCode: 409, message: nil, code: nil),
                       .httpError(statusCode: 403, message: nil), .missingBearerToken] {
-            let api = TurnFixture(), model = CodingTurnModel()
+            let api = TurnFixture()
+            let model = CodingTurnModel()
             model.draft = "  Fix dates\n"
             model.setDebug(true, session: review, catalog: catalog)
             let request = try XCTUnwrap(model.begin(review, catalog: catalog, hasEdits: false))
@@ -194,9 +207,11 @@ final class CodingTurnModelTests: XCTestCase {
     }
 
     func testModelDenialRequiresADifferentAllowedModelAtSameVersion() async throws {
-        let catalog = try grants(), review = try session()
+        let catalog = try grants()
+        let review = try session()
         for explicit in [false, true] {
-            let model = CodingTurnModel(), api = TurnFixture()
+            let model = CodingTurnModel()
+            let api = TurnFixture()
             model.draft = "Make the change"
             if explicit { model.choose("deep", for: review, catalog: catalog) }
             model.setDebug(true, session: review, catalog: catalog)
@@ -221,7 +236,8 @@ final class CodingTurnModelTests: XCTestCase {
     }
 
     func testUnavailableRouteGrantModelOrLocalEditsBlockSubmission() throws {
-        let catalog = try grants(), review = try session()
+        let catalog = try grants()
+        let review = try session()
         let model = CodingTurnModel()
         model.draft = "Update calendar"
         for item in [review, try session("running", attempt: "first")] {
@@ -230,7 +246,7 @@ final class CodingTurnModelTests: XCTestCase {
             XCTAssertNil(model.begin(item, catalog: catalog, hasEdits: true))
         }
         for item in [try session("running"), try session("stopping"), try session(version: 0),
-                     try session(pending: "Already scheduled")] {
+                     try session(controls: .init(pending: "Already scheduled"))] {
             XCTAssertNil(model.begin(item, catalog: catalog, hasEdits: false))
         }
         XCTAssertFalse(CodingTurnModel.allowed(try session(target: "café"), try grants(target: "cafe\u{301}")))
@@ -240,7 +256,9 @@ final class CodingTurnModelTests: XCTestCase {
     }
 
     func testPromptLimitCountsTrimmedUTF16Units() throws {
-        let model = CodingTurnModel(), review = try session(), catalog = try grants()
+        let model = CodingTurnModel()
+        let review = try session()
+        let catalog = try grants()
         model.draft = "\n\t "
         XCTAssertFalse(model.canSend(review, catalog: catalog, hasEdits: false))
         model.draft = " " + String(repeating: "📅", count: 2_000) + "\n"

@@ -37,6 +37,10 @@ struct CodingControls: View {
     private var queue: Bool { session.canQueue }
     private var steerable: Bool { catalog.allowsSteer(session) }
     private var steerOnly: Bool { steerable && !queue }
+    private var composerIntent: ComposerIntent {
+        if steerOnly { return .steer }
+        return queue ? .queue : .code
+    }
     private var acceptsMedia: Bool { catalog.offersMedia && !steerOnly }
     private var offersSteer: Bool {
         steerable && !model.stopping && (steerOnly || !model.media.occupied)
@@ -106,7 +110,7 @@ struct CodingControls: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 MessageComposer(draft: $model.draft, focused: $focused, active: true, compact: compact,
-                                intent: steerOnly ? .steer : (queue ? .queue : .code),
+                                intent: composerIntent,
                                 canSend: model.canSend(session, catalog: catalog, hasEdits: hasEdits),
                                 locked: model.busy || model.retry != nil,
                                 modelName: displayName(steerOnly ? session.model : selection), debugging: debugging,
@@ -165,7 +169,7 @@ struct CodingControls: View {
                 guard version == session.version, canDebug else { return }
                 model.setDebug(true, session: session, catalog: catalog)
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { consent = nil }
         } message: { _ in
             Text("The agent can run an isolated copy and share variables, output and page text with \(selection). Changing models turns this off.")
         }
@@ -188,9 +192,8 @@ struct CodingControls: View {
     }
 
     private func sessionPolicy(_ permissions: CodeSession.Permissions) -> some View {
-        let scope = permissions.debug
-            ? (permissions.autoApprove ? "Debugging and Auto" : "Debugging")
-            : "Auto approvals"
+        let debuggingScope = permissions.autoApprove ? "Debugging and Auto" : "Debugging"
+        let scope = permissions.debug ? debuggingScope : "Auto approvals"
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Label("\(scope) · Session", systemImage: "checkmark.shield.fill")
@@ -365,10 +368,18 @@ struct CodingControls: View {
                     #endif
                 }
                 .accessibilityLabel(Text("Up next, \(name), \(next)"))
-                .accessibilityValue(count == 0 ? "" : count == 1 ? "1 attachment" : "\(count) attachments")
+                .accessibilityValue(queuedAttachmentValue(count))
                 .accessibilityHint("Read the full queued follow-up")
                 .accessibilityIdentifier("turn.queued")
             }
+        }
+    }
+
+    private func queuedAttachmentValue(_ count: Int) -> String {
+        switch count {
+        case 0: ""
+        case 1: "1 attachment"
+        default: "\(count) attachments"
         }
     }
 

@@ -19,7 +19,7 @@ struct NativeSourceEditor: UIViewRepresentable {
         return host
     }
 
-    static func dismantleUIView(_ host: UIView, coordinator: SourceEditorMount) {
+    static func dismantleUIView(_: UIView, coordinator: SourceEditorMount) {
         coordinator.detach()
     }
 
@@ -105,7 +105,7 @@ extension SourceEditorMount: UITextViewDelegate {
         }
     }
 
-    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+    func textView(_ textView: UITextView, shouldChangeTextIn _: NSRange, replacementText _: String) -> Bool {
         textView === buffer && binding != nil
     }
 
@@ -201,7 +201,7 @@ private final class MobileGutter: UIView {
     var anchor = GutterAnchor()
     var editorWidth: CGFloat = 0
 
-    override func draw(_ rect: CGRect) {
+    override func draw(_: CGRect) {
         guard let editor else { return }
         let size = min(12, editor.font?.pointSize ?? 12)
         let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)

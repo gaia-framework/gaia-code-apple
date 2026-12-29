@@ -33,7 +33,7 @@ struct Workbench: View {
             }
         }
         .alert("Couldn’t open this review", isPresented: $invalid) {
-            Button("OK") {}
+            Button("OK") { invalid = false }
         } message: {
             Text("Choose a session JSON file with changes and a revision, up to 1 MiB.")
         }

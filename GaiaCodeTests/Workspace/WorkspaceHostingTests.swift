@@ -56,14 +56,16 @@
             try await render(
                 "Rebase",
                 content: NavigationStack {
-                    RebaseView(model: model, branch: "main", close: {})
+                    RebaseView(model: model, branch: "main", close: {
+                        XCTFail("Rendering a preview must not dismiss it")
+                    })
                 })
             XCTAssertFalse(model.canContinue)
         }
 
         #if DEBUG
         func testBrowserPreservesStateAcrossWindowLayouts() async throws {
-            let workspace = DocumentsPreview.fixtureWorkspace(browser: true)
+            let workspace = try DocumentsPreview.fixtureWorkspace(browser: true)
             let catalog = try await workspace.sessions.capabilities()
             let session = try await workspace.sessions.detail(id: "calendar")
             let panes = SessionPanes()
@@ -82,7 +84,11 @@
                     SessionDetail(workspace: workspace, id: session.id, catalog: catalog, panes: panes,
                                   toolPresented: .constant(false),
                                   preferredWidth: .constant(0), refreshID: refreshID,
-                                  refresh: {}, changed: { _ in })
+                                  refresh: {
+                                      // The test drives refreshes through a fixed session snapshot.
+                                  }, changed: { _ in
+                                      // No session list is mounted beside the browser.
+                                  })
                 }
                 .environment(\.scenePhase, .active)
             }
@@ -113,7 +119,7 @@
         }
 
         func testWorkingFilesStayOpenWhenInspectorCollapses() async throws {
-            let workspace = DocumentsPreview.fixtureWorkspace()
+            let workspace = try DocumentsPreview.fixtureWorkspace()
             let catalog = try await workspace.sessions.capabilities()
             let session = try await workspace.sessions.detail(id: "calendar")
             let panes = SessionPanes()
@@ -137,7 +143,9 @@
                     SessionDetail(workspace: workspace, id: session.id, catalog: catalog, panes: panes,
                                   toolPresented: .constant(false),
                                   preferredWidth: .constant(0), refreshID: refreshID,
-                                  refresh: {}, changed: { loaded = $0.id == session.id })
+                                  refresh: {
+                                      // A layout change does not replace this fixture's refresh ID.
+                                  }, changed: { loaded = $0.id == session.id })
                 }
                 .environment(\.scenePhase, .active)
             }

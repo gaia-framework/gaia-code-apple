@@ -172,8 +172,9 @@ struct VoiceTranscript: View {
             let outgoing = row.speaker == "user"
             VStack(alignment: outgoing ? .trailing : .leading, spacing: 5) {
                 metadata(at: row.at, alignment: outgoing ? .trailing : .leading) {
-                    Label(row.receipt ? "Task status" : (row.speaker == "user" ? "You" : "Voice assistant"),
-                          systemImage: row.receipt ? "terminal" : (row.speaker == "user" ? "mic" : "waveform"))
+                    let speaker: LocalizedStringKey = outgoing ? "You" : "Voice assistant"
+                    let icon = outgoing ? "mic" : "waveform"
+                    Label(row.receipt ? "Task status" : speaker, systemImage: row.receipt ? "terminal" : icon)
                         .fontWeight(.semibold)
                 }
                 .font(.caption)

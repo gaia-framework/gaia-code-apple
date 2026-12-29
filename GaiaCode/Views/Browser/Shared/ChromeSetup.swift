@@ -14,7 +14,10 @@ struct ChromeSetup: View {
     static func listing(for id: String?) -> URL? {
         let allowed = UInt8(ascii: "a")...UInt8(ascii: "p")
         guard let id, id.utf8.count == 32, id.utf8.allSatisfy(allowed.contains) else { return nil }
-        return URL(string: "https://chromewebstore.google.com/detail/" + id)
+        var store = URLComponents()
+        store.scheme = "https"
+        store.host = "chromewebstore.google.com"
+        return store.url?.appending(component: "detail").appending(component: id)
     }
 
     private var listing: URL? {

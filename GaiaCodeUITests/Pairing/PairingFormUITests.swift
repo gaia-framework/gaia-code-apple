@@ -2,6 +2,8 @@ import XCTest
 
 @MainActor
 final class PairingFormUITests: XCTestCase {
+    private func endpoint(host: String) -> String { "https://\(host)/api/v1" }
+
     func testWelcomeOffersPairingAndLocalReview() {
         let app = XCUIApplication()
         app.launch()
@@ -52,8 +54,8 @@ final class PairingFormUITests: XCTestCase {
 
         let field = app.textFields["GAIA server address"]
         XCTAssertTrue(field.waitForExistence(timeout: 6))
-        let example = "https://gaia.example.com/api/v1"
-        let input = "https://qa.invalid/api/v1"
+        let example = endpoint(host: "gaia.example.com")
+        let input = endpoint(host: "qa.invalid")
         capture(app, "Empty")
         XCTAssertEqual(field.placeholderValue, example)
         #if os(macOS)

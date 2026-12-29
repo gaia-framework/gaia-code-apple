@@ -121,9 +121,8 @@ struct BrowserPane: View {
 
     var body: some View {
         monitoredBrowser
-            .alert("Replace the running debugger?", isPresented: Binding(
-                get: { model.needsConfirmation }, set: { _ in }
-            )) {
+            // Only the confirmation actions may replace or keep the current debugger.
+            .alert("Replace the running debugger?", isPresented: .constant(model.needsConfirmation)) {
                 Button("Stop debugger and run app", role: .destructive) { model.confirmReplacement() }
                 Button("Cancel", role: .cancel) { model.cancelReplacement(); files.closeBrowser() }
             } message: {
@@ -251,7 +250,7 @@ struct BrowserPane: View {
                     .accessibilityIdentifier("browser.stop")
                     .confirmationDialog("Stop the running app?", isPresented: $confirmingStop, titleVisibility: .visible) {
                         Button("Stop browser", role: .destructive) { model.stop() }
-                        Button("Cancel", role: .cancel) {}
+                        Button("Cancel", role: .cancel) { confirmingStop = false }
                     } message: {
                         Text("Unsaved page state will be lost. Your files and protected drafts stay unchanged.")
                     }

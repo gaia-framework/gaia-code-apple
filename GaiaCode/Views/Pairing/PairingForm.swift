@@ -3,14 +3,16 @@ import SwiftUI
 
 struct PairingForm: View {
     let paired: (CodeWorkspaceClient) -> Void
+    private let exampleAddress: String
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var code = ""
     @State private var busy = false
     @State private var failure: Field?
 
-    init(address: String = "", paired: @escaping (CodeWorkspaceClient) -> Void) {
+    init(address: String = "", exampleHost: String = "gaia.example.com", paired: @escaping (CodeWorkspaceClient) -> Void) {
         _address = State(initialValue: address)
+        exampleAddress = "https://\(exampleHost)/api/v1"
         self.paired = paired
     }
 
@@ -53,7 +55,7 @@ struct PairingForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Server", text: entry($address), prompt: Text(verbatim: "https://gaia.example.com/api/v1"))
+                    TextField("Server", text: entry($address), prompt: Text(verbatim: exampleAddress))
                         .accessibilityLabel("GAIA server address")
                         .autocorrectionDisabled()
                         .focused($focus, equals: .server)

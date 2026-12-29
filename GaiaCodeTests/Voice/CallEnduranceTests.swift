@@ -127,8 +127,9 @@ final class CallEnduranceTests: XCTestCase {
                 input.revoke()
             }
             XCTFail("Hangup must cancel pending retries")
-        } catch is CancellationError {}
-        XCTAssertEqual(attempts, 1)
+        } catch is CancellationError {
+            XCTAssertEqual(attempts, 1)
+        }
     }
 
     func testOnlyTransportLossAndCaptureBacklogDrainThePreviousReply() {
@@ -190,12 +191,14 @@ final class CallEnduranceTests: XCTestCase {
                 try candidate.beforeUpload()
                 uploads += 1
                 throw URLError(.networkConnectionLost)
-            } retry: { _ in }
+            } retry: { pause in
+                XCTAssertGreaterThan(pause, .zero)
+            }
             XCTFail("An acknowledged frame might already own this sequence")
-        } catch CallAudioError.interrupted {}
-
-        XCTAssertEqual(attempts, 2)
-        XCTAssertEqual(uploads, 1)
+        } catch CallAudioError.interrupted {
+            XCTAssertEqual(attempts, 2)
+            XCTAssertEqual(uploads, 1)
+        }
     }
 
     @MainActor
@@ -215,8 +218,9 @@ final class CallEnduranceTests: XCTestCase {
                 input.listen(true)
             }
             XCTFail("Muted samples must not be replayed")
-        } catch CallAudioError.interrupted {}
-        XCTAssertEqual(attempts, 1)
+        } catch CallAudioError.interrupted {
+            XCTAssertEqual(attempts, 1)
+        }
     }
 
     @MainActor
@@ -239,7 +243,9 @@ final class CallEnduranceTests: XCTestCase {
                 try await frame.deliver { _ in
                     attempts += 1
                     throw failure
-                } retry: { _ in }
+                } retry: { pause in
+                    XCTAssertGreaterThan(pause, .zero)
+                }
                 XCTFail("Exhaustion must surface the original error")
             } catch {
                 XCTAssertEqual(attempts, expected)

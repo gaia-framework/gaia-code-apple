@@ -175,7 +175,8 @@ struct SharedBrowserPane: View {
                 .lineLimit(1)
                 .font(.callout.weight(.semibold))
                 .help(page.label)
-            Text(model.stale ? "View paused" : (page.human ? "You have control" : "Agent has control"))
+            let controlStatus: LocalizedStringKey = page.human ? "You have control" : "Agent has control"
+            Text(model.stale ? "View paused" : controlStatus)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

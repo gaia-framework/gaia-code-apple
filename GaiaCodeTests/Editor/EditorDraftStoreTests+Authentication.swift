@@ -40,7 +40,7 @@ extension EditorDraftStoreTests {
             }
         }
 
-        func insert(_ key: SymmetricKey, context: LAContext) {
+        func insert(_ key: SymmetricKey, context _: LAContext) {
             state.withLock {
                 $0.insertions += 1
                 if $0.protected == nil { $0.protected = key }
@@ -131,7 +131,7 @@ extension EditorDraftStoreTests {
         let items = Items()
         items.state.withLock { $0.cancel = true }
         let store = EditorDraftStore(directory: directory, items: items)
-        let workspace = DocumentsPreview.fixtureWorkspace()
+        let workspace = try DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
         let session = try await workspace.sessions.detail(id: "calendar")
         let files = SessionFiles(draftStore: store)

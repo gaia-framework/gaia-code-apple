@@ -32,6 +32,8 @@ extension CodingTurnModelTests {
         let api = TurnFixture()
         api.result = .success(running)
         await model.submit(request, using: api, catalog: catalog)
+        XCTAssertEqual(api.turns.first?.permissions, grant)
+        XCTAssertEqual(api.turns.first?.allowDebug, false)
         model.draft = "Check time zones"
         model.select(grant, session: running, catalog: catalog)
         let next = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false))
@@ -41,7 +43,9 @@ extension CodingTurnModelTests {
     }
 
     func testDebugConsentResetsWithChoiceVersionOrRevokedAccess() throws {
-        let model = CodingTurnModel(), catalog = try grants(), review = try session()
+        let model = CodingTurnModel()
+        let catalog = try grants()
+        let review = try session()
         model.setDebug(true, session: review, catalog: catalog)
         XCTAssertTrue(model.debugEnabled(review, catalog))
         model.choose("deep", for: review, catalog: catalog)
@@ -55,8 +59,11 @@ extension CodingTurnModelTests {
     }
 
     func testUnconfirmedDebugTurnCannotReplayAgainstNewVersion() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
-        let review = try session(), newer = try session(version: 2)
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
+        let review = try session()
+        let newer = try session(version: 2)
         model.draft = "Reproduce the bug"
         model.setDebug(true, session: review, catalog: catalog)
         let first = try XCTUnwrap(model.begin(review, catalog: catalog, hasEdits: false))
@@ -71,7 +78,10 @@ extension CodingTurnModelTests {
     }
 
     func testLeavingSessionRevokesDebugRetryWithoutSilentlyResubmitting() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(), review = try session()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
+        let review = try session()
         model.draft = "Check the process"
         model.setDebug(true, session: review, catalog: catalog)
         let first = try XCTUnwrap(model.begin(review, catalog: catalog, hasEdits: false))
@@ -88,7 +98,9 @@ extension CodingTurnModelTests {
     }
 
     func testConfirmedRequestCannotClearDifferentBytesTypedAfterBegin() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
         model.draft = "café"
         let request = try XCTUnwrap(model.begin(try session(), catalog: catalog, hasEdits: false))
         model.draft = "cafe\u{301}"
@@ -108,7 +120,8 @@ extension CodingTurnModelTests {
                                             try grants(target: "cafe\u{301}")))
         for changed in [try session(version: 2, target: "café", id: "cafe\u{301}"),
                         try session(version: 2, target: "cafe\u{301}", id: "café")] {
-            let model = CodingTurnModel(), api = TurnFixture()
+            let model = CodingTurnModel()
+            let api = TurnFixture()
             model.draft = "Update dates"
             let request = try XCTUnwrap(model.begin(original, catalog: catalog, hasEdits: false))
             api.result = .success(changed)
@@ -122,9 +135,11 @@ extension CodingTurnModelTests {
     }
 
     func testDebugRequestIsNotDeliveredIfConsentChangesBeforeDispatch() async throws {
-        let catalog = try grants(), review = try session()
+        let catalog = try grants()
+        let review = try session()
         for changed in [try session(version: 2), try session(model: "deep"), try session(id: "other")] {
-            let model = CodingTurnModel(), api = TurnFixture()
+            let model = CodingTurnModel()
+            let api = TurnFixture()
             model.draft = "Trace the failing test"
             model.setDebug(true, session: review, catalog: catalog)
             let request = try XCTUnwrap(model.begin(review, catalog: catalog, hasEdits: false))
@@ -139,7 +154,10 @@ extension CodingTurnModelTests {
     }
 
     func testDebugGrantIsRecheckedAtDelivery() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(), review = try session()
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants()
+        let review = try session()
         model.draft = "Run the debugger"
         model.setDebug(true, session: review, catalog: catalog)
         let request = try XCTUnwrap(model.begin(review, catalog: catalog, hasEdits: false))

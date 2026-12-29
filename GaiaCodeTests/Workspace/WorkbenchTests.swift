@@ -36,14 +36,16 @@ final class WorkbenchTests: XCTestCase {
     @MainActor
     func testPairingValidatesBeforeAnyExchange() async {
         var calls: [URL] = []
-        for address in ["invalid", "http://example.test/api/v1", "https://example.test/code"] {
+        let server = FixtureServer()
+        let insecure = FixtureServer(scheme: "http")
+        for address in ["invalid", insecure.endpoint, "\(server.origin)/code"] {
             let submitted = await PairingForm.submit(address: address) { calls.append($0) }
             XCTAssertFalse(submitted)
         }
         XCTAssertTrue(calls.isEmpty)
-        let valid = await PairingForm.submit(address: " https://example.test/api/v1 ") { calls.append($0) }
+        let valid = await PairingForm.submit(address: " \(server.endpoint) ") { calls.append($0) }
         XCTAssertTrue(valid)
-        XCTAssertEqual(calls.map { $0.absoluteString }, ["https://example.test/api/v1"])
+        XCTAssertEqual(calls.map { $0.absoluteString }, [server.endpoint])
     }
 
     private let data = Data("""
@@ -269,7 +271,7 @@ final class WorkbenchTests: XCTestCase {
     #if DEBUG
     @MainActor
     func testKeepSuspendedEditForNextTurnReopensOnlyAfterAuthorizedRead() async throws {
-        let workspace = DocumentsPreview.fixtureWorkspace()
+        let workspace = try DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
         let session = try await workspace.sessions.detail(id: "calendar")
         let files = SessionFiles(draftStore: isolatedDraftStore())
@@ -301,7 +303,7 @@ final class WorkbenchTests: XCTestCase {
 
     @MainActor
     func testKeepRequiresReviewWhenAnotherWindowChangedTheDraft() async throws {
-        let workspace = DocumentsPreview.fixtureWorkspace()
+        let workspace = try DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
         let session = try await workspace.sessions.detail(id: "calendar")
         let store = isolatedDraftStore()
@@ -328,7 +330,7 @@ final class WorkbenchTests: XCTestCase {
 
     @MainActor
     func testDisconnectFlushesPendingDeletionWhenTextWasReverted() async throws {
-        let workspace = DocumentsPreview.fixtureWorkspace()
+        let workspace = try DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
         let session = try await workspace.sessions.detail(id: "calendar")
         let store = isolatedDraftStore()
@@ -358,7 +360,7 @@ final class WorkbenchTests: XCTestCase {
 
     @MainActor
     func testLateEditorCallbacksCannotWriteAfterSwitchingAwayAndBack() async throws {
-        let workspace = DocumentsPreview.fixtureWorkspace()
+        let workspace = try DocumentsPreview.fixtureWorkspace()
         let catalog = try await workspace.sessions.capabilities()
         let session = try await workspace.sessions.detail(id: "calendar")
         let files = SessionFiles()
@@ -460,8 +462,9 @@ final class WorkbenchTests: XCTestCase {
         do {
             try await model.open(url.deletingLastPathComponent())
             XCTFail("A directory is not a review")
-        } catch ReviewSnapshot.LoadError.invalid {}
-        XCTAssertFalse(model.opening)
+        } catch ReviewSnapshot.LoadError.invalid {
+            XCTAssertFalse(model.opening)
+        }
         XCTAssertEqual(model.current?.id, id)
         XCTAssertEqual(model.notes[id]?[0], "check")
     }

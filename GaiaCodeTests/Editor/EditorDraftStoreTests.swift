@@ -6,12 +6,12 @@ import XCTest
 @testable import GaiaCode
 
 final class EditorDraftStoreTests: XCTestCase {
-    private func scope(server: String = "https://example.test", authority: String = "account-a",
+    private func scope(server: String = FixtureServer().origin, authority: String = "account-a",
                        id: String = "session", target: String = "example", path: String = "README") throws -> EditorDraftScope {
         try fixture(server: server, authority: authority, id: id, target: target, path: path).scope
     }
 
-    func fixture(server: String = "https://example.test", authority: String = "account-a",
+    func fixture(server: String = FixtureServer().origin, authority: String = "account-a",
                  id: String = "session", target: String = "example", path: String = "README") throws
         -> (scope: EditorDraftScope, session: CodeSession, file: CodeFile) {
         let decoder = JSONDecoder()
@@ -66,7 +66,7 @@ final class EditorDraftStoreTests: XCTestCase {
         XCTAssertNil(removed)
 
         let profile = try XCTUnwrap(DebuggerPreferences.Scope(
-            server: "https://example.test", authority: "qa", session: testID))
+            server: FixtureServer().origin, authority: "qa", session: testID))
         var launch = DebuggerDraft()
         launch.path = "src/example.js"
         let preferences = DebuggerPreferences()
@@ -100,7 +100,7 @@ final class EditorDraftStoreTests: XCTestCase {
         let reopened = EditorDraftStore(directory: dir, key: { _ in key })
         let recovered = try await reopened.read(context)
         XCTAssertEqual(recovered?.text, draft.text)
-        for other in try [scope(server: "https://another.test"), scope(authority: "account-b"),
+        for other in try [scope(server: FixtureServer(host: "another.test").origin), scope(authority: "account-b"),
                           scope(id: "other"), scope(target: "other"), scope(path: "other")] {
             let hidden = try await reopened.read(other)
             XCTAssertNil(hidden)
@@ -108,7 +108,10 @@ final class EditorDraftStoreTests: XCTestCase {
         do {
             try await reopened.replace(context, previous: nil, with: nil)
             XCTFail("A second window must not discard the original draft")
-        } catch EditorDraftStore.Failure.conflict {}
+        } catch EditorDraftStore.Failure.conflict {
+            let preserved = try await reopened.read(context)
+            XCTAssertEqual(preserved?.id, draft.id)
+        }
         try await reopened.replace(context, previous: draft.id, with: nil)
         let removed = try await reopened.read(context)
         XCTAssertNil(removed)
@@ -119,7 +122,8 @@ final class EditorDraftStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let key = SymmetricKey(size: .bits256)
         let store = EditorDraftStore(directory: dir, key: { _ in key })
-        let a = try fixture(path: "a/README.md"), b = try fixture(path: "b/README.md")
+        let a = try fixture(path: "a/README.md")
+        let b = try fixture(path: "b/README.md")
         let first = FileEditorViewModel(snapshot: a.session, file: a.file)
         let second = FileEditorViewModel(snapshot: b.session, file: b.file)
         let draftA = EditorDraftViewModel(scope: a.scope, store: store)
