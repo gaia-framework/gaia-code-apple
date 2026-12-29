@@ -38,14 +38,14 @@ In desktop Chrome, open `chrome://extensions`, enable **Developer mode**, choose
 
 ## Register and pair the desktop
 
-Follow the [Framework Chrome guide](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md) for server policy, keys, registration and Windows commands. Keep the desktop key and bridge configuration outside the extension folder.
+Follow the [Framework Chrome guide](https://github.com/gaia-framework/gaia-framework/blob/2375eaa942c65960e70c8d7a540f70bcb55545d0/apps/local-agent/docs/chrome.md) for server policy, keys, registration and Windows commands. Keep the desktop key and bridge configuration outside the extension folder.
 
 For one combined installation set `extensionId` and `chatExtensionId` to its installed ID. Enable `allowTaskRequests` on the host and the approved server target for chat. Check the configuration before registering it as the desktop Chrome user.
 
 ```sh
 bridge="$HOME/.gaia-code-bridge/bridge.json"
-node apps/local-agent/browser/native/register.mts "$bridge" --check
-node apps/local-agent/browser/native/register.mts "$bridge"
+node apps/local-agent/browser/native/register.ts "$bridge" --check
+node apps/local-agent/browser/native/register.ts "$bridge"
 ```
 
 Use `--update` on the registration command for an existing bridge. Keep the checkout and Node installation in place. [Pair the client](SESSIONS.md#pairing-and-access) with that server. iPhone and iPad control the connected desktop through GAIA.
@@ -66,7 +66,7 @@ If your server supports it, enable **Connect from chat** in the Chrome extension
 
 **Choosing one tab** keeps matching on your desktop. If more than one tab matches, GAIA stops and you can retry with a more specific quoted title. Once approved, the agent can control that tab for one turn. Review the page for sensitive information first. Use toolbar sharing to choose several tabs manually.
 
-**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/413b960c8723cb9c3c40e20ddd937c4664029bed/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. Enable `allowSelectedHttps` on both sides only if the deployment permits any selected HTTPS site. A list request alone does not grant control of any tab.
+**Listing or searching tabs** requires [tab discovery](https://github.com/gaia-framework/gaia-framework/blob/2375eaa942c65960e70c8d7a540f70bcb55545d0/apps/local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. Enable `allowSelectedHttps` on both sides only if the deployment permits any selected HTTPS site. A list request alone does not grant control of any tab.
 
 You can also start a message with `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` or `@chrome tabs` followed by your instructions.
 
