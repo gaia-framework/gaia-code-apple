@@ -84,6 +84,18 @@ private actor LinkedPeer: LinkedTaskClient {
 }
 
 final class LinkedTasksTests: XCTestCase {
+    func testLinkedChecksRequireAnExactTargetGrant() throws {
+        let catalog = try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
+            {"enabled":true,"version":1,"canCreate":true,"canReview":true,"actions":["rerun"],
+             "targets":[{"id":"café","name":"App","branch":"main","host":"QA"}]}
+            """.utf8))
+        let granted = try Fixture.task("a", target: "café")
+        let different = try Fixture.task("b", target: "cafe\u{301}")
+        XCTAssertNotNil(LinkedTaskRequest(granted, catalog: catalog, action: .checks))
+        XCTAssertNil(LinkedTaskRequest(different, catalog: catalog, action: .checks))
+        XCTAssertTrue(LinkedTaskRequest.models(for: different, catalog: catalog).isEmpty)
+    }
+
     @MainActor
     private func pair(_ peer: LinkedPeer, local: Bool = false, linked: Bool = false) async throws -> LinkedTasksViewModel {
         let rows = try ["a", "b", "archived"].map { try Fixture.task($0) }

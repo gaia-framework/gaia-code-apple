@@ -55,6 +55,17 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(self.plan("pull/7/merge")["tag"], "")
         self.assertEqual(self.plan("main")["tag"], "")
 
+    def test_fork_with_only_the_contributor_branch(self):
+        for name in ("main", "develop"):
+            self.git("update-ref", "-d", f"refs/remotes/origin/{name}")
+        self.git("branch", "-m", "feature/reader")
+        self.git("update-ref", "refs/remotes/origin/feature/reader", "HEAD")
+        for branch in ("feature/reader", "pull/10/merge"):
+            plan = self.plan(branch)
+            self.assertEqual(plan["revision"], self.git("rev-parse", "HEAD"))
+            self.assertEqual(plan["tag"], "")
+        self.assertEqual(self.git("branch", "--format=%(refname:short)"), "feature/reader")
+
     def check_merge(self, source):
         target = source.split("/")[1]
         self.git("switch", "-qc", source)

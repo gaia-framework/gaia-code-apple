@@ -38,6 +38,11 @@ def calculate(branch, revision, source, head):
             ref = f"refs/remotes/origin/{name}"
             if name != branch and local("for-each-ref", "--format=%(objectname)", ref):
                 local("branch", name, ref)
+        # A fork can contain just the contributor's branch. Give GitVersion a
+        # local base for preview builds only, without fetching an upstream repo.
+        if branch.startswith(("feature/", "pull/")) and not local(
+                "for-each-ref", "--format=%(refname)", "refs/heads/main", "refs/heads/develop"):
+            local("branch", "develop", revision)
 
         env = {key: value for key, value in os.environ.items() if not key.startswith("GITHUB_")}
         tool = env.get("GITVERSION_EXE", "dotnet-gitversion")

@@ -33,7 +33,7 @@ struct RemoteTool: View {
                         if let snapshot, tool == .rebase, !needsRefresh {
                             RebaseView(
                                 model: RebaseViewModel(workspace: workspace, task: snapshot, catalog: catalog),
-                                branch: catalog.targets.first { $0.id == snapshot.targetId }?.branch ?? "target",
+                                branch: catalog.target(id: snapshot.targetId)?.branch ?? "target",
                                 close: { dismiss() })
                         } else if let snapshot, let merge {
                             MergeResolutionView(

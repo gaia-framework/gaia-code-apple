@@ -126,7 +126,7 @@ final class SessionBrowserViewModel {
         }
 
         static func permitted(_ id: String?, _ catalog: CodeCapabilities) -> Bool {
-            if let id { return !id.isEmpty && catalog.targets.contains { $0.id.utf8.elementsEqual(id.utf8) } }
+            if let id { return catalog.target(id: id) != nil }
             return catalog.targets.isEmpty
         }
 
@@ -272,29 +272,51 @@ final class SessionBrowserViewModel {
         return true
     }
 
+    /// Recheck the selection after every suspension. A user can move between
+    /// older tasks while their details are loading outside the first page.
+    func refreshPage(_ page: CodeSessionsClient.Page, generation token: UUID,
+                     detail: (String) async throws -> CodeSession) async throws -> Bool {
+        guard token == generation, !Task.isCancelled else { return false }
+        var list = page.appending(to: [])
+        while let id = selected, !list.contains(where: { $0.id == id }) {
+            do {
+                let row = try await detail(id)
+                guard token == generation, !Task.isCancelled else { return false }
+                guard selected == id else { continue }
+                guard row.id == id else { throw NetworkError.invalidResponse }
+                list.append(row)
+            } catch {
+                guard token == generation, !Task.isCancelled else { return false }
+                if Self.unauthenticated(error) { throw error }
+                guard selected == id else { continue }
+                guard Self.denied(error) else { throw error }
+                // A denied detail is a loss of access, not ordinary navigation.
+                // Do not suspend its files or cache its draft when deselecting.
+                panes.files.invalidate()
+                break
+            }
+        }
+        let previous = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        for index in list.indices {
+            if let latest = previous[list[index].id], latest.supersedes(list[index]) { list[index] = latest }
+        }
+        items = list
+        nextPage = page.next
+        if !list.contains(where: { $0.id == selected }) { selected = nil }
+        return true
+    }
+
     func load(_ workspace: CodeWorkspaceClient) async {
         guard !renewalRequired else { return }
         if let expiry = workspace.expiration, expiry <= Date() { expire(); return }
         let token = UUID()
         generation = token
-        let opening = selected
         do {
             let current = try await workspace.sessions.capabilities()
             guard try refreshAccess(current, generation: token) else { return }
             let page = try await workspace.sessions.page()
-            var list = page.appending(to: [])
-            if let selected, !list.contains(where: { $0.id == selected }) {
-                do { list.append(try await workspace.sessions.detail(id: selected)) }
-                catch { if Self.unauthenticated(error) || !Self.denied(error) { throw error } }
-            }
-            guard token == generation && !Task.isCancelled else { return }
-            let previous = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
-            for index in list.indices {
-                if let latest = previous[list[index].id], latest.supersedes(list[index]) { list[index] = latest }
-            }
-            items = list
-            nextPage = page.next
-            if opening == selected && !list.contains(where: { $0.id == selected }) { selected = nil }
+            guard try await refreshPage(page, generation: token, detail: workspace.sessions.detail(id:))
+            else { return }
             if catalog == nil { catalog = current }
             refreshID = token
             failed = false

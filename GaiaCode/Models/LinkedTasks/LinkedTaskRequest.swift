@@ -50,7 +50,7 @@ struct LinkedTaskRequest: Sendable {
     private static func ready(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
         catalog.available && catalog.canReview && session.state == "review" && session.version > 0 &&
             session.review?.revision.isEmpty == false && session.queuedPrompt?.isEmpty != false &&
-            catalog.targets.contains { !$0.id.isEmpty && $0.id == session.targetId }
+            catalog.target(id: session.targetId) != nil
     }
 
     static func models(for session: CodeSession, catalog: CodeCapabilities) -> [String] {

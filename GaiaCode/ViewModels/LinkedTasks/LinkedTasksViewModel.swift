@@ -223,7 +223,7 @@ final class LinkedTasksViewModel {
         guard !busy, !loading, case .handoff = request.action, canHandoff(to: session.id),
               let current = details[session.id], current.version == session.version,
               current.targetId == session.targetId, current.review?.revision == session.review?.revision else { return false }
-        if catalog.targets.contains(where: { $0.id == session.targetId && $0.local == true }) {
+        if catalog.target(id: session.targetId)?.local == true {
             guard catalog.verifiesWorktree(session) else { return false }
             busy = true
             let status = try? await api.freshness(of: session)

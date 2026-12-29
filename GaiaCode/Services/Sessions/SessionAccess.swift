@@ -16,6 +16,7 @@ extension CodeCapabilities {
     func allowsDocumentTarget(_ session: CodeSession) -> Bool {
         guard available, interactive == true else { return false }
         guard let id = session.targetId else { return targets.isEmpty }
-        return !id.isEmpty && targets.contains { $0.id.utf8.elementsEqual(id.utf8) && $0.interactive != false }
+        guard let grant = target(id: id) else { return false }
+        return grant.interactive != false
     }
 }

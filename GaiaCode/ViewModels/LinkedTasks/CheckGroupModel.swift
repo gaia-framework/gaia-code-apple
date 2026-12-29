@@ -118,9 +118,8 @@ final class CheckGroupModel {
             guard let row = rows.first(where: { $0.id == id }) else { throw NetworkError.invalidResponse }
             let current = try await api.detail(id: id)
             guard current.id == id, current.version >= row.version,
-                let target = current.targetId, !target.isEmpty, row.targetId == nil || row.targetId == target,
-                catalog.targets.contains(where: { $0.id == target }),
-                authority.targets.contains(where: { $0.id == target })
+                let target = current.targetId, row.targetId?.utf8.elementsEqual(target.utf8) != false,
+                catalog.target(id: target) != nil, authority.target(id: target) != nil
             else { throw NetworkError.invalidResponse }
             tasks.append(current)
         }

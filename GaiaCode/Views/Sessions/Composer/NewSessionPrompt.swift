@@ -29,7 +29,7 @@ struct NewSessionPrompt: View {
         .overlay {
             if let pending, let speech, case .newTask(let options) = pending.destination {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let target = catalog.targets.first(where: { $0.id == options.targetId }) {
+                    if let target = catalog.target(id: options.targetId) {
                         Label("\(target.name) · \(target.branch) · \(target.host)", systemImage: "folder")
                             .font(.headline)
                             .padding()

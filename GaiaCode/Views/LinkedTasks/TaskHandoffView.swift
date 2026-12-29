@@ -17,7 +17,7 @@ struct TaskHandoffView: View {
     @State private var checkID = UUID()
 
     private var local: Bool {
-        model.catalog.targets.contains { $0.id == destination.targetId && $0.local == true }
+        model.catalog.target(id: destination.targetId)?.local == true
     }
 
     private var models: [String] {

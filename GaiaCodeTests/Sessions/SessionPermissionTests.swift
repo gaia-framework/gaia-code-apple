@@ -22,6 +22,62 @@ final class SessionPermissionTests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchingDuringDetailRefreshKeepsTheNewSelectionAndDraft() async throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        let first = try session(id: "first")
+        let second = try session(id: "second")
+        browser.show(first)
+        let page = try JSONDecoder().decode(CodeSessionsClient.Page.self, from: Data(#"{"sessions":[],"next":"older"}"#.utf8))
+        var requested = [String]()
+        let refreshed = try await browser.refreshPage(page, generation: browser.generation) { id in
+            requested.append(id)
+            if id == first.id {
+                browser.show(second)
+                browser.panes.coding.draft = "Keep this draft"
+                return first
+            }
+            return second
+        }
+        XCTAssertTrue(refreshed)
+        XCTAssertEqual(requested, ["first", "second"])
+        XCTAssertEqual(browser.selected, second.id)
+        XCTAssertEqual(browser.items.map(\.id), [second.id])
+        XCTAssertEqual(browser.nextPage, "older")
+        browser.selected = nil
+        browser.selected = second.id
+        XCTAssertEqual(browser.panes.coding.draft, "Keep this draft")
+    }
+
+    @MainActor
+    func testObsoleteDetailCannotDeselectOrInvalidateCurrentFilesButDenialCan() async throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        let task = try session()
+        browser.show(task)
+        let files = browser.panes.files
+        files.open("README.md")
+        browser.panes.coding.draft = "Unsent"
+        let page = try JSONDecoder().decode(CodeSessionsClient.Page.self, from: Data(#"{"sessions":[]}"#.utf8))
+        let stale = try await browser.refreshPage(page, generation: browser.generation) { _ in
+            browser.generation = UUID()
+            throw NetworkError.httpError(statusCode: 403, message: nil)
+        }
+        XCTAssertFalse(stale)
+        XCTAssertFalse(files.writes.invalidated)
+        XCTAssertEqual(browser.selected, task.id)
+        let current = try await browser.refreshPage(page, generation: browser.generation) { _ in
+            throw NetworkError.httpError(statusCode: 403, message: nil)
+        }
+        XCTAssertTrue(current)
+        XCTAssertTrue(files.writes.invalidated)
+        XCTAssertNil(browser.selected)
+        XCTAssertTrue(browser.items.isEmpty)
+        browser.show(task)
+        XCTAssertTrue(browser.panes.coding.draft.isEmpty)
+    }
+
+    @MainActor
     func testReturningToRunningSessionRestoresUnsentQuestion() throws {
         let browser = SessionBrowserViewModel()
         browser.catalog = try catalog()

@@ -75,7 +75,7 @@ final class CodingTurnModel {
     static func allowed(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
         guard catalog.available, catalog.canCreate, session.version > 0 else { return false }
         guard let target = session.targetId else { return catalog.targets.isEmpty }
-        return !target.isEmpty && catalog.targets.contains { $0.id.utf8.elementsEqual(target.utf8) }
+        return catalog.target(id: target) != nil
     }
 
     static func routeAvailable(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
@@ -166,10 +166,8 @@ final class CodingTurnModel {
     }
 
     func canDebug(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
-        guard let target = session.targetId, session.routine == nil, current(session),
-              Self.allowed(session, catalog), catalog.allowsAgentDebug(targetId: target, task: session)
-        else { return false }
-        return catalog.targets.contains { $0.id.utf8.elementsEqual(target.utf8) && $0.agentDebug == true }
+        session.routine == nil && current(session) && Self.allowed(session, catalog)
+            && catalog.allowsAgentDebug(targetId: session.targetId, task: session)
     }
 
     func debugEnabled(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
