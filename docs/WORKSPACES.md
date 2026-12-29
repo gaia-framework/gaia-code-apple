@@ -77,8 +77,14 @@ before using or discarding it. Reopening a draft never submits a change.
 
 The app encrypts draft contents with AES-GCM in Application Support and
 excludes that directory from backup. The encryption key stays in the
-device-only Keychain and is accessible only while unlocked. The encrypted
-record is bound to the endpoint, server-provided account and grant scope,
+device-only Keychain and is accessible only while unlocked. When you edit
+a file or reopen a saved draft, your device may ask you to authenticate.
+Autosave runs silently. If you cancel or your device locks, choose **Retry**
+to resume local protection. You can still save to the task if authorized.
+After the key is upgraded, older versions of GAIA Code can no longer open
+these drafts. Save or copy your edits before downgrading.
+
+The encrypted record is bound to the endpoint, account and grant scope,
 target, task and file. Disconnecting clears the in-memory credential.
 A saved draft can remain on this device until a confirmed save or explicit
 discard. A changed account, grant or deployment may make it inaccessible.

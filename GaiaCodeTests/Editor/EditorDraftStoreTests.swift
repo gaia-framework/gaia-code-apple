@@ -11,8 +11,8 @@ final class EditorDraftStoreTests: XCTestCase {
         try fixture(server: server, authority: authority, id: id, target: target, path: path).scope
     }
 
-    private func fixture(server: String = "https://example.test", authority: String = "account-a",
-                         id: String = "session", target: String = "example", path: String = "README") throws
+    func fixture(server: String = "https://example.test", authority: String = "account-a",
+                 id: String = "session", target: String = "example", path: String = "README") throws
         -> (scope: EditorDraftScope, session: CodeSession, file: CodeFile) {
         let decoder = JSONDecoder()
         let catalog = try decoder.decode(CodeCapabilities.self, from: Data("""
@@ -47,9 +47,19 @@ final class EditorDraftStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let context = try scope(id: testID)
         let draft = EditorDraft(id: UUID(), review: "one", revision: "first", text: "Mac draft fixture")
-        try await EditorDraftStore(directory: directory).replace(context, previous: nil, with: draft)
-        let reopened = EditorDraftStore(directory: directory)
-        let restored = try await reopened.read(context)
+        let items = DraftKey.Keychain(service: "gaia-draft-test-" + testID)
+        defer {
+            SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: items.service,
+                kSecUseDataProtectionKeychain as String: true
+            ] as CFDictionary)
+        }
+        let store = EditorDraftStore(directory: directory, items: items)
+        try await store.prepareForEditing()
+        try await store.replace(context, previous: nil, with: draft)
+        let reopened = EditorDraftStore(directory: directory, items: items)
+        let restored = try await reopened.read(context, allowInteraction: true)
         XCTAssertEqual(restored?.text, draft.text)
         try await reopened.replace(context, previous: draft.id, with: nil)
         let removed = try await reopened.read(context)

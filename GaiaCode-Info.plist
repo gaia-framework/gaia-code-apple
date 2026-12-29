@@ -4,5 +4,7 @@
 <dict>
     <key>GAIACodeChromeExtensionID</key>
     <string>$(GAIA_CODE_CHROME_EXTENSION_ID)</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>GAIA Code uses Face ID to unlock your encrypted editor drafts on this device.</string>
 </dict>
 </plist>

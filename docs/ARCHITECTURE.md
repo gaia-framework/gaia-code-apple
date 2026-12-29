@@ -151,7 +151,17 @@ debounces edits and requests an immediate checkpoint on deactivation.
 [EditorDraftStore](../GaiaCode/Services/Drafts/EditorDraftStore.swift) serializes
 local access and checks the previous draft UUID before replacing or
 deleting a record. AES-GCM authenticates the scope with the encrypted
-payload. The device-only key lives in Keychain.
+payload. [DraftKey](../GaiaCode/Services/Drafts/DraftKey.swift) keeps the key
+in the device-only Keychain with user presence required. The store reuses
+an authentication context and fetches the key for each operation. Automatic
+checkpoints disable interaction. After a cancellation or lock, Retry can
+request authentication again.
+
+To upgrade an older installation, add the original key under the protected
+account and verify an authenticated read before removing the legacy entry.
+A cancellation leaves the original intact. On retry, check the protected
+entry first and compare both keys before finishing the upgrade. Existing
+draft files retain their ciphertext and revision metadata.
 
 Restore text automatically only when the review and file revisions match
 and the working copy has no competing edit. Offer an older draft for
