@@ -44,7 +44,7 @@ final class SpeechTests: XCTestCase {
 
     @MainActor
     func testSelectedSessionLoadsCollapsedHistoryWithoutJoiningOrReplacingNewRows() async throws {
-        let workspace = DocumentsPreview.fixtureWorkspace(voice: true)
+        let workspace = try DocumentsPreview.fixtureWorkspace(voice: true)
         let call = VoiceCallModel(sessionID: "calendar", preparing: false)
         let stale = Task { await call.history(using: workspace) }
         stale.cancel()
@@ -233,9 +233,9 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
-    func testPlaybackDismissalIsScopedToTheDepartingSession() async {
+    func testPlaybackDismissalIsScopedToTheDepartingSession() async throws {
         let settings = CodeSpeechSettings()
-        await settings.connect(DocumentsPreview.fixtureWorkspace(voice: true), scope: nil)
+        try await settings.connect(DocumentsPreview.fixtureWorkspace(voice: true), scope: nil)
         let clip = CodeSpeechSettings.Playback.clip("calendar", "saved-answer")
         let response = CodeSpeechSettings.Playback.answer("calendar", 0)
         settings.toggle(clip)
@@ -253,9 +253,9 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
-    func testPagingVoiceHistoryStopsOnlyItsOwnRecording() async {
+    func testPagingVoiceHistoryStopsOnlyItsOwnRecording() async throws {
         let settings = CodeSpeechSettings()
-        let workspace = DocumentsPreview.fixtureWorkspace(voice: true)
+        let workspace = try DocumentsPreview.fixtureWorkspace(voice: true)
         await settings.connect(workspace, scope: nil)
         defer { settings.disconnect() }
         let call = VoiceCallModel(sessionID: "calendar", preparing: false)
@@ -275,9 +275,9 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
-    func testAnswerEvictionStopsOnlyTheMissingTurnInTheCurrentSession() async {
+    func testAnswerEvictionStopsOnlyTheMissingTurnInTheCurrentSession() async throws {
         let settings = CodeSpeechSettings()
-        await settings.connect(DocumentsPreview.fixtureWorkspace(voice: true), scope: nil)
+        try await settings.connect(DocumentsPreview.fixtureWorkspace(voice: true), scope: nil)
         let answer = CodeSpeechSettings.Playback.answer("calendar", 99960)
         settings.toggle(answer)
         settings.stopEvictedAnswer(for: "calendar", visibleTurns: 99960..<100000)
@@ -304,7 +304,7 @@ final class SpeechTests: XCTestCase {
         let name = "VoiceTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let host = DocumentsPreview.fixtureWorkspace(voice: true)
+        let host = try DocumentsPreview.fixtureWorkspace(voice: true)
         let key = try XCTUnwrap(SpeechPreferences.key(server: host.apiRoot, scope: "owner"))
         XCTAssertNotEqual(key, SpeechPreferences.key(server: host.apiRoot, scope: "other"))
         XCTAssertNotEqual(key, SpeechPreferences.key(server: "another.host", scope: "owner"))
@@ -364,7 +364,8 @@ final class SpeechTests: XCTestCase {
     }
 
     func testProviderRemovalRequiresExplicitChoiceBeforeChangingWhereAudioGoes() throws {
-        let url = try XCTUnwrap(URL(string: "https://documents.invalid/api/v1/code/speech"))
+        let server = FixtureServer(host: "documents.invalid")
+        let url = try XCTUnwrap(URL(string: server.endpoint)).appending(path: "code/speech")
         let first = try JSONDecoder().decode(CodeSpeech.Catalog.self, from: VoicePreview.response(url: url, body: [:]))
         var preferences = SpeechPreferences()
         preferences.reconcile(first)

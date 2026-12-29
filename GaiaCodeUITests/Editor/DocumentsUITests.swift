@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class DocumentsUITests: XCTestCase {
-    private func capture(_ name: String, _ app: XCUIApplication) {
+    private func capture(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
@@ -62,7 +62,7 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         tap(app.buttons["Refresh workflow"])
         XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
-        capture("Workflow", app)
+        capture("Workflow")
         tap(app.buttons["Remove last routine"])
         XCTAssertFalse(start.exists)
     }
@@ -84,7 +84,7 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertTrue(app.textFields["routine.count"].exists)
         tap(app.buttons["Done"].firstMatch)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 6))
-        capture("Routine schedule", app)
+        capture("Routine schedule")
     }
 
     func testReadWithLargerText() {
@@ -92,7 +92,7 @@ final class DocumentsUITests: XCTestCase {
         openFile("README.md", in: app)
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["document.edit"].isHittable)
-        capture("Larger text", app)
+        capture("Larger text")
         chooseFiles(in: app)
         openFile("report.csv", in: app)
         tap(app.buttons["table.B2"])
@@ -101,22 +101,22 @@ final class DocumentsUITests: XCTestCase {
         let valueBar = app.buttons["table.value"].frame
         XCTAssertLessThanOrEqual(cell.maxX, valueBar.maxX + 1)
         XCTAssertGreaterThanOrEqual(cell.minX, valueBar.minX - 1)
-        capture("Larger table", app)
+        capture("Larger table")
     }
 
     func testOpenSwitchAndClosePreviews() {
         let app = start()
         openFile("README.md", in: app)
         XCTAssertTrue(app.staticTexts["Calendar notes"].waitForExistence(timeout: 10))
-        capture("Markdown", app)
+        capture("Markdown")
         tap(app.buttons["Source"])
         XCTAssertTrue(app.staticTexts["document.source"].label.contains("# Calendar notes"))
-        capture("Source", app)
+        capture("Source")
         chooseFiles(in: app)
         openFile("report.csv", in: app)
         tap(app.buttons["table.B2"])
         XCTAssertTrue(app.buttons["table.value"].label.contains("Passed"))
-        capture("Spreadsheet", app)
+        capture("Spreadsheet")
         tap(app.buttons["table.value"])
         XCTAssertTrue(app.staticTexts["Passed"].waitForExistence(timeout: 5))
         tap(app.buttons["Done"])
@@ -124,7 +124,7 @@ final class DocumentsUITests: XCTestCase {
         openFile("index.html", in: app)
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 12))
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Layout report"].waitForExistence(timeout: 6))
-        capture("Web page", app)
+        capture("Web page")
         tap(app.buttons["tabs.close.index.html"])
         XCTAssertTrue(app.buttons["table.A1"].waitForExistence(timeout: 5))
         tap(app.buttons["tabs.close.report.csv"])
@@ -170,7 +170,7 @@ final class DocumentsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["editor.save"].isEnabled)
         tap(compare)
         XCTAssertTrue(app.staticTexts["# Updated calendar"].waitForExistence(timeout: 8))
-        capture("Review newer Markdown", app)
+        capture("Review newer Markdown")
         tap(app.buttons["Cancel"])
         tap(app.buttons["tabs.close.README.md"])
         tap(app.buttons["Discard changes"])
@@ -209,14 +209,14 @@ final class DocumentsUITests: XCTestCase {
         let field = app.descendants(matching: .any)["markdown.editor"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText(" updated")
-        capture("Page editor", app)
+        capture("Page editor")
         tap(app.buttons["markdown.done"])
         tap(app.segmentedControls["editor.mode"].buttons["Source"])
         let source = app.textViews["source.editor"].value as? String
         XCTAssertTrue(source?.contains("# Calendar notes updated") == true)
         tap(app.buttons["editor.save"])
         XCTAssertTrue(app.staticTexts["Calendar notes updated"].waitForExistence(timeout: 10))
-        capture("Saved page", app)
+        capture("Saved page")
     }
 }
 #endif

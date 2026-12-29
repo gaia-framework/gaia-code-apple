@@ -94,6 +94,7 @@ class VersionTests(unittest.TestCase):
         self.plan("release/1.2", error="Expected release")
         self.plan("main", "release/1.2.3", self.git("rev-parse", "HEAD"), error="exact reviewed")
         self.plan("main", build="0", error="positive integer")
+        self.plan("main", build="1\u0662", error="positive integer")
         (self.repo / "SDK_REVISION").write_text("develop\n")
         self.plan("develop", error="SDK_REVISION")
 

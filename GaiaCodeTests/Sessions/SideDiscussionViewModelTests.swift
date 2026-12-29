@@ -13,12 +13,12 @@ private final class DiscussionFixture: SideDiscussionClient {
     var asks: [(question: String, id: UUID)] = []
     private var pending: CheckedContinuation<Void, Never>?
 
-    func discussion(id: String) async throws -> CodeDiscussion {
+    func discussion(id _: String) async throws -> CodeDiscussion {
         reads += 1
         return try await response(to: "History")
     }
 
-    func ask(id: String, question: String, requestId: UUID) async throws -> CodeDiscussion {
+    func ask(id _: String, question: String, requestId: UUID) async throws -> CodeDiscussion {
         asks.append((question, requestId))
         return try await response(to: question)
     }

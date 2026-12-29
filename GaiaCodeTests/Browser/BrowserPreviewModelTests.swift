@@ -75,11 +75,11 @@ private actor BrowserFixture: BrowserPreviewClient {
         try Self.catalog(scenario == .otherOwner ? "other" : "owner")
     }
 
-    func detail(id: String) async throws -> CodeSession {
+    func detail(id _: String) async throws -> CodeSession {
         try Self.session(scenario == .changedTask ? "next" : "tree")
     }
 
-    func freshness(of session: CodeSession) async throws -> CodeSessionsClient.Freshness { .current }
+    func freshness(of _: CodeSession) async throws -> CodeSessionsClient.Freshness { .current }
 
     private func shell() throws -> CodeShell {
         let legacy = scenario == .legacy
@@ -105,7 +105,7 @@ private actor BrowserFixture: BrowserPreviewClient {
             """.utf8))
     }
 
-    func openShell(in session: CodeSession, capabilities: CodeCapabilities, debugOnly: Bool) async throws -> CodeShell {
+    func openShell(in _: CodeSession, capabilities _: CodeCapabilities, debugOnly: Bool) async throws -> CodeShell {
         XCTAssertTrue(debugOnly)
         opens += 1
         await suspendIfNeeded(.open)
@@ -113,7 +113,7 @@ private actor BrowserFixture: BrowserPreviewClient {
         return try shell()
     }
 
-    func readShell(_ lease: CodeShell, sessionID: String) async throws -> CodeShell {
+    func readShell(_: CodeShell, sessionID _: String) async throws -> CodeShell {
         reads += 1
         await suspendIfNeeded(.read)
         try Task.checkCancellation()
@@ -127,7 +127,7 @@ private actor BrowserFixture: BrowserPreviewClient {
         return try shell()
     }
 
-    func debug(_ action: CodeDebugger.Action, in lease: CodeShell, sessionID: String) async throws -> CodeShell {
+    func debug(_ action: CodeDebugger.Action, in lease: CodeShell, sessionID _: String) async throws -> CodeShell {
         XCTAssertEqual(lease.sequence, sequence)
         XCTAssertTrue(action.allowed(in: lease))
         inFlight += 1
@@ -159,7 +159,7 @@ private actor BrowserFixture: BrowserPreviewClient {
         return try shell()
     }
 
-    func closeShell(_ lease: CodeShell, sessionID: String) async throws {
+    func closeShell(_ lease: CodeShell, sessionID _: String) async throws {
         try Task.checkCancellation()
         XCTAssertEqual(lease.sequence, sequence)
         XCTAssertTrue(lease.debugOnly == true)

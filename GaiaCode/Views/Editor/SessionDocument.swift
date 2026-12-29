@@ -104,7 +104,7 @@ private struct DocumentSurface: View {
                     Button("Discard changes", role: .destructive) { cleanup(closing: true) }
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { document.closing = false }
         } message: {
             if document.cleanup != nil {
                 Text("Closing leaves any stored draft untouched.")
@@ -355,9 +355,23 @@ private struct DocumentSurface: View {
         .disabled(document.busy)
     }
 
+    private var progressLabel: LocalizedStringKey {
+        if document.saving { return "Saving to task…" }
+        return model.busy ? "Checking task…" : "Updating draft…"
+    }
+
+    private var editStatus: (label: String, icon: String) {
+        if let copied { return (copied.rawValue, "checkmark") }
+        if document.hasEdits {
+            return draft.saved ? ("Draft saved on this device", "lock.shield") : ("Unsaved edits", "pencil")
+        }
+        if files.lastSaved == FilePath(path) { return ("Saved to the task", "checkmark") }
+        return ("Editing", "pencil")
+    }
+
     @ViewBuilder private var status: some View {
         if document.busy {
-            ProgressView(document.saving ? "Saving to task…" : model.busy ? "Checking task…" : "Updating draft…").controlSize(.small).padding(6)
+            ProgressView(progressLabel).controlSize(.small).padding(6)
         } else if let cleanup = document.cleanup {
             if draft.cleanupBlocked {
                 banner(cleanup == .saved ? "Saved to the task. The local draft changed or is missing."
@@ -378,11 +392,8 @@ private struct DocumentSurface: View {
             }
         } else if inlineStatus || copied != nil || document.hasEdits || files.lastSaved == FilePath(path) {
             let protected = draft.saved && document.hasEdits
-            let label = copied?.rawValue ?? (document.hasEdits
-                ? (protected ? "Draft saved on this device" : "Unsaved edits")
-                : files.lastSaved == FilePath(path) ? "Saved to the task" : "Editing")
-            Label(label, systemImage: copied != nil || (!document.hasEdits && files.lastSaved == FilePath(path))
-                  ? "checkmark" : protected ? "lock.shield" : "pencil")
+            let status = editStatus
+            Label(status.label, systemImage: status.icon)
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, inlineStatus ? 0 : 12).padding(.vertical, height == .compact ? 1 : 5)
@@ -427,17 +438,15 @@ private struct DocumentSurface: View {
                                 document.editing = true
                                 comparing = false
                             }.buttonStyle(.borderedProminent)
+                            Button("Discard older draft", role: .destructive) {
+                                comparing = false
+                                document.closing = true
+                            }
                         } else {
                             Button("Keep my current edits") {
                                 draft.keepCurrentEdits(in: model)
                                 comparing = false
                             }.buttonStyle(.borderedProminent)
-                        }
-                        if !model.dirty {
-                            Button("Discard older draft", role: .destructive) {
-                                comparing = false
-                                document.closing = true
-                            }
                         }
                     } else {
                         Button("Keep my edits on the latest version") {

@@ -18,7 +18,7 @@ struct NativeSourceEditor: NSViewRepresentable {
         return host
     }
 
-    static func dismantleNSView(_ host: NSView, coordinator: SourceEditorMount) {
+    static func dismantleNSView(_: NSView, coordinator: SourceEditorMount) {
         coordinator.detach()
     }
 

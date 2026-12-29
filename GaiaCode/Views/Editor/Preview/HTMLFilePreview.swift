@@ -98,14 +98,18 @@ struct HTMLFilePreview: View {
 #if os(macOS)
 private struct HTMLPreviewSurface: NSViewRepresentable {
     let webView: WKWebView
-    func makeNSView(context: Context) -> WKWebView { webView }
-    func updateNSView(_ view: WKWebView, context: Context) {}
+    func makeNSView(context _: Context) -> WKWebView { webView }
+    func updateNSView(_: WKWebView, context _: Context) {
+        // HTMLPreviewPage owns navigation. Reloading on a layout update would lose the scroll position.
+    }
 }
 #else
 private struct HTMLPreviewSurface: UIViewRepresentable {
     let webView: WKWebView
-    func makeUIView(context: Context) -> WKWebView { webView }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func makeUIView(context _: Context) -> WKWebView { webView }
+    func updateUIView(_: WKWebView, context _: Context) {
+        // HTMLPreviewPage owns navigation. Reloading on a layout update would lose the scroll position.
+    }
 }
 #endif
 
@@ -184,7 +188,7 @@ final class HTMLPreviewPage: NSObject, ObservableObject, WKNavigationDelegate, W
         if navigation == nil { state = .failed }
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+    func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         // A superseded load can still send this callback after a new one starts.
         let initial = state == .loading && action.targetFrame?.isMainFrame == true &&
@@ -192,29 +196,29 @@ final class HTMLPreviewPage: NSObject, ObservableObject, WKNavigationDelegate, W
         decisionHandler(initial ? .allow : .cancel)
     }
 
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+    func webView(_: WKWebView, runOpenPanelWith _: WKOpenPanelParameters,
+                 initiatedByFrame _: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         completionHandler(nil)
     }
 
     #if os(iOS)
-    func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+    func webView(_: WKWebView, contextMenuConfigurationForElement _: WKContextMenuElementInfo,
                  completionHandler: @escaping (UIContextMenuConfiguration?) -> Void) {
         completionHandler(nil)
     }
     #endif
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    func webView(_: WKWebView, didFinish navigation: WKNavigation!) {
         if self.navigation === navigation { state = .ready }
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    func webView(_: WKWebView, didFail navigation: WKNavigation!, withError _: Error) {
         if self.navigation === navigation { state = .failed }
     }
 
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    func webView(_: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError _: Error) {
         if self.navigation === navigation { state = .failed }
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { state = .failed }
+    func webViewWebContentProcessDidTerminate(_: WKWebView) { state = .failed }
 }

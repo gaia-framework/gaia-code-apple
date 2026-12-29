@@ -187,7 +187,7 @@ struct FileEditorView: View {
             Text("GAIA saved your file, but couldn’t remove the local draft. Check the draft when you reopen this file.")
         }
         .alert("Couldn’t remove local draft", isPresented: $removalFailed) {
-            Button("Keep editing", role: .cancel) {}
+            Button("Keep editing", role: .cancel) { removalFailed = false }
             Button("Close without deleting", role: .destructive) {
                 finishing = true
                 leave()

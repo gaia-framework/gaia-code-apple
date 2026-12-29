@@ -6,14 +6,15 @@ import XCTest
 
 extension CodingTurnModelTests {
     func testSteerRequiresActiveAttemptAndBothGrantsEvenWithOpenQueue() throws {
-        let model = CodingTurnModel(), catalog = try grants(steering: true)
-        let active = try session("running", attempt: "a", steerable: true)
+        let model = CodingTurnModel()
+        let catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", controls: .init(steerable: true))
         model.draft = "Check DST"
-        for inactive in [try session("running", attempt: "a"), try session("running", steerable: true),
-                         try session("stopping", attempt: "a", steerable: true),
-                         try session("review", attempt: "a", steerable: true),
-                         try session("running", attempt: "a", steerable: false),
-                         try session("running", attempt: "a", steerable: true, approval: true)] {
+        for inactive in [try session("running", attempt: "a"), try session("running", controls: .init(steerable: true)),
+                         try session("stopping", attempt: "a", controls: .init(steerable: true)),
+                         try session("review", attempt: "a", controls: .init(steerable: true)),
+                         try session("running", attempt: "a", controls: .init(steerable: false)),
+                         try session("running", attempt: "a", controls: .init(steerable: true, approval: true))] {
             XCTAssertNil(model.begin(inactive, catalog: catalog, hasEdits: false, steer: true))
         }
         XCTAssertNil(model.begin(active, catalog: try grants(), hasEdits: false, steer: true))
@@ -24,8 +25,10 @@ extension CodingTurnModelTests {
     }
 
     func testSteerRechecksPermissionAndBlocksDeniedSnapshot() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(steering: true)
-        let active = try session("running", attempt: "a", steerable: true)
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", controls: .init(steerable: true))
         model.draft = "Check DST"
         let revoked = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
         await model.submit(revoked, using: api, catalog: try grants())
@@ -36,14 +39,16 @@ extension CodingTurnModelTests {
         XCTAssertEqual(model.draft, "Check DST")
         XCTAssertNil(model.retry)
         XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
-        let newer = try session("running", version: 2, attempt: "a", steerable: true)
+        let newer = try session("running", version: 2, attempt: "a", controls: .init(steerable: true))
         model.reconcile(newer, catalog: catalog)
         XCTAssertTrue(model.canSteer(newer, catalog: catalog, hasEdits: false))
     }
 
     func testSteerNeverChangesSelectedQueueSettingsOrConsumesItsSlot() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(steering: true)
-        let active = try session("running", attempt: "a", steerable: true)
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", controls: .init(steerable: true))
         model.choose("deep", for: active, catalog: catalog)
         model.draft = " Check DST "
         let request = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
@@ -53,7 +58,7 @@ extension CodingTurnModelTests {
         XCTAssertNil(request.permissions)
         XCTAssertFalse(request.debug)
         XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: false))
-        let updated = try session("running", version: 2, attempt: "a", steerable: true, guidance: request.id)
+        let updated = try session("running", version: 2, attempt: "a", controls: .init(steerable: true, guidance: request.id))
         api.result = .success(updated)
         await model.submit(request, using: api, catalog: catalog)
         XCTAssertEqual(api.calls.map(\.route), ["steer"])
@@ -65,8 +70,10 @@ extension CodingTurnModelTests {
     }
 
     func testSteerWithFullQueueKeepsDraftOnConflictAndReconcilesLostReceipt() async throws {
-        let model = CodingTurnModel(), api = TurnFixture(), catalog = try grants(steering: true)
-        let active = try session("running", attempt: "a", pending: "Next", steerable: true)
+        let model = CodingTurnModel()
+        let api = TurnFixture()
+        let catalog = try grants(steering: true)
+        let active = try session("running", attempt: "a", controls: .init(pending: "Next", steerable: true))
         XCTAssertEqual(model.insert(.reusePrompt("Check DST"), from: active, into: active, catalog: catalog), .inserted)
         XCTAssertNil(model.begin(active, catalog: catalog, hasEdits: false))
         let first = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
@@ -78,14 +85,14 @@ extension CodingTurnModelTests {
         let second = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, steer: true))
         api.result = .failure(URLError(.timedOut))
         await model.submit(second, using: api, catalog: catalog)
-        let newer = try session("running", version: 2, attempt: "b", steerable: true)
+        let newer = try session("running", version: 2, attempt: "b", controls: .init(steerable: true))
         XCTAssertFalse(model.canRetry(newer, catalog: catalog, hasEdits: false))
         let retry = try XCTUnwrap(model.begin(active, catalog: catalog, hasEdits: false, replay: true))
         XCTAssertEqual(retry.id, second.id)
         await model.submit(retry, using: api, catalog: catalog)
-        model.reconcile(try session(version: 3, guidance: first.id), catalog: catalog)
+        model.reconcile(try session(version: 3, controls: .init(guidance: first.id)), catalog: catalog)
         XCTAssertEqual(model.draft, "Check DST")
-        model.reconcile(try session(version: 4, guidance: second.id), catalog: catalog)
+        model.reconcile(try session(version: 4, controls: .init(guidance: second.id)), catalog: catalog)
         XCTAssertNil(model.retry)
         XCTAssertNil(model.failure)
         XCTAssertTrue(model.draft.isEmpty)

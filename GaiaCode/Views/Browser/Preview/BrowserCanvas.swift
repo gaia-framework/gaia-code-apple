@@ -127,9 +127,16 @@ struct BrowserCanvas: View {
                 guard ready && tab.model.canInput else { return }
                 let dx = min(1200, viewport.width * 3 / 4)
                 let dy = min(1200, viewport.height * 3 / 4)
+                let delta: (x: Int, y: Int)
+                switch edge {
+                case .leading: delta = (-dx, 0)
+                case .trailing: delta = (dx, 0)
+                case .top: delta = (0, -dy)
+                case .bottom: delta = (0, dy)
+                @unknown default: return
+                }
                 tab.model.input(.scroll(x: viewport.width / 2, y: viewport.height / 2,
-                                        deltaX: edge == .leading ? -dx : edge == .trailing ? dx : 0,
-                                        deltaY: edge == .top ? -dy : edge == .bottom ? dy : 0))
+                                        deltaX: delta.x, deltaY: delta.y))
             }
         }
         .task(id: frameID) {
@@ -153,7 +160,7 @@ struct BrowserWheel: NSViewRepresentable {
         var scroll: ((CGPoint, CGSize) -> Void)?
         private var monitor: Any?
         override var isFlipped: Bool { true }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func hitTest(_: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
@@ -171,7 +178,7 @@ struct BrowserWheel: NSViewRepresentable {
         }
     }
 
-    func makeNSView(context: Context) -> Surface { Surface() }
-    func updateNSView(_ view: Surface, context: Context) { view.scroll = scroll }
+    func makeNSView(context _: Context) -> Surface { Surface() }
+    func updateNSView(_ view: Surface, context _: Context) { view.scroll = scroll }
 }
 #endif

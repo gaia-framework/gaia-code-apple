@@ -8,7 +8,9 @@ struct LinkedTasksPreview: View {
 
     var body: some View {
         if let peer {
-            LinkedTasksView(api: peer, catalog: peer.catalog, rows: peer.tasks, current: "one") { _ in }
+            LinkedTasksView(api: peer, catalog: peer.catalog, rows: peer.tasks, current: "one") { _ in
+                // The fixture hosts the comparison without a session navigator.
+            }
         }
     }
 }
@@ -85,9 +87,9 @@ private actor PreviewTasks: LinkedTaskClient {
         return task
     }
 
-    func freshness(of session: CodeSession) async throws -> CodeSessionsClient.Freshness { .current }
+    func freshness(of _: CodeSession) async throws -> CodeSessionsClient.Freshness { .current }
 
-    func submit(_ request: LinkedTaskRequest, catalog: CodeCapabilities) async throws -> CodeSession {
+    func submit(_ request: LinkedTaskRequest, catalog _: CodeCapabilities) async throws -> CodeSession {
         if request.grouped, request.savedCheck?.matches(request.session) == true { return request.session }
         if case .checks = request.action {
             guard request.session.id == "one", request.savedCheck?.requestId == "11111111-1111-4111-8111-aaaaaaaaaaaa"

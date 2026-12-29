@@ -104,7 +104,9 @@ struct SessionDetail: View {
                     } else {
                         RemoteTool(workspace: workspace, id: id, catalog: catalog, tool: .command,
                                    files: panes.files, inline: true, presented: visible && tool == nil,
-                                   openFile: { _, _ in })
+                                   openFile: { _, _ in
+                                       // The command pane has no file picker. Files open through the Files pane.
+                                   })
                     }
                 }
                 .frame(width: size)
@@ -174,7 +176,8 @@ struct SessionDetail: View {
         // During a task the files are retained but the review is what actually opens.
         let browser = canBrowse && panes.files.viewingBrowser && panes.files.preview != nil
         let file = canBrowse && panes.files.active != nil
-        let paneName = browser ? "App preview" : (file ? "Files" : (visibleTool?.rawValue ?? "Changes"))
+        let toolName = visibleTool?.rawValue ?? "Changes"
+        let paneName: String = if browser { "App preview" } else if file { "Files" } else { toolName }
         let action = file && !browser ? "Show file alongside" : "Show \(paneName.lowercased()) alongside"
         let canOpen = canSplit && !split
         return ZStack(alignment: .trailing) {
@@ -304,7 +307,7 @@ struct SessionDetail: View {
         }
         .frame(maxWidth: 820)
         .alert("Message won’t fit", isPresented: $insertionTooLong) {
-            Button("OK", role: .cancel) {}
+            Button("OK", role: .cancel) { insertionTooLong = false }
         } message: {
             Text("Your draft is unchanged. Shorten it or copy part of the message to stay within 4,000 characters.")
         }
@@ -534,7 +537,7 @@ struct SessionDetail: View {
                 if catalog.allowsShell(session) || catalog.allowsCommand(session) {
                     let shell = catalog.allowsShell(session)
                     let debugOnly = shell && !catalog.allowsCommand(session)
-                    let title = debugOnly ? "Debugger" : (shell ? "Terminal" : "Run command")
+                    let title: String = if debugOnly { "Debugger" } else if shell { "Terminal" } else { "Run command" }
                     Button(title, systemImage: debugOnly ? "ladybug" : "terminal") {
                         if canShowAlongside || panes.files.tools.contains(.terminal) { openTab(.terminal) }
                         else { present(shell ? .shell : .command) }

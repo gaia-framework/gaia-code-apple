@@ -132,11 +132,17 @@
                                     throw NetworkError.invalidResponse
                                 }
                                 return try Self.rebase(true)
-                            }, apply: { result = "Rebased" }), branch: "main", close: {})
+                            }, apply: { result = "Rebased" }), branch: "main", close: {
+                                // Keep the result visible for the fixture assertion.
+                            })
                 } else if !result.isEmpty {
                     Text(verbatim: result).accessibilityIdentifier("merge.receipt")
                 } else if let preview {
-                    MergeResolutionView(preview: preview, expired: false, back: {}, close: {}) { text, _ in
+                    MergeResolutionView(preview: preview, expired: false, back: {
+                        // This fixture has no parent editor.
+                    }, close: {
+                        // Keep the saved resolution on screen for the test.
+                    }) { text, _ in
                         result = text
                     }
                 }

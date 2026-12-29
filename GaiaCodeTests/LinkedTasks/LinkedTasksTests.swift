@@ -64,11 +64,11 @@ private actor LinkedPeer: LinkedTaskClient {
         return try Fixture.task(id)
     }
 
-    func freshness(of session: CodeSession) async throws -> CodeSessionsClient.Freshness {
+    func freshness(of _: CodeSession) async throws -> CodeSessionsClient.Freshness {
         mode == .changed ? .changed : .current
     }
 
-    func submit(_ request: LinkedTaskRequest, catalog: CodeCapabilities) async throws -> CodeSession {
+    func submit(_ request: LinkedTaskRequest, catalog _: CodeCapabilities) async throws -> CodeSession {
         requests.append(request)
         if request.session.id == "b" {
             switch mode {
@@ -280,7 +280,7 @@ private actor GroupPeer: LinkedTaskClient {
     func detail(id: String) throws -> CodeSession {
         try Fixture.task(id, revision: mode == .stale && id == "b" ? "edited" : "abc")
     }
-    func freshness(of session: CodeSession) -> CodeSessionsClient.Freshness { .current }
+    func freshness(of _: CodeSession) -> CodeSessionsClient.Freshness { .current }
 
     func projects() throws -> CodeProjects {
         let records = group.enumerated().map { index, review in
@@ -307,7 +307,7 @@ private actor GroupPeer: LinkedTaskClient {
         return try projects()
     }
 
-    func submit(_ request: LinkedTaskRequest, catalog: CodeCapabilities) throws -> CodeSession {
+    func submit(_ request: LinkedTaskRequest, catalog _: CodeCapabilities) throws -> CodeSession {
         requests.append(request)
         if request.session.id == "b" {
             if mode == .denied { throw NetworkError.httpError(statusCode: 403, message: nil) }

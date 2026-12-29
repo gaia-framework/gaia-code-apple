@@ -348,7 +348,7 @@ struct SessionBrowser: View {
             .background { SessionInteractionObserver(model: model) }
             .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
             .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
-                Button("Keep working", role: .cancel) {}
+                Button("Keep working", role: .cancel) { confirmUnprotected = false }
                 Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
             } message: {
                 Text("A file is still saving or its draft couldn’t be protected. Wait for saving to finish or copy your changes before disconnecting.")
@@ -429,13 +429,13 @@ private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         weak var model: SessionBrowserViewModel?
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
             model?.recordInteraction()
             return false
         }
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
         let observer = UITapGestureRecognizer()

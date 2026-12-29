@@ -7,7 +7,9 @@ import SwiftUI
 struct NewSessionPrompt: View {
     let workspace: CodeWorkspaceClient
     let catalog: CodeCapabilities
-    var onInteraction: () -> Void = {}
+    var onInteraction: () -> Void = {
+        // A standalone prompt has no session access timer to refresh.
+    }
     let done: (CodeSession?) -> Void
 
     @Environment(\.codeSpeech) private var speech

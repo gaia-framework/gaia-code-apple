@@ -111,7 +111,7 @@ struct LinkedTasksView: View {
                         "Forget this check pair?", isPresented: $confirmForgetPair, titleVisibility: .visible
                     ) {
                         Button("Forget pair", role: .destructive) { Task { await model.forgetPair() } }
-                        Button("Cancel", role: .cancel) {}
+                        Button("Cancel", role: .cancel) { confirmForgetPair = false }
                     } message: {
                         Text("Running checks continue. You won’t be able to resume this pair.")
                     }

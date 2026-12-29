@@ -316,10 +316,10 @@ final class CodingTurnModel {
                                              reasoningEffort: request.effort, capabilities: catalog,
                                              requestId: request.id, attachments: request.attachments)
             } else {
-                result = try await api.turn(request.session, prompt: request.prompt, model: request.model,
-                                            reasoningEffort: request.effort, capabilities: catalog,
-                                            allowDebug: request.debug, permissions: request.permissions,
-                                            requestId: request.id, attachments: request.attachments)
+                let options = CodingTurnOptions(model: request.model, reasoningEffort: request.effort,
+                                                allowDebug: request.debug, permissions: request.permissions)
+                result = try await api.turn(request.session, prompt: request.prompt, options: options,
+                                            capabilities: catalog, requestId: request.id, attachments: request.attachments)
             }
             guard Self.sameTask(result, request.session), result.version > request.session.version, current(result) else {
                 throw NetworkError.invalidResponse

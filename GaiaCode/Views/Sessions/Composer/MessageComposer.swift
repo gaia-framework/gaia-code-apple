@@ -188,8 +188,9 @@ struct MessageComposer<Options: View>: View {
         .background(fill, in: RoundedRectangle(cornerRadius: radius))
         .overlay {
             let edge = focused ? Color.accentColor : Color.secondary
+            let opacity = focused ? 0.65 : 0.18
             RoundedRectangle(cornerRadius: radius)
-                .strokeBorder(edge.opacity(contrast == .increased ? 0.9 : (focused ? 0.65 : 0.18)),
+                .strokeBorder(edge.opacity(contrast == .increased ? 0.9 : opacity),
                               lineWidth: focused || contrast == .increased ? 1.5 : 1)
                 .allowsHitTesting(false)
         }
@@ -471,6 +472,13 @@ struct ComposerMode: View {
     var debugging = false
     var toggleDebug: (() -> Void)? = nil
 
+    private var mode: (title: LocalizedStringKey, accessibility: LocalizedStringKey, icon: String) {
+        if asking { return ("Ask only", "Ask only", "lock") }
+        if debugging { return ("Debug", "Code with debugging", "ladybug.fill") }
+        if queued { return ("Queue", "Queue follow-up", "clock") }
+        return ("Code", "Code", "chevron.left.forwardslash.chevron.right")
+    }
+
     var body: some View {
         Group {
             if switchMode != nil || toggleDebug != nil {
@@ -496,7 +504,7 @@ struct ComposerMode: View {
                 #endif
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .accessibilityLabel(asking ? "Ask only" : (debugging ? "Code with debugging" : queued ? "Queue follow-up" : "Code"))
+                .accessibilityLabel(mode.accessibility)
                 .accessibilityIdentifier(asking ? "discussion.mode" : "turn.mode")
             } else {
                 label.foregroundStyle(.secondary)
@@ -509,9 +517,9 @@ struct ComposerMode: View {
     private var label: some View {
         HStack(spacing: 4) {
             if width != .compact || asking {
-                Image(systemName: asking ? "lock" : debugging ? "ladybug.fill" : queued ? "clock" : "chevron.left.forwardslash.chevron.right")
+                Image(systemName: mode.icon)
             }
-            Text(asking ? "Ask only" : debugging ? "Debug" : queued ? "Queue" : "Code").fontWeight(.medium)
+            Text(mode.title).fontWeight(.medium)
             if switchMode != nil || toggleDebug != nil {
                 Image(systemName: "chevron.down").font(.caption2.bold())
             }

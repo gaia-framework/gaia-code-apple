@@ -26,10 +26,10 @@ private final class PreviewWorkspace: FileEditing {
     }
 
     func capabilities() async throws -> CodeCapabilities { access }
-    func detail(id: String) async throws -> CodeSession { session }
-    func file(id: String, path: String) async throws -> CodeFile { document }
-    func save(_ file: CodeFile, content: String, in session: CodeSession,
-              capabilities: CodeCapabilities, requestId: UUID) async throws -> CodeSession {
+    func detail(id _: String) async throws -> CodeSession { session }
+    func file(id _: String, path _: String) async throws -> CodeFile { document }
+    func save(_: CodeFile, content: String, in session: CodeSession,
+              capabilities _: CodeCapabilities, requestId _: UUID) async throws -> CodeSession {
         saved = content
         return session
     }

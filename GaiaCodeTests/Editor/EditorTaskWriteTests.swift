@@ -31,7 +31,7 @@ private actor TaskEditingFixture: FileEditing {
             """.utf8))
     }
 
-    func detail(id: String) async throws -> CodeSession {
+    func detail(id _: String) async throws -> CodeSession {
         let target = fault == .changedTarget ? "other" : "app"
         return try JSONDecoder().decode(CodeSession.self, from: Data("""
             {"id":"task","targetId":"\(target)","title":"Edit","repository":"Example","branch":"main",
@@ -40,7 +40,7 @@ private actor TaskEditingFixture: FileEditing {
             """.utf8))
     }
 
-    func file(id: String, path: String) async throws -> CodeFile {
+    func file(id _: String, path: String) async throws -> CodeFile {
         if fault == .missing { throw NetworkError.httpError(statusCode: 404, message: nil) }
         let result = [
             "path": fault == .renamed ? path.decomposedStringWithCanonicalMapping : path,
@@ -51,7 +51,7 @@ private actor TaskEditingFixture: FileEditing {
     }
 
     func save(_ file: CodeFile, content: String, in session: CodeSession,
-              capabilities: CodeCapabilities, requestId: UUID) async throws -> CodeSession {
+              capabilities _: CodeCapabilities, requestId _: UUID) async throws -> CodeSession {
         attempts.append(session.version)
         inFlight += 1
         peak = max(peak, inFlight)

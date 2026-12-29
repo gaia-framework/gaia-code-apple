@@ -12,17 +12,25 @@
         @State private var workspace: CodeWorkspaceClient
         private let catalog: CodeCapabilities
 
-        init() {
-            _workspace = State(initialValue: Self.fixtureWorkspace())
-            catalog = try! JSONDecoder().decode(CodeCapabilities.self, from: DocumentsProtocol.capabilities)
+        init() throws {
+            _workspace = State(initialValue: try Self.fixtureWorkspace())
+            let data = try DocumentsProtocol.capabilities(browser: FixtureBrowser.enabled)
+            catalog = try JSONDecoder().decode(CodeCapabilities.self, from: data)
         }
 
-        static func fixtureWorkspace(browser: Bool = FixtureBrowser.enabled, voice: Bool = false) -> CodeWorkspaceClient {
+        static func fixtureWorkspace(browser: Bool = FixtureBrowser.enabled,
+                                     voice: Bool = false) throws -> CodeWorkspaceClient {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [DocumentsProtocol.self]
-            let host = voice ? "voice.documents.invalid" : (browser ? "browser.documents.invalid" : "documents.invalid")
-            return try! CodeWorkspaceClient(
-                endpoint: URL(string: "https://\(host)/api/v1")!,
+            let host: String
+            if voice {
+                host = "voice.documents.invalid"
+            } else {
+                host = browser ? "browser.documents.invalid" : "documents.invalid"
+            }
+            guard let endpoint = URL(string: "https://\(host)/api/v1") else { throw URLError(.badURL) }
+            return try CodeWorkspaceClient(
+                endpoint: endpoint,
                 codeToken: "fixture-\(UUID().uuidString)", expiresAt: nil,
                 session: URLSession(configuration: configuration))
         }
@@ -35,9 +43,17 @@
             }
         }
 
+        private func sessionBrowser(createOnLoad: Bool = false) -> some View {
+            SessionBrowser(workspace: workspace, renew: {
+                // Fixture credentials never expire.
+            }, disconnected: { _ in
+                // The preview has no pairing screen to return to.
+            }, createOnLoad: createOnLoad)
+        }
+
         @ViewBuilder private var content: some View {
             if CommandLine.arguments.contains("--fixture-create") {
-                SessionBrowser(workspace: workspace, renew: {}, disconnected: { _ in }, createOnLoad: true)
+                sessionBrowser(createOnLoad: true)
             } else if CommandLine.arguments.contains("--fixture-assistant-review") {
                 NavigationStack {
                     CodeReviewView(api: CodeSessionsClient(api: workspace.api), id: "calendar", catalog: catalog)
@@ -47,7 +63,9 @@
                     SessionOrganizer(
                         api: workspace.sessions, items: items, projects: true, archive: true,
                         refreshID: refreshID, catalog: catalog, renamed: { items = [$0] }
-                    ) { _ in }
+                    ) { _ in
+                        // This standalone list has no parent project filter to refresh.
+                    }
                 }
                 .task {
                     if let item = try? await workspace.sessions.detail(id: "calendar") {
@@ -59,9 +77,11 @@
                 CodeRoutinesButton(
                     api: assistant ? CodeSessionsClient(api: workspace.api) : workspace.sessions,
                     catalog: catalog
-                ) { _ in }
+                ) { _ in
+                    // Keep the routines picker mounted instead of navigating to a new task.
+                }
             } else if CommandLine.arguments.contains("--fixture-workspace") {
-                SessionBrowser(workspace: workspace, renew: {}, disconnected: { _ in })
+                sessionBrowser()
                     #if os(macOS)
                     // Exercise all three columns even when AppKit restores a
                     // narrow test window from a previous run.
@@ -98,7 +118,9 @@
                     workspace: workspace, id: "calendar", catalog: catalog, panes: panes,
                     toolPresented: $toolPresented,
                     preferredWidth: $preferredWidth, refreshID: refreshID,
-                    refresh: { refreshID = UUID() }, changed: { _ in })
+                    refresh: { refreshID = UUID() }, changed: { _ in
+                        // The detail fixture has no sidebar to update.
+                    })
                     .onAppear {
                         #if targetEnvironment(simulator) && os(iOS)
                         FixtureMedia.seedClipboard()
@@ -119,12 +141,11 @@
     private final class DocumentsProtocol: URLProtocol, @unchecked Sendable {
         private static let scope = ProcessInfo.processInfo.environment["GAIA_EDITOR_TEST_SCOPE"]
             .flatMap(UUID.init(uuidString:)) ?? UUID()
-        static var capabilities: Data { capabilities(browser: FixtureBrowser.enabled) }
 
         static let turnModels = CommandLine.arguments.contains("--fixture-turns")
             ? ["openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "google/gemini-3.5-flash"] : []
 
-        static func capabilities(browser: Bool) -> Data {
+        static func capabilities(browser: Bool) throws -> Data {
             var target: [String: Any] = [
                 "id": "app", "name": "Calendar", "branch": "main", "host": "QA", "interactive": true
             ]
@@ -163,13 +184,13 @@
                 target["autoApproveTools"] = ["code_workspace", "workspace_debug_start"]
             }
             catalog["targets"] = [target]
-            return try! JSONSerialization.data(withJSONObject: catalog)
+            return try JSONSerialization.data(withJSONObject: catalog)
         }
 
         private static let samples = SampleDocuments(browserEnabled: false)
         private static let interactive = SampleDocuments(browserEnabled: true)
 
-        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canInit(with _: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         private var delayedReply: Task<Void, Never>?
 
@@ -359,7 +380,10 @@
         func response(for request: URLRequest, url: URL) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
-            if url.path.contains("/code/voice/") || url.path.contains("/code/speech") {
+            let path = url.pathComponents.dropFirst()
+            let code = ["api", "v1", "code"]
+            let calendar = code + ["sessions", "calendar"]
+            if path.starts(with: code + ["voice"]) || path.starts(with: code + ["speech"]) {
                 guard url.host == "voice.documents.invalid" || CommandLine.arguments.contains("--fixture-voice")
                 else { throw URLError(.unsupportedURL) }
                 let body = request.httpMethod == "POST" ? try Self.payload(request) : [:]
@@ -370,18 +394,18 @@
             }
             let result: [String: Any]
             switch url.lastPathComponent {
-            case _ where FixtureAgents.enabled && url.path.contains("/calendar/agents/") && request.httpMethod == "GET":
+            case _ where FixtureAgents.enabled && path.starts(with: calendar + ["agents"]) && request.httpMethod == "GET":
                 result = try FixtureAgents.transcript(url, start: startedAt)
             case "attachments" where request.httpMethod == "POST":
                 result = try media.receive(Self.payload(request))
-            case _ where url.path.contains("/calendar/attachments/") && request.httpMethod == "GET":
+            case _ where path.starts(with: calendar + ["attachments"]) && request.httpMethod == "GET":
                 return try media.download(url)
             case "00000000-0000-4000-8000-000000000001" where tools:
                 let original = Self.diff.replacingOccurrences(of: "Calendar.current.", with: "Calendar.autoupdatingCurrent.")
                 result = ["patch": original, "truncated": false]
             case "00000000-0000-4000-8000-000000000002" where tools:
                 result = ["output": "CalendarTests passed\nExecuted 12 tests with 0 failures.", "truncated": false]
-            case "capabilities": return DocumentsProtocol.capabilities(browser: browserEnabled)
+            case "capabilities": return try DocumentsProtocol.capabilities(browser: browserEnabled)
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
             case "calendar": result = session
             case "history" where CommandLine.arguments.contains("--fixture-scale"):
@@ -483,7 +507,7 @@
                 result = session
             case "turns", "queue", "stop":
                 guard !DocumentsProtocol.turnModels.isEmpty, request.httpMethod == "POST",
-                    url.deletingLastPathComponent().path == "/api/v1/code/sessions/calendar"
+                    path.dropLast().elementsEqual(calendar)
                 else { throw URLError(.unsupportedURL) }
                 if url.lastPathComponent == "stop" {
                     result = try stop(request)
@@ -538,7 +562,7 @@
             case "tree" where url.pathComponents.contains("debugger"):
                 result = ["files": ["index.html", "src/App.tsx", "tests/App.tsx", "src/Clock.tsx", "sample.csv"]]
             case "tree": result = ["files": files.keys.sorted()]
-            case "side" where url.path == "/api/v1/code/sessions/calendar/side":
+            case "side" where path.elementsEqual(calendar + ["side"]):
                 let initial = [
                     ["question": "Why did Friday’s meeting move to Saturday?",
                      "answer": "The week view grouped meetings by UTC. Your Friday evening call started after midnight UTC."],
@@ -705,6 +729,7 @@
                 event("progress", "Testing meetings that cross midnight.", 26)
             ]
             if tools {
+                let currentState = stoppedActivity ? "stopped" : "running"
                 entries.insert(contentsOf: [
                     ["kind": "tool", "text": "Read Example.swift", "operation": "read", "state": "completed",
                      "at": start.addingTimeInterval(4).ISO8601Format(), "path": "Example.swift"],
@@ -712,7 +737,7 @@
                      "at": start.addingTimeInterval(7).ISO8601Format(), "path": "Example.swift",
                      "id": "00000000-0000-4000-8000-000000000001", "hasDetail": true, "additions": 1, "deletions": 1],
                     ["kind": "tool", "text": "Calendar tests", "operation": "check",
-                     "state": running ? (stoppedActivity ? "stopped" : "running") : "completed",
+                     "state": running ? currentState : "completed",
                      "command": "swift test --filter CalendarTests",
                      "at": start.addingTimeInterval(10).ISO8601Format(), "hasDetail": !running,
                      "id": "00000000-0000-4000-8000-000000000002"]
@@ -791,7 +816,8 @@
             if CommandLine.arguments.contains("--fixture-browser-captures") {
                 result["debugEvidence"] = [
                     ["label": "Workspace preview", "revision": "123456789abcdef", "jpeg": FixtureSharedBrowser.image],
-                    ["label": "after", "revision": "abc123", "jpeg": "/9j/"]
+                    // A JPEG marker alone is invalid, even when its base64 is well formed.
+                    ["label": "after", "revision": "abc123", "jpeg": Data([0xFF, 0xD8, 0xFF]).base64EncodedString()]
                 ]
             }
             for turn in stopped {

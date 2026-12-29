@@ -53,8 +53,12 @@ final class MarkdownFilePreviewTests: XCTestCase {
     }
 
     func testPreviewKeepsExternalSensitiveAndAmbiguousPathsInert() throws {
+        let root = URL(filePath: "/", directoryHint: .isDirectory)
+        let scheme = "gaia-document"
+        let host = "host"
         let targets = [
-            "file:///tmp/one.md", "https://example.test", "gaia-document:/0", "//host/path", "/home/source",
+            root.appending(path: "tmp/one.md").absoluteString, FixtureServer().origin,
+            "\(scheme):/0", "//\(host)/path", root.appending(path: "home/source").path,
             "javascript:run", "../../escape.md", "../.env", "../.git/config", "sensitive.pem", "id_rsa",
             "a%5Cb", "%2e%2e/hidden.txt", "a%2fb", "%252e%252e/hidden", "a%00b",
             "app.html?x=1", "#heading", "./Readme.md", "dir//child", "../", "a/..", "..%20/private", ".git./config",
