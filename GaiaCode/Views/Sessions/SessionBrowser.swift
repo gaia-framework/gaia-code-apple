@@ -1,0 +1,439 @@
+import GaiaCodeReview
+import GaiaSDK
+import SwiftUI
+
+struct SessionBrowser: View {
+    let workspace: CodeWorkspaceClient
+    let renew: () -> Void
+    let disconnected: (Bool) -> Void
+    #if DEBUG
+        @State var createOnLoad = false
+    #endif
+
+    @Environment(\.scenePhase) private var phase
+    @State private var linked = false
+    @State private var signingOut = false
+    @State private var confirmLogout = false
+    @State private var confirmUnprotected = false
+    @State private var toolPresented = false
+    @SceneStorage("session.inspectorWidth") private var preferredWidth = 0.0
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var visibility: NavigationSplitViewVisibility = .all
+    #if os(iOS)
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #elseif os(macOS)
+        @Environment(\.self) private var styles
+    #endif
+
+    @State private var model = SessionBrowserViewModel()
+
+    @ViewBuilder private var sidebarRows: some View {
+        if model.renewalRequired {
+            Label("This device’s access ended. Reconnect to continue here. Your task history is saved.", systemImage: "lock")
+            Button("Pair again", systemImage: "link", action: renew)
+        } else if model.failed {
+            Text(
+                model.catalog == nil
+                    ? "Sessions unavailable. Check the server or pair again."
+                    : "Couldn’t refresh. Showing the previous list.")
+            Button("Retry") { Task { await load() } }
+        } else if model.catalog == nil {
+            ProgressView("Loading…")
+        }
+        if model.renewalUnconfirmed {
+            Label("Couldn’t confirm renewed access. Save your edits before pairing expires.", systemImage: "wifi.slash")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+
+        if let catalog = model.catalog, catalog.canCreate && !catalog.targets.isEmpty {
+            Button { model.creating = true } label: {
+                Label("New session", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+        if let catalog = model.catalog {
+            if catalog.projects == true && catalog.canReview {
+                Button { linked = true } label: {
+                    Label("Linked tasks", systemImage: "rectangle.split.2x1")
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+            }
+            CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
+                model.show(result, first: true)
+            }
+            OpenSharedSession(api: workspace.sessions) { item in
+                model.show(item)
+            }
+            if model.items.isEmpty && model.filter.isEmpty {
+                ContentUnavailableView(
+                    "No sessions yet", systemImage: "tray",
+                    description:
+                        Text(
+                            catalog.canCreate && !catalog.targets.isEmpty
+                                ? "Start a session to review your agent’s work."
+                                : "Open a shared session or check repository access."))
+            }
+            let visible = model.visible
+            SessionOrganizer(
+                api: workspace.sessions, items: visible, projects: catalog.projects == true,
+                archive: catalog.archive == true,
+                refreshID: model.refreshID, selectedID: model.selected, showProjectSection: model.filter.isEmpty,
+                catalog: catalog, renamed: { item in
+                    model.update(item)
+                    if model.selected == item.id { model.refreshID = UUID() }
+                }
+            ) { item in
+                model.selected = item.id
+            }
+            if visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
+            OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
+                model.generation)
+        }
+    }
+
+    private var sidebar: some View {
+        Group {
+            #if os(macOS)
+            // AppKit's outline list can reenter row measurement when a search
+            // inserts sections of different heights. Keep the split view and
+            // let SwiftUI lay out the variable-height rows directly.
+            // Bound the scroll viewport to the column's safe area. A root
+            // ScrollView can otherwise draw rows behind the clear title bar.
+            GeometryReader { column in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 9) {
+                        sidebarRows
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, 20)
+                    .padding(.vertical, 12)
+                }
+                .frame(width: column.size.width, height: column.size.height)
+                .clipped()
+            }
+            #else
+            List {
+                sidebarRows
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 18))
+            }
+            #endif
+        }
+        .privacySensitive()
+        .searchable(text: $model.filter, prompt: "Search loaded sessions")
+        .navigationSplitViewColumnWidth(min: 256, ideal: 282, max: 360)
+        .navigationTitle("GAIA Code")
+        .refreshable { await load() }
+        .toolbar {
+            CodeSettingsButton()
+            Menu("Session options", systemImage: "ellipsis") {
+                if !model.renewalRequired, let expiration = workspace.expiration {
+                    Text("Access until \(expiration.formatted(date: .abbreviated, time: .shortened))")
+                }
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
+                    .keyboardShortcut("r")
+                Divider()
+                Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    confirmLogout = true
+                }
+                .disabled(model.renewalRequired)
+            }
+            #if os(macOS)
+            .menuIndicator(.hidden)
+            #endif
+            .confirmationDialog(
+                "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
+                titleVisibility: .visible
+            ) {
+                Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+            }
+        }
+        #if os(macOS)
+        .toolbar {
+            if #available(macOS 26, *), visibility != .detailOnly {
+                ToolbarItem {
+                    Text("GAIA Code")
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    // Keep navigation with the split view even when the detail is empty,
+    // the editor is open or the inspector has replaced the Changes tab.
+    private var sidebarButton: some View {
+        let hidden = visibility == .detailOnly
+        return Button {
+            withAnimation(reduceMotion ? nil : .default) {
+                visibility = hidden ? .all : .detailOnly
+            }
+        } label: {
+            if hidden {
+                HStack(spacing: 6) {
+                    Image(systemName: "sidebar.leading")
+                    Text("Sessions")
+                }
+            } else {
+                Image(systemName: "sidebar.leading")
+            }
+        }
+        .keyboardShortcut("0")
+        .accessibilityIdentifier("sessions.sidebar")
+        .accessibilityLabel(hidden ? "Show sessions sidebar" : "Hide sessions sidebar")
+        .help(hidden ? "Show sessions sidebar" : "Hide sessions sidebar")
+    }
+    #endif
+
+    private var detail: some View {
+        Group {
+            if let selected = model.selected, let catalog = model.catalog {
+                SessionDetail(
+                    workspace: workspace, id: selected, catalog: catalog, panes: model.panes,
+                    toolPresented: $toolPresented,
+                    preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load,
+                    questionDrafts: model.questionDrafts
+                ) { version in
+                    model.update(version)
+                }.id(selected).privacySensitive()
+            } else {
+                emptyDetail
+                    #if os(macOS)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+                    .navigationTitle("Sessions")
+                    #endif
+            }
+        }
+    }
+
+    @ViewBuilder private var emptyDetail: some View {
+        if model.failed && model.catalog == nil && !model.renewalRequired {
+            ContentUnavailableView {
+                Label("Sessions unavailable", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Check your connection and try again.")
+            } actions: {
+                Button("Retry") { Task { await load() } }.buttonStyle(.bordered)
+            }
+        } else if model.catalog == nil && !model.renewalRequired {
+            ProgressView("Loading sessions…")
+        } else if model.renewalRequired {
+            ContentUnavailableView {
+                Label("Reconnect to GAIA", systemImage: "lock")
+            } description: {
+                Text("Pairing expired or was revoked. Your task history is saved. Get a new pairing code in GAIA to continue.")
+            } actions: {
+                Button("Pair again", systemImage: "link", action: renew).buttonStyle(.borderedProminent)
+            }
+        } else {
+            ContentUnavailableView(
+                "Select a session", systemImage: "chevron.left.forwardslash.chevron.right",
+                description: Text("Open a task to inspect changes and run checks."))
+        }
+    }
+
+    private var navigation: some View {
+        Group {
+            if width == .compact {
+                NavigationStack {
+                    sidebar.navigationDestination(item: $model.selected) { _ in detail }
+                }
+            } else {
+                NavigationSplitView(columnVisibility: $visibility) {
+                    // Keep the sidebar opaque. The system edge extension can
+                    // mirror adjacent diff text beneath a translucent list.
+                    sidebar
+                        #if os(iOS)
+                            .toolbar(removing: .sidebarToggle)
+                            .toolbar {
+                                if visibility != .detailOnly {
+                                    ToolbarItem { sidebarButton }
+                                }
+                            }
+                            .listStyle(.sidebar)
+                            .scrollContentBackground(.hidden)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground).ignoresSafeArea())
+                        #else
+                            // Resolve colors from the window before entering the
+                            // sidebar's separate vibrancy environment.
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Color(Color.primary.resolve(in: styles)))
+                            .tint(Color(Color.accentColor.resolve(in: styles)))
+                            .environment(\.colorScheme, styles.colorScheme)
+                            .scrollContentBackground(.hidden)
+                            .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+                            .overlay(alignment: .trailing) {
+                                HStack(spacing: 0) { Divider() }
+                                    .ignoresSafeArea()
+                                    .allowsHitTesting(false)
+                            }
+                        #endif
+                } detail: {
+                    Group {
+                        if #available(iOS 26, macOS 26, *) {
+                            detail.backgroundExtensionEffect(isEnabled: false)
+                        } else {
+                            detail
+                        }
+                    }
+                    #if os(iOS)
+                    .toolbar {
+                        if visibility == .detailOnly {
+                            ToolbarItem(placement: .topBarLeading) { sidebarButton }
+                        }
+                    }
+                    #endif
+                }
+                .navigationSplitViewStyle(.balanced)
+                #if os(macOS)
+                .toolbarBackground(.hidden, for: .windowToolbar)
+                .focusedSceneValue(\.sessionsSidebar, $visibility)
+                #endif
+            }
+        }
+        .disabled(signingOut)
+        .overlay {
+            if signingOut {
+                ProgressView("Disconnecting…").padding().background(
+                    .regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    private var activeNavigation: some View {
+        navigation
+            .task(id: phase) {
+                guard phase == .active else { return }
+                model.recordInteraction()
+                if !toolPresented { await load() }
+                #if DEBUG
+                    // The direct preview uses the same sheet and catalog as New session.
+                    if createOnLoad, !Task.isCancelled, let catalog = model.catalog,
+                       catalog.canCreate, !catalog.targets.isEmpty {
+                        createOnLoad = false
+                        model.creating = true
+                    }
+                #endif
+            }
+            .task(id: phase == .active && !signingOut ? model.accessTimer : nil) {
+                guard phase == .active, !signingOut else { return }
+                await model.watchAccess(workspace)
+            }
+    }
+
+    private var interactiveNavigation: some View {
+        activeNavigation
+            #if os(iOS)
+            .gesture(SessionTouchObserver(model: model))
+            #else
+            .simultaneousGesture(TapGesture().onEnded { model.recordInteraction() })
+            .simultaneousGesture(DragGesture().onEnded { _ in model.recordInteraction() })
+            #endif
+            .onChange(of: model.filter) { model.recordInteraction() }
+            .background { SessionInteractionObserver(model: model) }
+            .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
+            .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
+                Button("Keep working", role: .cancel) {}
+                Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
+            } message: {
+                Text("A file is still saving or its draft couldn’t be protected. Wait for saving to finish or copy your changes before disconnecting.")
+            }
+            .onChange(of: model.catalog == nil) { if model.catalog == nil { linked = false } }
+    }
+
+    var body: some View {
+        interactiveNavigation
+            .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
+                if let catalog = model.catalog {
+                    LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) {
+                        item in
+                        model.show(item)
+                    }
+                }
+            }
+            .sheet(isPresented: $model.creating) {
+                if let catalog = model.catalog {
+                    NewSessionPrompt(
+                        workspace: workspace, catalog: catalog,
+                        onInteraction: { model.recordInteraction() }
+                    ) { result in
+                        model.creating = false
+                        if let result {
+                            model.show(result, first: true)
+                        }
+                        Task { await load() }
+                    }
+                }
+            }
+            .modifier(CodeSpeechScope(workspace: workspace, catalog: signingOut ? nil : model.catalog))
+    }
+
+    private func load() async { await model.load(workspace) }
+
+    private func disconnect(discarding: Bool = false) async {
+        guard !signingOut else { return }
+        signingOut = true
+        if !discarding, !(await model.flushBeforeDisconnect()) {
+            signingOut = false
+            confirmUnprotected = true
+            return
+        }
+        await model.questionDrafts.disconnect(server: workspace.apiRoot, authority: model.catalog?.draftScope)
+        model.clearDocuments()
+        do {
+            try await workspace.logout()
+            disconnected(true)
+        } catch {
+            disconnected(false)
+        }
+    }
+}
+
+// Isolate per-keystroke observation from the split view and the session list.
+private struct SessionInteractionObserver: View {
+    let model: SessionBrowserViewModel
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: model.panes.coding.draft) { model.recordInteraction() }
+            .onChange(of: model.panes.discussion.draft) { model.recordInteraction() }
+            .onChange(of: model.panes.files.current?.model.text) {
+                if model.panes.files.editing { model.recordInteraction() }
+            }
+    }
+}
+
+#if os(iOS)
+/// SwiftUI gestures on the split view can consume List row and disclosure
+/// taps. Observe the start of a touch without participating in recognition.
+private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
+    let model: SessionBrowserViewModel
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var model: SessionBrowserViewModel?
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            model?.recordInteraction()
+            return false
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let observer = UITapGestureRecognizer()
+        context.coordinator.model = model
+        observer.delegate = context.coordinator
+        observer.cancelsTouchesInView = false
+        observer.delaysTouchesEnded = false
+        return observer
+    }
+}
+#endif

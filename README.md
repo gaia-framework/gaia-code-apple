@@ -1,159 +1,49 @@
-# GAIA Code for Apple platforms
+# GAIA Code for Apple
 
-Local preview for iPhone, iPad and Mac. This independent SwiftUI app uses
-one multiplatform target, its own bundle identifier and the Swift package
-products GaiaSDK and GaiaCodeReview. It never loads an Assistant keychain.
+GAIA Code is a SwiftUI client for iPhone, iPad and Mac. Pair with a GAIA server to start a coding task, steer an active run, review a diff or continue on another device. You can also open an exported review locally without connecting to a server.
 
-## Run
+[Build from source](docs/DEVELOPMENT.md) · [Browse the guides](docs/README.md) · [Explore the architecture](docs/ARCHITECTURE.md) · [Release process](docs/RELEASES.md)
 
-Place the unreleased Apple SDK worktree at `../ios` relative to this directory.
-Open `GaiaCode.xcodeproj`, select **GaiaCode**, and run on macOS 14 or newer
-or an iOS or iPadOS 18.6+ simulator. The local Swift package dependency is
-temporary. Pin a compatible published SDK release before distribution.
+## Get started
 
-## Connected sessions
+Use macOS 14 or later, or iOS or iPadOS 18.6 or later. Developers need Xcode with the iOS 26 and macOS 26 SDKs. The Xcode project resolves its [Swift SDK](https://github.com/gaia-framework/gaia-ios) from a sibling directory named `ios`.
 
-In Assistant, choose **More → Code preview → Pair GAIA Code** and request
-a one-time code. In the dedicated app, choose **Pair with GAIA**, enter
-the issuing server’s HTTPS API address ending in `/api/v1`, and enter
-the code. Local development also accepts HTTP on loopback. Use only
-trusted deployments. Connect before opening local files as pairing
-replaces the offline workspace, including unsaved local notes.
-When a pairing expires, copy any unsaved file edits before closing the
-editor. Choose **Pair again** and use a fresh one-time code. Open the
-session after pairing and review its latest state before continuing.
+From a new directory on a Mac with GitHub access to this repository, clone both projects and select the compatible SDK revision.
 
-Select a session or choose **New session**. Review changes, add a comment
-on the revision or a file and line, rerun checks, and inspect the exact
-commit or push before approving it separately. Actions depend on the
-server’s permissions and the latest session state.
-If the server offers multiple coding models, select one when creating the
-session. If the server also permits changing models on a follow-up,
-**Request changes** lets you choose another model. The current model is
-preselected when it remains available. Activity shows the model recorded
-with each turn.
+```sh
+git clone --branch develop https://github.com/gaia-framework/gaia-code-apple.git
+git clone https://github.com/gaia-framework/gaia-ios.git ios
+cd gaia-code-apple
+git -C ../ios checkout --detach "$(cat SDK_REVISION)"
+open GaiaCode.xcodeproj
+```
 
-When the server offers **Routines**, open one and check its target,
-host, branch, prompt and model before choosing **Run once**. Checks-only
-routines skip inference. The resulting session opens for review without
-automatic commits or publication. Manage schedules in Assistant. Running
-a routine once leaves existing schedules unchanged.
+Select the **GaiaCode** scheme and a Mac or simulator. Choose your development team in Xcode for hardware or Keychain testing. Keep local signing settings out of source control.
 
-Use **Recent runs** to reopen up to five previous tasks for that routine.
-The saved checks describe the task at its last update. Open it to review
-the evidence without starting another run.
+## Start a task
 
-After pushing to a linked GitHub repository, **GitHub checks · Last push**
-shows hosted checks for that specific commit. Pending checks refresh every
-30 seconds while visible. Use the refresh button after a new check starts.
-Local work may differ from the last push and needs its own checks.
+1. In GAIA Assistant, open **More → Code** or `/code` on the web. Request a one-time pairing code for the device.
+2. In GAIA Code, choose **Pair with GAIA**, enter the issuing server’s HTTPS address ending in `/api/v1`, then enter the code.
+3. Choose **New session**. Check the repository, base branch, host, model and permissions. Start with a small request such as “Read the project overview and explain how to run its tests.”
+4. Follow progress in **Activity**. Answer questions or review tool requests as they arrive. Open **Changes** to inspect the exact revision, files and checks.
 
-Choose the correct host and branch before starting. A target labeled
-**Local Agent · device name** uses an already approved checkout on that
-device. Selecting it cannot grant access to a new local folder. Device
-targets allow review, approved checks and authorized file edits. They
-cannot run arbitrary commands, start a terminal or restore a checkpoint.
-Check the displayed starting commit before sending. Local edits stay in the
-original folder. A changed worktree requires a new review. The app checks
-on focus and periodically when the server supports worktree verification.
+Each device pairs separately. The server controls which repositories, commands and tools are available. Pairing replaces the current offline workspace, so save or share any local notes first.
 
-On Mac, use **GAIA Local Agent → Grant Code repository** in the separate
-menu bar app. Link the generated configuration on the trusted host, then
-choose the grant and **Connect for Code**. Disconnect before revoking.
-GAIA Code keeps its own read-only sandbox. iPhone and iPad only connect
-to approved remote targets.
+## Explore the app
 
-**Interrupted tasks.** If a blocked task offers **Inspect retained
-changes**, inspect the saved files and review the diff. **Verify retained
-checkout** separately checks the reviewed revision before returning the
-session to review. Run checks again before committing. No interrupted
-command or prompt is retried automatically.
+| Goal | Guide |
+| --- | --- |
+| Choose models, attach media, make calls or assign agents | [Sessions and activity](docs/SESSIONS.md) |
+| Edit files, run checks, use the debugger or recover drafts | [Files and workspaces](docs/WORKSPACES.md) |
+| Install Chrome integration, connect an existing tab or take control of a desktop | [Browser setup](docs/SHARED-BROWSER.md) |
+| Run simulator tests or change a SwiftUI component | [Developer guide](docs/DEVELOPMENT.md) |
+| Build a versioned app or package a signed Mac installer | [Versioning and releases](docs/RELEASES.md) |
 
-To continue on another client, choose **Share session ID** in review,
-then **Open shared session** on the destination. Sign in or pair on the
-same server first. A pasted Code web link also works. The app uses its
-session ID only, without visiting the destination URL, transferring
-credentials or starting a second run. The server rechecks your access.
+The optional [GAIA Code Chrome extension](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) runs on your desktop. The [browser guide](docs/SHARED-BROWSER.md#install-a-development-build) also covers unpacked installation, desktop registration and sharing controls.
 
-In **Files**, browse 250 paths per page or search the entire repository
-by any part of a path, regardless of capitalization. Search results include
-the path to distinguish duplicate names. **Back to files** keeps the search
-and page. Refresh restarts the search if the checkout changes. Paired
-connections to older hosts may still transfer the complete tree initially.
+## Contributing
 
-Larger reviews include **Filter changed paths**, which searches the new
-and previous names of renamed files. Reviews with more than 30 files
-start folded. Use **Show more files** or filter to find a specific edit.
+Start with the [contribution guide](CONTRIBUTING.md) for setup, tests and pull requests.
+[AGENTS.md](AGENTS.md) maps changes to the relevant architecture and testing guides.
 
-Use the session menu to pin a task or move it to a Code project. **Changes**
-opens the branch diff. Select a comparison, then expand a file for original
-and current line numbers. Use the comment button on a current branch line
-to start a review note. **Unstaged** and **Staged** offer per-file actions
-when allowed. For a modified text file in a complete comparison, the paired
-client can also show **Stage hunk** or **Unstage hunk** beside a range.
-Review the path and range before confirming. If the index or comparison
-changed, refresh the session before selecting a range again. A commit
-approval still covers the complete reviewed diff, including unstaged changes.
-On Mac, use **Show more lines** to reveal the rest of a long hunk.
-Use **Activity** for previous turns or **Discuss** for a read-only question
-about the session. Press ⌘0 to expand the detail pane or show the sidebar.
-The sidebar menu contains **Refresh** and **Disconnect**. In a compact
-window, use the back button to return to the task list.
-
-**Load older sessions** retrieves another page when available. Search covers
-loaded sessions only. On servers supporting archives, use the menu on an
-inactive session to archive it. Expand **Archived** to restore a session.
-A new task revision automatically returns the session to the active lists.
-
-When interactive access is granted, use **Files** to open and edit a remote
-text file. Browse the tree or search by path. The editor numbers source lines
-and leaves wrapped continuations unnumbered. Before saving, Code checks
-your current access, session version, review revision and file digest.
-If the connection fails during that check, your draft stays open and you
-can try saving again. If another device changed the session or your pairing
-expired, copy your edits before closing and reopen the latest version.
-For a target without a shell,
-**Run command** executes a single confirmed command on the remote host
-and shows output and exit status.
-Do not reissue commands after a lost receipt until the outcome is verified.
-The software keyboard includes undo, redo and find. On a Mac use ⌘F.
-
-For a target offering an interactive shell, choose **Terminal**. Each
-session gets one temporary isolated shell snapshot with no network access.
-The shell retains its working directory and environment across lines.
-Use **Ctrl+C** to interrupt, **Detach** to leave it running, or **End
-terminal** to discard the snapshot immediately. Reopen with the same
-paired credential within five minutes to reconnect. Nothing written in
-the terminal changes the reviewed checkout. Use **Files** for lasting edits.
-
-The window holds its own Code credential in memory. Use **Disconnect**
-to request revocation before closing it. If disconnected offline, server
-access may remain valid until expiration.
-
-## Offline review
-
-Choose **Open file** or press ⌘O and select an exported GAIA Code v1 detail
-snapshot with a review, up to 1 MiB. Review changes, find lines, inspect
-checks and select a diff line to write a note. On iPad and Mac each window
-can compare multiple snapshots by switching between them in the sidebar.
-Notes stay in memory per snapshot and diff line. **Share note** opens the
-system share sheet for the repository name, revision, diff line number
-and note. No source lines are included automatically.
-
-## Boundaries
-
-Treat imported status and test output as unverified information from the
-selected file. Local reviews cannot authorize commands or repository changes.
-Terminal input is line-oriented. On a Mac, **GAIA Code → Check Local Agent
-Status** requests a read-only XPC handshake from the independent Framework
-menu app. Both apps must be signed by the same team, with Local Agent login
-startup enabled. Development builds without a team remain remote-only.
-The Mac sandbox permits lookup of only the Local Agent status service via
-a temporary Mach lookup exception. Confirm entitlement eligibility and
-distribution review before shipping. No iOS entitlement is requested.
-**Check for Local Agent Updates** requests a check through that authenticated
-channel. Review the result and approve the update in the independent menu.
-The app cannot provide a package or installer URL. For externally managed
-installations, follow your administrator’s update process. Code grants and
-reconnect settings remain under the menu app’s control. Signed distribution
-and full cross-device handoff qualification remain outstanding.
+[Code of conduct](CODE_OF_CONDUCT.md) · [Report a vulnerability privately](SECURITY.md) · [MIT license](LICENSE) · [Third-party components](THIRD_PARTY_NOTICES.md)

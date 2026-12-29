@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1620" version="1.7">
+    <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+        <BuildActionEntries>
+            <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+                <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000001111111100000005" BuildableName="GaiaCode.app" BlueprintName="GaiaCode" ReferencedContainer="container:GaiaCode.xcodeproj"/>
+            </BuildActionEntry>
+        </BuildActionEntries>
+    </BuildAction>
+    <TestAction buildConfiguration="Debug" shouldUseLaunchSchemeArgsEnv="YES">
+        <Testables>
+            <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000001111111100000102" BuildableName="GaiaCodeTests.xctest" BlueprintName="GaiaCodeTests" ReferencedContainer="container:GaiaCode.xcodeproj"/></TestableReference>
+            <TestableReference skipped="NO" parallelizable="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000001111111100000202" BuildableName="GaiaCodeUITests.xctest" BlueprintName="GaiaCodeUITests" ReferencedContainer="container:GaiaCode.xcodeproj"/></TestableReference>
+        </Testables>
+    </TestAction>
+    <LaunchAction buildConfiguration="Debug" useCustomWorkingDirectory="NO">
+        <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000001111111100000005" BuildableName="GaiaCode.app" BlueprintName="GaiaCode" ReferencedContainer="container:GaiaCode.xcodeproj"/></BuildableProductRunnable>
+    </LaunchAction>
+    <ProfileAction buildConfiguration="Release">
+        <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000001111111100000005" BuildableName="GaiaCode.app" BlueprintName="GaiaCode" ReferencedContainer="container:GaiaCode.xcodeproj"/></BuildableProductRunnable>
+    </ProfileAction>
+    <AnalyzeAction buildConfiguration="Debug"/>
+    <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
