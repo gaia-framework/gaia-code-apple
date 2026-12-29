@@ -19,7 +19,7 @@ conversation beside the file. On compact screens, switch between
 
 Tabs stay in opening order. The selected tab scrolls into view, and faded
 edges indicate more tabs. To find a hidden tab or distinguish files
-with the same name, choose **File options → Open tabs**. It lists full
+with the same name, choose **File options → [Open tabs](images/ipad-open-tabs.png)**. It lists full
 paths with the most recently used first. Selecting an open file returns
 to its working copy. Use **Reload file** on a clean reader to fetch the
 latest version.

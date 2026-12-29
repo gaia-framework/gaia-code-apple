@@ -17,7 +17,9 @@ Before disconnecting, check each edited file for **Draft saved on this
 device**. If recovery is unavailable, copy your edits while you still
 have access. Check **Session options** for the current access deadline.
 On Mac the ellipsis menu stays in the main toolbar when the sidebar
-is hidden. Open Settings from the sidebar gear or press Command-Comma.
+is hidden. Open Settings from the [gear beside the sidebar toggle](images/mac-sidebar.png)
+or press Command-Comma.
+
 The foreground app renews eligible access near that deadline while in use
 or while the selected task is active. It checks again when you return or
 submit a message, sharing simultaneous renewal requests. A temporary connection
@@ -140,8 +142,9 @@ Command-Shift-R requests changes from a review. Command-S saves a file.
 When the agent asks a question, open **Reply requested**. Choose a suggestion
 or write your own reply. Switching to a suggestion keeps your typed draft.
 Choose **Continue your draft** to return to it. In a short landscape window,
-suggestions step out of the way while you type. Tap **Hide keyboard** to see
-them again. Use the up arrow on iPhone or iPad, or **Send reply** on Mac
+the [reply stays above the keyboard](images/iphone-landscape-reply.png) while you type.
+Tap **Hide keyboard** to see the suggestions again. Use the up arrow on
+iPhone or iPad, or **Send reply** on Mac
 (⌘Return), to send your choice.
 
 **Close** keeps the question and your draft in the current session. **Skip
