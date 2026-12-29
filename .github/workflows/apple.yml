@@ -2,7 +2,7 @@ name: Apple CI and release
 
 on:
   push:
-    branches: [main, develop, 'release/**', 'hotfix/**']
+    branches: [main, develop, 'feature/**', 'release/**', 'hotfix/**']
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, closed]
   workflow_dispatch:
@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: apple-${{ github.event_name == 'pull_request' && github.event.action != 'closed' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+  group: apple-${{ ((github.event_name == 'pull_request' && github.event.action != 'closed') || startsWith(github.ref, 'refs/heads/feature/')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ ((github.event_name == 'pull_request' && github.event.action != 'closed') || startsWith(github.ref, 'refs/heads/feature/')) }}
 
 jobs:
   plan:

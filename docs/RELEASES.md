@@ -27,6 +27,8 @@ python3 eng/test-apple-version.py
 python3 eng/apple-version.py --branch "$(git branch --show-current)" --build 1
 ```
 
+Pushes to `feature/**` run the same app builds and simulator tests as open pull requests. A newer push cancels an older build of that feature branch.
+
 Use a full checkout with current upstream branches and tags. Check the reported `marketing` and `build` values with `bash scripts/verify-apple.sh <marketing> <build>` on a Mac. Manual workflow runs, ordinary pushes and open pull requests do not publish.
 
 ## Create a GitHub release
