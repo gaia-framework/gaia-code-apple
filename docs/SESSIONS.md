@@ -1,0 +1,400 @@
+# Sessions and activity
+
+[Documentation](README.md) · [Files and local workspaces](WORKSPACES.md) · [Browser sharing](SHARED-BROWSER.md)
+
+## Pairing and access
+
+In Assistant, choose **More → Code → Pair app** (or open `/code` on the web) and request
+a one-time code. In the dedicated app, choose **Pair with GAIA**, enter
+the issuing server’s HTTPS API address ending in `/api/v1`, and enter
+the code. Local development also accepts HTTP on loopback. Use only
+trusted deployments. Connect before opening local files as pairing
+replaces the offline workspace, including unsaved local notes.
+Before disconnecting, check each edited file for **Draft saved on this
+device**. If recovery is unavailable, copy your edits while you still
+have access. Check **Session options** for the current access deadline.
+The foreground app renews eligible access near that deadline while in use
+or while the selected task is active. It checks again when you return or
+submit a message, sharing simultaneous renewal requests. A temporary connection
+failure schedules a retry while the current grant is valid. No message is
+resent automatically. Idle windows, revocation and the server’s maximum
+lifetime can end access even while a task is running.
+Choose **Pair again** and use a fresh one-time code. The server address is
+prefilled for this reconnect. Reopen the session to continue from its saved history.
+
+The window holds its own Code credential in memory. Use **Disconnect**
+to request revocation before closing it. If disconnected offline, server
+access may remain valid until expiration.
+
+## Repository and host
+
+Choose the correct host and branch before starting. A target labeled
+**Local Agent · device name** uses an already approved checkout on that
+device. Selecting it cannot grant access to a new local folder. Device
+targets allow review, approved checks and authorized file edits. They
+cannot run arbitrary commands, start a terminal or restore a checkpoint.
+A separately granted **Debugger** can work on an isolated snapshot.
+Check the displayed starting commit before sending. Local edits stay in the
+original folder. A changed worktree requires a new review. The app checks
+on focus and periodically when the server supports worktree verification.
+
+On Mac, use **GAIA Local Agent → Grant Code repository** in the separate
+menu bar app. Link the generated configuration on the trusted host, then
+choose the grant and **Connect for Code**. Disconnect before revoking.
+GAIA Code keeps its own read-only sandbox. iPhone and iPad only connect
+to approved remote targets.
+
+## Models and prompts
+
+Select a session to open **Activity**, or choose **New session**. If you left
+an unsent question in **Discuss**, reopening that session resumes the question.
+Open **Changes** to review the diff, add a comment
+on the revision or a file and line, rerun checks, and inspect the exact
+commit or push before approving it separately. Actions depend on the
+server’s permissions and the latest session state. Confirm GitHub pushes and
+draft pull requests in Assistant. Pairing never delegates GitHub publication.
+If the server offers multiple coding models, select one when creating the
+session. To continue coding in the same conversation, choose **Activity**
+or **Request changes**. Tap the model name beside **Code** to choose a
+model for your next task. Switching requires server permission and multiple
+available models. You can still adjust reasoning on a single model if
+the server offers that option. Models with the same display name show
+their full identifiers. The model changes when the task starts and remains
+selected for subsequent tasks. Switching keeps the session and its messages.
+Expand the repository in **Changes** to see the current session model.
+To check which model received an earlier request, long-press your message
+in Activity or right-click it on Mac. The menu shows the recorded identifier
+when available. On Mac, choose **Select text…** to copy part of a prompt.
+
+In **Activity**, choose **Reuse prompt** under your message or **Quote
+reply** under a completed answer. Each action appends to the current task’s
+draft and places the cursor at the end. Review the result before choosing
+**Send task** or **Queue follow-up**. If the message won’t fit, your draft
+stays unchanged.
+
+Search **Model settings** by provider or model name. Expand a reasoning
+summary in Activity to see it beside the associated work. Select
+**Reasoning** for the selected model. **Automatic** restores its default.
+Unsent reasoning choices stay with their models, including in the queue
+and linked-task handoffs. Choose **Inspect run details** to check the
+recorded model and effort. The context indicator shows the latest request’s
+usable input separately from cumulative run totals.
+
+## Attach media
+
+In the composer, choose **+** and select **Photo Library** or **Choose files…**. The selected model and the server determine which images, audio or video can be attached. Review the tray before sending. Attachments go with the next task or queued follow-up. Steering an active run accepts text only.
+
+## Messages, activity and context
+
+**Activity** opens automatically when you select a running session or one
+with a pending question. Expand **Working for** or **Worked for** to see
+progress and tool updates. The latest update stays visible during a run.
+**Reasoning summary** appears when the server provides a public summary.
+Each summary expands independently at the point where it arrived. When a
+run has more than one, the cards show their order.
+Compaction markers remain in the turn history. Use **… → Inspect run details**
+to see status, times, model, run ID and any reported token counts.
+
+Expand a group of tool calls to review individual files, statuses and commands.
+Select an edit to see its captured diff or a command to see its output.
+These details load on demand. Use the separate file button to open the
+current version when editing is available. Copy a command or its output
+using the button beside it.
+
+When the latest turn reports context use, the ring in the composer shows
+how much of the input budget the last request used. Tap or click it for
+the percentage, token counts, output reserve and capture time. **≈** marks
+an estimate. VoiceOver can read the percentage without opening the details.
+Missing samples and samples older than the
+last compaction show as unavailable in **Inspect run details**. Run totals
+are cumulative and never used to estimate context.
+
+Switch between **Code** in **Activity** and **Ask only** in **Discuss**
+from the composer or the session tabs. Coding can change files and run
+checks. Questions are read-only. Discuss uses the session model
+even if you have selected another model for a draft or queued follow-up.
+Each mode keeps a separate draft. Return inserts a line break. Use the up arrow or press
+⌘Return in the composer to ask. Choose **Expand composer** for more writing
+space. Collapsing it keeps the draft. You can keep typing while GAIA answers.
+
+Activity starts at the latest messages. Scroll up to read earlier messages
+and down to return to the latest reply. Messages load as you scroll, and
+your draft stays in the composer.
+If a page fails to load, choose **Retry** to request that page again.
+Use **Earlier voice messages** inside **Call history** for longer recordings.
+
+Review code blocks using **Wrap lines** or horizontal scrolling,
+then use **Copy code** to copy the source without the Markdown fence.
+Scroll up in a discussion or terminal to read previous output. **Latest**
+returns to the newest response. Command-Return submits a question or task.
+Command-Shift-R requests changes from a review. Command-S saves a file.
+
+## Questions and approvals
+
+When the agent asks a question, open **Reply requested**. Choose a suggestion
+or write your own reply. Switching to a suggestion keeps your typed draft.
+Choose **Continue your draft** to return to it. Use the up arrow on iPhone
+or iPad, or **Send reply** on Mac (⌘Return), to send your choice.
+
+**Close** keeps the question and your draft in the current session. **Skip
+question** dismisses it without sending a reply. If you already chose or
+typed a reply, confirm before discarding it. A late reply may start a
+follow-up. Skipping never does. **Activity** shows answered and skipped
+questions. If the connection drops, the app checks the latest question
+before offering to retry.
+
+When several questions arrive together, use the arrows beside **1 of 3**
+to switch questions. Each keeps its own draft and **Undo skip** brings
+back a skipped answer. Open **Review** to edit any response. **Submit all**
+becomes available once every question is answered or explicitly skipped.
+Submitting answers never approves a tool. Voice drafts fill untouched
+questions. **Restore voice draft** returns to the spoken reply after a local edit.
+
+On a paired server that provides a draft scope, grouped drafts use the
+device-only Keychain and can reopen after a restart. Disconnecting clears
+these drafts for that account. If draft storage is unavailable, keep the
+current session open while answering.
+
+**Approval requested** opens the proposed tool actions for this task.
+Review the repository, branch and host along with each action before
+choosing **Approve once** or **Reject**. Closing the sheet leaves the request
+pending. If a decision cannot be confirmed, the app reads the latest state
+without automatically repeating your decision. Replying to a question
+does not approve a tool action.
+
+## Follow-ups and steering
+
+If you have pending file edits, choose **Review edits** to reopen the file,
+or **Keep draft on device** to close it after protecting the draft locally.
+Local drafts are excluded from the next task. Save changes to the task
+first if you want the agent to use them.
+
+While the agent is running, **Queue** can hold one follow-up with its own
+model. The running task keeps its model. Choose **Up next** to read the full accepted prompt. The follow-up runs
+after the current turn succeeds. Stopping also cancels queued work.
+Open **Permissions** on supported targets to allow debugging for a single
+turn or the session. The default is off. **Auto** appears only for the
+listed operator-approved tools. A queued task uses the session’s existing
+permissions and cannot request additional access. **Revoke** disables
+both session grants. Pending approval requests still need a decision.
+Changing models clears one-turn consent. Switching away clears unsent
+permission changes.
+If a request is unconfirmed, check the task before choosing **Retry**.
+Retry uses the original request, including its model and attempt.
+
+Send a follow-up from **Activity**. While the agent is running, the send
+control changes to **Queue follow-up**. Only one follow-up can be queued for
+that run. Its text appears above the keyboard until the server processes it.
+**Stop task** asks for confirmation. If work is queued, **Stop both**
+cancels the current task and its follow-up. If the connection drops during
+Stop, GAIA Code checks the task before offering a retry. Expand **Stopped
+after** to review any recorded activity.
+
+**Request changes** on the **Changes** tab still provides model selection
+and debugging options on supported hosts.
+
+## Speech and task calls
+
+Open **Settings** in the sidebar to check the account and server, follow
+the system theme or select light or dark, and choose **Provider**, **Model**
+and **Voice** separately for **Read aloud** and **Voice calls**. Changing
+the provider selects its first usable model and that model’s default voice.
+Choices stay on this device for the paired server and account. If a
+provider goes offline, choose a different provider or wait for it to
+return. Under a saved answer, use Copy, Read aloud,
+Stop or **… → Inspect run details**. The selected speech provider receives
+the saved answer when you request playback.
+
+Choose **Start with voice** in a blank new session after checking its
+repository, host, base branch, coding model and permissions. For a local
+target, wait for the checkout inspection. In Activity, open **Call history**
+and choose the date of a saved call. **Task status** shows a receipt from the
+coding agent, and **Voice assistant** identifies a spoken reply.
+Under a transcript, use Copy or Add to
+draft. The speaker plays the original voice recording when available
+and turns into Stop during playback. Adding text appends it without sending.
+
+**Start call** requests microphone access. The selected voice provider
+receives task history and your input. GAIA saves transcripts and assistant
+audio with the task. Use the bar above Activity to mute or end the call.
+On supported models, its keyboard button lets you type to the voice
+assistant separately from your coding draft. Live transcripts appear
+beside task updates. The controls stay available as you open Files,
+switch to Changes or use the terminal. You can still answer questions
+and review tool approvals on screen. Open **Voice commands** for examples
+before or during a call.
+
+- “Code task, check the calendar” submits work with the current task
+  permissions. Activity opens when GAIA creates the task and the call continues.
+- If asked to confirm a read-back, check the words before saying
+  “Confirm instruction” or “Cancel instruction”.
+- “Code status” asks for progress. “Code answer” followed by your reply
+  answers a single question. For grouped questions it drafts an answer to
+  the current spoken question and advances. “Code skip question” skips one.
+- Say “Code previous question” or “Code next question” to move within a group.
+  “Code review answers” reads back the voice drafts. “Code submit answers”
+  submits them together. If you changed a reply in the sheet, use **Submit all**
+  there to include the on-device edits.
+- Mute or end the call directly in a question or tool approval sheet. Ending
+  the call keeps the sheet open and your replies available for review.
+- If asked to authorize an eligible tool, say “Approve” or “Reject”
+  followed by the exact confirmation phrase. Review publication on screen.
+
+Ending the call or leaving it stops microphone capture. Submitted coding
+work can continue. Check Activity before repeating a command after an
+interruption. A server without Code speech keeps text workflows available.
+
+## Agents and workspaces
+
+When creating a task, choose **Subagents** for independent assignments
+or **Agent team** for coordinated work. Delegation starts off. The same
+choice applies to tasks you start by voice.
+
+- **Shared workspace** is the default when supported. Workers edit the
+  task files together. Revision checks protect newer changes.
+- **Separate worktrees** lets the lead inspect each draft before importing
+  it. For a linked local checkout, temporary server worktrees contain
+  only files shared by the lead and worker drafts.
+- **Advice only** leaves file access with the lead.
+
+In **Activity**, select a worker to read its assignment and public
+conversation, inspect file changes, or check its own context usage.
+The context ring in the composer still refers to the lead.
+
+## Projects and navigation
+
+Use **+** beside **Projects** to create a Code project. Long-press a project
+or session, right-click on Mac, or open its **…** menu. Rename a project,
+pin a session or choose **Move to project**. Servers that advertise session
+renaming also let you edit a session title while the agent is working.
+
+Use **+** in the inspector to open **Changes**, **Checks**, **Files**,
+**Terminal** or **Side chat** when your workspace allows them. Selecting
+an open tool returns to its tab. Scroll the tab row for more documents.
+Closing a terminal tab detaches it. Use **End terminal** to discard the
+isolated copy. Side chat and Discuss use the same conversation and draft.
+
+When there’s room on Mac or iPad, use the inspector button at the right
+end of the session tabs (⌥⌘I) to keep changes, a file or a browser preview
+beside the conversation. Close the inspector from the same position. Drag the divider
+handle to resize it, or double-click or double-tap the handle to reset its
+width. On iPad, tap the sidebar icon next to the sidebar menu to hide
+the session list. Tap **Sessions** at the top left to bring it back without
+closing the file. On Mac, use the sidebar button in the toolbar. With a
+keyboard, press ⌘0 to toggle the session sidebar.
+
+On iPhone and in narrower windows, switch between the tabs to read the diff
+and continue writing. Use Back to return to the list. Unsent prompts stay
+in memory for their session in this paired workspace. Closing the window,
+disconnecting or losing access can clear them. The sidebar
+menu contains **Refresh** and **Disconnect**.
+
+**Load older sessions** retrieves another page when available. Search covers
+loaded sessions only. On servers supporting archives, use the menu on an
+inactive session to archive it. Expand **Archived** to restore a session.
+A new task revision automatically returns the session to the active lists.
+
+To continue on another client, choose **Share session ID** in review,
+then **Open shared session** on the destination. Sign in or pair on the
+same server first. A pasted Code web link also works. The app uses its
+session ID only, without visiting the destination URL, transferring
+credentials or starting a second run. The server rechecks your access.
+
+**Interrupted tasks.** If a blocked task offers **Inspect retained
+changes**, inspect the saved files and review the diff. **Verify retained
+checkout** separately checks the reviewed revision before returning the
+session to review. Run checks again before committing. No interrupted
+command or prompt is retried automatically.
+
+## Changes and checks
+
+**Changes** opens the branch diff. Select a comparison, then expand a file for original
+and current line numbers. Use the comment button on a current branch line
+to start a review note. **Unstaged** and **Staged** offer per-file actions
+when allowed. For a modified text file in a complete comparison, the paired
+client can also show **Stage hunk** or **Unstage hunk** beside a range.
+Review the path and range before confirming. If the index or comparison
+changed, refresh the session before selecting a range again. A commit
+approval still covers the complete reviewed diff, including unstaged changes.
+On Mac, use **Show more lines** to reveal the rest of a long hunk.
+
+Larger reviews include **Filter changed paths**, which searches the new
+and previous names of renamed files. Reviews with more than 30 files
+start folded. Use **Show more files** or filter to find a specific edit.
+
+**Workspace checks** applies to the revision shown in the section. **No check
+results** means this revision has no recorded test outcome. Choose **Run
+checks** when available. **Checks incomplete** means at least one check
+has no final outcome and none reported a failure. **Checks failed** means
+at least one check explicitly failed. Choose **View output** on that
+check, fix the issue and rerun. **Checks passed** requires a recorded
+pass for every check. A partial diff still blocks publication. A changed
+local worktree needs fresh checks even if a previous revision passed.
+
+After pushing to a linked GitHub repository, **GitHub checks · Last push**
+shows hosted checks for that specific commit. Pending checks refresh every
+30 seconds while visible. Use the refresh button after a new check starts.
+Local work may differ from the last push and needs its own checks.
+
+## Routines and workflows
+
+When the server offers **Routines**, open one and check its target,
+host, branch, prompt and model before choosing **Run once**. Checks-only
+routines skip inference. The resulting session opens for review without
+automatic commits or publication. Manage schedules in Assistant. Running
+a routine once leaves existing schedules unchanged.
+
+When available, choose **Routines → Run a workflow** to combine 2–8 approved
+routines. Add prerequisite routines first. Toggle additional **After** links
+to make a step wait for passing checks. Required links stay on. Verify the
+targets, models and instructions, then confirm **Start workflow**. Independent
+steps can run two at a time. A failure blocks dependent steps. Closing the
+sheet leaves work running. Reopen it to refresh, review individual tasks,
+or cancel pending steps. Active tasks continue when you cancel.
+
+If a routine lists **Required checks**, the latest run of that checks
+routine must pass before you can start. Use **Refresh checks** after
+running the prerequisite. You can still inspect earlier runs while waiting.
+
+Use **Recent runs** to reopen up to five previous tasks for that routine.
+The saved checks describe the task at its last update. Open it to review
+the evidence without starting another run.
+
+## Linked tasks
+
+**Check a group of tasks** runs checks across 2–8 reviews on servers offering
+saved groups. Select tasks, then choose **Run selected checks**. A request
+receipt means the server accepted work. Choose **Refresh results** to see
+the actual outcomes. Use **Resume unchanged checks** after reconnecting.
+This reuses the original request IDs and skips reviews whose revision or
+version changed. **Forget group** clears the saved group without cancelling
+tasks or removing the independently saved two-task comparison.
+
+On servers with projects and review access, choose **Linked tasks** from
+the sidebar. Pick two distinct active tasks, optionally narrowing the
+list to a Code project. The picker uses loaded sessions. Use **Load
+older sessions** in the sidebar if a task is missing. Archived tasks
+return to the active list when a newer version arrives.
+
+Compare saved revisions, changed files, agent summaries and check output.
+The panels stack on narrow screens. Open either task for the full diff.
+**Rerun checks** runs one task’s checks. **Rerun both checks** sends two
+independent requests. If only one succeeds, its result remains visible.
+Use **Retry request** for an unconfirmed operation to reuse its original
+request ID, or **Refresh** to read the latest state before deciding again.
+
+On paired servers with saved checks, **Rerun both checks** first saves
+the latest pair for your account. On another device, select **Open last
+check pair** to load both reviews, even if those tasks are outside the
+current sidebar page. **Resume pending checks** reuses the saved request
+IDs only for tasks that still match the saved version and revision.
+**Forget pair** removes the saved link across devices. It leaves task
+history and running checks alone.
+
+Choose **Prepare handoff here** on the receiving task. Write instructions
+or explicitly insert and edit the other task’s last summary. Check the
+destination, model and contents before selecting **Send handoff**. Only
+the approved text goes to the destination agent. This starts a new turn
+in that task. It never merges worktrees or publishes changes. Queued
+turns, interrupted sessions and scheduled routines cannot receive a
+handoff. Local destinations require a fresh worktree check.
