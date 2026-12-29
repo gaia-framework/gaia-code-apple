@@ -12,7 +12,7 @@ BUNDLE = "org.gaiaframework.CodePilot"
 
 
 def validate_version(version):
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version, re.ASCII):
         raise ValueError("Expected a stable marketing version.")
 
 
@@ -34,7 +34,7 @@ def profile_uuid(profile, team):
 
 def validate_app(info, version, build):
     validate_version(version)
-    if not re.fullmatch(r"[1-9][0-9]*", build):
+    if not re.fullmatch(r"[1-9]\d*", build, re.ASCII):
         raise ValueError("Expected a positive build number.")
     expected = {
         "CFBundleIdentifier": BUNDLE,

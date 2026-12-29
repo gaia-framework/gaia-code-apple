@@ -47,9 +47,10 @@ class SigningInputs(unittest.TestCase):
         for key in info:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check({**info, key: "unexpected"}, "1.0.0", "20")
-        for version, build in [("1.0.0-beta", "20"), ("1.0.0", "0")]:
-            with self.assertRaises(ValueError):
-                check(info, version, build)
+        for version, build in [("1.0.0-beta", "20"), ("1.0.0", "0"), ("1.０.0", "20"), ("1.0.0", "2０")]:
+            candidate = {**info, "CFBundleShortVersionString": version, "CFBundleVersion": build}
+            with self.subTest(version=version, build=build), self.assertRaises(ValueError):
+                check(candidate, version, build)
 
     def test_staged_and_published_installer_are_identical(self):
         check = policy["validate_assets"]
