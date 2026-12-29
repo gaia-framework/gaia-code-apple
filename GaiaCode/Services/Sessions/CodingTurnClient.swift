@@ -1,13 +1,7 @@
 import Foundation
 import GaiaSDK
 
-/// Model and permission choices captured when a new turn is approved.
-struct CodingTurnOptions: Sendable {
-    let model: String?
-    let reasoningEffort: CodeReasoning?
-    let allowDebug: Bool
-    let permissions: CodeSession.Permissions?
-}
+typealias CodingTurnOptions = CodeTurnOptions
 
 protocol CodingTurnClient: Sendable {
     func turn(_ session: CodeSession, prompt: String, options: CodingTurnOptions,
@@ -26,8 +20,9 @@ extension CodeSessionsClient: CodingTurnClient {
     func turn(_ session: CodeSession, prompt: String, options: CodingTurnOptions,
               capabilities: CodeCapabilities, requestId: UUID,
               attachments: [CodeAttachmentFile]) async throws -> CodeSession {
-        try await turn(session, prompt: prompt, model: options.model, reasoningEffort: options.reasoningEffort,
-                       capabilities: capabilities, allowDebug: options.allowDebug, permissions: options.permissions,
-                       requestId: requestId, attachments: attachments)
+        // The app requires a catalog for every turn. The SDK also accepts an
+        // absent catalog for clients submitting without any overrides.
+        try await turn(session, prompt: prompt, options: options,
+                       capabilities: Optional(capabilities), requestId: requestId, attachments: attachments)
     }
 }

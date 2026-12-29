@@ -79,7 +79,7 @@ struct PairingForm: View {
                 } header: {
                     Text("API address and one-time code")
                 } footer: {
-                    Text("In the GAIA app, open More → Code → Pair app. On the web, choose Pair GAIA Code. Enter the API address and code shown together. Pairing closes offline reviews and clears unsaved notes.")
+                    Text("In GAIA Assistant, open More → Code → Pair app. On the web, choose Code → Devices → Pair GAIA Code. Enter the API address and code shown together. Pairing closes offline reviews and clears unsaved notes.")
                 }
             }
             .disabled(busy)
