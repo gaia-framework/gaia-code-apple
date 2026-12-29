@@ -9,8 +9,9 @@ fi
 : "${GAIA_TEAM_ID:?Expected Apple Developer team ID}"
 app=$1
 dest=$2
-[[ $(uname -s) == Darwin && -d "$app" && ! -L "$app" ]]
-[[ "$GAIA_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
+# macOS Bash 3.2 does not honor errexit for a standalone [[ ... ]] expression.
+[[ $(uname -s) == Darwin && -d "$app" && ! -L "$app" ]] || exit 2
+[[ "$GAIA_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || exit 2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 pkg="$work/GaiaCode.pkg"
@@ -65,7 +66,7 @@ fi
 
 : "${GAIA_INSTALLER_IDENTITY:?Developer ID Installer identity required}"
 : "${GAIA_NOTARY_PROFILE:?Keychain profile required}"
-[[ "$GAIA_INSTALLER_IDENTITY" == "Developer ID Installer: "*" ($GAIA_TEAM_ID)" ]]
+[[ "$GAIA_INSTALLER_IDENTITY" == "Developer ID Installer: "*" ($GAIA_TEAM_ID)" ]] || exit 2
 # Normalize a private copy only. Keep the enclosing directory and signing output private.
 staged="$work/GaiaCode.app"
 ditto --noacl "$app" "$staged"
@@ -79,9 +80,17 @@ codesign --verify --deep --strict "$staged"
     pkgutil --expand-full "$pkg" "$work/expanded"
 )
 bash "$0" "$work/expanded/org.gaiaframework.CodePilot.pkg/Payload/GaiaCode.app" --verify-payload
-pkgutil --check-signature "$pkg"
-xcrun notarytool submit "$pkg" --keychain-profile "$GAIA_NOTARY_PROFILE" --wait --output-format plist > "$work/result.plist"
-[[ $(plutil -extract status raw -o - "$work/result.plist") == Accepted ]]
+pkgutil --check-signature "$pkg" > "$work/installer.txt"
+grep -Fq "1. $GAIA_INSTALLER_IDENTITY" "$work/installer.txt"
+notary=(--keychain-profile "$GAIA_NOTARY_PROFILE")
+if [[ -n "${GAIA_NOTARY_KEYCHAIN:-}" ]]; then
+    notary+=(--keychain "$GAIA_NOTARY_KEYCHAIN")
+fi
+xcrun notarytool submit "$pkg" "${notary[@]}" --wait --output-format plist > "$work/result.plist"
+if [[ $(plutil -extract status raw -o - "$work/result.plist") != Accepted ]]; then
+    echo 'Apple did not accept this installer for notarization.' >&2
+    exit 1
+fi
 xcrun stapler staple "$pkg"
 xcrun stapler validate "$pkg"
 spctl --assess --type install -v "$pkg"

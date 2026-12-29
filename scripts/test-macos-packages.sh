@@ -29,7 +29,7 @@ cp "$work/state" "$volume/Applications/LocalAgent.fixture"
 verify() {
     local expected="$1" mode="$2"
     bash "$root/package-macos.sh" "$app" "$mode" || return 1
-    [[ $(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist") == "$expected" ]]
+    test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$expected"
 }
 
 for i in 1 2; do
@@ -46,15 +46,15 @@ for i in 1 2; do
     info="$payload/Contents/Info.plist"
     build=$(plutil -extract CFBundleVersion raw "$info")
     version=$(plutil -extract CFBundleShortVersionString raw "$info")
-    [[ "$build" =~ ^[1-9][0-9]{0,8}$ ]]
-    [[ $(xmllint --xpath 'string(/pkg-info/@version)' "$component/PackageInfo") == "$version" ]]
-    [[ $(xmllint --xpath 'string(/pkg-info/@install-location)' "$component/PackageInfo") == /Applications ]]
+    [[ "$build" =~ ^[1-9][0-9]{0,8}$ ]] || exit 1
+    test "$(xmllint --xpath 'string(/pkg-info/@version)' "$component/PackageInfo")" = "$version"
+    test "$(xmllint --xpath 'string(/pkg-info/@install-location)' "$component/PackageInfo")" = /Applications
     if [[ $i == 1 ]]; then
         original=$build
         previous=$version
     else
-        [[ $build -gt $original && "$previous" != "$version" ]]
-        [[ $(printf '%s\n' "$previous" "$version" | sort -V | tail -1) == "$version" ]]
+        [[ $build -gt $original && "$previous" != "$version" ]] || exit 1
+        test "$(printf '%s\n' "$previous" "$version" | sort -V | tail -1)" = "$version"
         mv "$app" "$volume/previous"
     fi
     ditto "$payload" "$app"
@@ -69,7 +69,7 @@ mv "$app" "$volume/rejected"
 mv "$volume/previous" "$app"
 verify "$original" --verify-previous-payload
 mv "$app" "$volume/removed"
-[[ ! -e "$app" ]]
+test ! -e "$app"
 cmp "$work/state" "$volume/retained"
 cmp "$work/state" "$volume/Applications/LocalAgent.fixture"
 echo 'PASS signed payload rollback, removal and sibling data retention'

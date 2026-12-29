@@ -24,9 +24,7 @@ args=(-project GaiaCode.xcodeproj -scheme GaiaCode
 
 check_plist() {
     local file=$1
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$file") == "$version" ]]
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$file") == "$build" ]]
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :GAIACodeChromeExtensionID' "$file") == 'gdmfihlgaffpcdicfglppceflbikpmhg' ]]
+    python3 eng/macos-release.py app "$file" "$version" "$build"
     echo "Verified $file for $version ($build) and the default Chrome Store ID."
 }
 
@@ -47,8 +45,10 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     if match:
         version = tuple(map(int, match.groups()))
         if (18, 6) <= version <= sdk:
+            # A dedicated test phone can be renamed. Match its hardware type.
             phones.extend((version, d["udid"]) for d in devices
-                          if "iPhone" in d["name"] and (not sys.argv[2] or d["udid"] == sys.argv[2]))
+                          if "iPhone" in d.get("deviceTypeIdentifier", d["name"])
+                          and (not sys.argv[2] or d["udid"] == sys.argv[2]))
 if not phones:
     sys.exit("Install a compatible iPhone simulator runtime in Xcode Settings.")
 print(max(phones)[1])
