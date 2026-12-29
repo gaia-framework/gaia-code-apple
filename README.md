@@ -40,3 +40,10 @@ Each device pairs separately. The server controls which repositories, commands a
 | Build a versioned app or package a signed Mac installer | [Versioning and releases](docs/RELEASES.md) |
 
 The optional [GAIA Code Chrome extension](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) runs on your desktop. The [browser guide](docs/SHARED-BROWSER.md#install-a-development-build) also covers unpacked installation, desktop registration and sharing controls.
+
+## Contributing
+
+Start with the [contribution guide](CONTRIBUTING.md) for setup, tests and pull requests.
+[AGENTS.md](AGENTS.md) maps changes to the relevant architecture and testing guides.
+
+[Code of conduct](CODE_OF_CONDUCT.md) · [Report a vulnerability privately](SECURITY.md) · [MIT license](LICENSE) · [Third-party components](THIRD_PARTY_NOTICES.md)
