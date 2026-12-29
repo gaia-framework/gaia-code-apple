@@ -72,7 +72,18 @@ struct FileEditorView: View {
             }
             if !compact { fileHeading }
             if let warning = draft.warning {
-                Text(warning).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text(warning).font(.caption).foregroundStyle(.secondary)
+                    if draft.scope != nil {
+                        Button("Retry") {
+                            finishing = true
+                            Task {
+                                await draft.retry(model)
+                                finishing = false
+                            }
+                        }.disabled(finishing || model.busy)
+                    }
+                }
             }
             if let older = draft.older {
                 Text("The file changed. This draft is from an earlier revision. Copy any edits you want to keep.")
@@ -179,7 +190,7 @@ struct FileEditorView: View {
                 finishing = true
                 Task {
                     let comparing = draft.older != nil
-                    if await draft.remove() {
+                    if await draft.remove(allowInteraction: true) {
                         if comparing { finishing = false } else { leave() }
                     } else {
                         finishing = false
@@ -188,7 +199,7 @@ struct FileEditorView: View {
                 }
             }
         }
-        .task { await draft.restore(into: model) }
+        .task { await draft.restore(into: model, reason: .edit) }
         .onChange(of: phase) {
             if phase != .active && (!finishing || model.busy) { draft.checkpoint(model, immediately: true) }
         }

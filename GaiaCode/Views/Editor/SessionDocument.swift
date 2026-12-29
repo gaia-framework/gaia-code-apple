@@ -264,7 +264,13 @@ private struct DocumentSurface: View {
                     .disabled(!input.editable || !model.dirty)
             } else {
                 Button {
-                    document.editing = true
+                    let token = document.generation
+                    perform {
+                        await draft.prepareForEditing(model)
+                        guard !document.invalidated, document.generation == token, files.current === document,
+                              !model.accessLost, draft.older == nil else { return }
+                        document.editing = true
+                    }
                 } label: {
                     if typeSize.isAccessibilitySize { Label("Edit", systemImage: "pencil").labelStyle(.iconOnly) }
                     else { Label("Edit", systemImage: "pencil") }
@@ -473,11 +479,11 @@ private struct DocumentSurface: View {
     }
 
     private func cleanup(closing: Bool) {
-        perform { await removeDraft(closing: closing, saved: document.cleanup == .saved) }
+        perform { await removeDraft(closing: closing, saved: document.cleanup == .saved, allowInteraction: true) }
     }
 
-    private func removeDraft(closing: Bool, saved: Bool) async {
-        if await draft.remove() {
+    private func removeDraft(closing: Bool, saved: Bool, allowInteraction: Bool = false) async {
+        if await draft.remove(allowInteraction: allowInteraction) {
             files.finish(document, closing: closing, saved: saved)
         } else {
             document.cleanup = saved ? .saved : .discarded
