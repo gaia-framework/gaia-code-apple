@@ -435,6 +435,31 @@
             return ["history": turns, "historyStart": start, "historyTotal": 100_000]
         }
 
+        private func pullRequest(_ repository: String, number: Int) -> String {
+            "https://github.com/example/\(repository)/pull/\(number)"
+        }
+
+        private func workspaceResponse(for url: URL) throws -> Data? {
+            let result: [String: Any]
+            switch url.lastPathComponent {
+            case "capabilities": return try DocumentsProtocol.capabilities(browser: browserEnabled)
+            case "branches" where CommandLine.arguments.contains("--fixture-many-branches"):
+                let branches = (1...250).map { "feature/agenda-\($0)" }
+                result = ["defaultBranch": "main", "branches": ["main", "develop"] + branches, "truncated": false]
+            case "branches" where CommandLine.arguments.contains("--fixture-live-branches"):
+                result = ["defaultBranch": "main", "branches": ["main", "develop", "release/widget"], "truncated": false]
+            case "status" where CommandLine.arguments.contains("--fixture-many-targets"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                let base = query?.first { $0.name == "baseBranch" }?.value
+                result = ["base": String(repeating: base == "develop" ? "d" : "a", count: 40),
+                          "changed": 0, "paths": [], "check": true]
+            case "ci" where CommandLine.arguments.contains("--fixture-hosted-check-error"):
+                throw URLError(.notConnectedToInternet)
+            default: return nil
+            }
+            return try JSONSerialization.data(withJSONObject: result)
+        }
+
         func response(for request: URLRequest, url: URL) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
@@ -450,6 +475,7 @@
                 }
                 return try VoicePreview.response(url: url, body: body, finalizedCall: finalizedCall)
             }
+            if let workspace = try workspaceResponse(for: url) { return workspace }
             let result: [String: Any]
             switch url.lastPathComponent {
             case _ where FixtureAgents.enabled && path.starts(with: calendar + ["agents"]) && request.httpMethod == "GET":
@@ -463,24 +489,11 @@
                 result = ["patch": original, "truncated": false]
             case "00000000-0000-4000-8000-000000000002" where tools:
                 result = ["output": "CalendarTests passed\nExecuted 12 tests with 0 failures.", "truncated": false]
-            case "capabilities": return try DocumentsProtocol.capabilities(browser: browserEnabled)
-            case "branches" where CommandLine.arguments.contains("--fixture-many-branches"):
-                let branches = (1...250).map { "feature/agenda-\($0)" }
-                result = ["defaultBranch": "main", "branches": ["main", "develop"] + branches, "truncated": false]
-            case "branches" where CommandLine.arguments.contains("--fixture-live-branches"):
-                result = ["defaultBranch": "main", "branches": ["main", "develop", "release/widget"], "truncated": false]
-            case "status" where CommandLine.arguments.contains("--fixture-many-targets"):
-                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-                let base = query?.first { $0.name == "baseBranch" }?.value
-                result = ["base": String(repeating: base == "develop" ? "d" : "a", count: 40),
-                          "changed": 0, "paths": [], "check": true]
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
             case "calendar" where loseNextAnswerStatus && request.httpMethod == "GET":
                 loseNextAnswerStatus = false
                 throw URLError(.notConnectedToInternet)
             case "calendar": result = session
-            case "ci" where CommandLine.arguments.contains("--fixture-hosted-check-error"):
-                throw URLError(.notConnectedToInternet)
             case _ where CommandLine.arguments.contains("--fixture-related")
                 && ["widget", "alerts"].contains(path.last ?? ""):
                 let widget = path.last == "widget"
@@ -494,7 +507,7 @@
                 child["host"] = widget ? "Managed Docker" : "Studio Mac"
                 child["branch"] = widget ? "feature/agenda" : "feature/reminders"
                 child["destination"] = widget ? "example/widget · feature/agenda → main" : "example/alerts · feature/reminders → main"
-                child["pullRequest"] = widget ? "https://github.com/example/widget/pull/27" : "https://github.com/example/alerts/pull/8"
+                child["pullRequest"] = widget ? pullRequest("widget", number: 27) : pullRequest("alerts", number: 8)
                 child["pullRequestReady"] = widget
                 child["history"] = widget
                     ? [["prompt": "Fix the agenda", "summary": "The agenda now updates."]]
@@ -962,12 +975,12 @@
                     "id": "widget", "targetId": "widget", "repository": "Widget", "branch": "feature/agenda",
                     "host": "Managed Docker", "version": version, "state": "review", "needsInput": false,
                     "changedFiles": 1, "checks": ["passed"],
-                    "pullRequest": "https://github.com/example/widget/pull/27", "pullRequestReady": true
+                    "pullRequest": pullRequest("widget", number: 27), "pullRequestReady": true
                 ] as [String: Any], [
                     "id": "alerts", "targetId": "alerts", "repository": "Alerts", "branch": "feature/reminders",
                     "host": "Studio Mac", "version": version, "state": "review", "needsInput": false,
                     "changedFiles": 1, "checks": ["passed"],
-                    "pullRequest": "https://github.com/example/alerts/pull/8", "pullRequestReady": false
+                    "pullRequest": pullRequest("alerts", number: 8), "pullRequestReady": false
                 ] as [String: Any]]
             }
             if CommandLine.arguments.contains("--fixture-publication") {
@@ -980,7 +993,7 @@
                 result["commitRevision"] = "sample-\(version)"
                 result["commitSha"] = sha
                 result["pushed"] = sha
-                result["pullRequest"] = "https://github.com/example/calendar/pull/5"
+                result["pullRequest"] = pullRequest("calendar", number: 5)
                 result["pullRequestReady"] = !draft
             }
             if CommandLine.arguments.contains("--fixture-browser-captures") {

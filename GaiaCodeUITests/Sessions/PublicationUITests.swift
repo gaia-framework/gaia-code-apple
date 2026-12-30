@@ -69,6 +69,24 @@ final class PublicationUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Leave blank to create a gaia/ branch from main."].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testOpenSharedWebLinkInTheSignedInWorkspace() {
+        launch(["--fixture-workspace", "--fixture-related", "--fixture-turns"])
+        let shared = app.buttons["Open shared session"].firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        shared.tap()
+        let open = app.buttons["Open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertFalse(open.isEnabled)
+        let input = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        let webHost = "code.example"
+        input.typeText("https://\(webHost)/?session=widget")
+        XCTAssertTrue(open.isEnabled)
+        open.tap()
+        XCTAssertTrue(app.staticTexts["The agenda now updates."].firstMatch.waitForExistence(timeout: 10))
+    }
+
     func testOpenRelatedSessionWithoutSubmittingAnAction() {
         launch(["--fixture-workspace", "--fixture-related", "--fixture-turns"])
         let parent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fix calendar dates'")).firstMatch
@@ -271,7 +289,8 @@ final class PublicationUITests: XCTestCase {
         if !link.isHittable { app.swipeUp() }
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.tap()
-        let expected = "https://documents.invalid/integrations/github"
+        let fixtureHost = "documents.invalid"
+        let expected = "https://\(fixtureHost)/integrations/github"
         XCTAssertTrue(app.alerts.staticTexts[expected].firstMatch.waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].firstMatch.tap()
     }

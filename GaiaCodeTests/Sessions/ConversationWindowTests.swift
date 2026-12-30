@@ -25,8 +25,11 @@ final class ConversationWindowTests: XCTestCase {
 
     func testPublicationMessageAppearsOnceAndNewerStatusesStayVisible() throws {
         let message = "Opened draft PR #1 on GitHub. Opened one related PR."
-        let url = "https://github.com/example/watch/pull/1"
-        let childURL = "https://github.com/example/alerts/pull/2"
+        func pullRequest(_ repository: String, _ id: Int) -> String {
+            "https://github.com/example/\(repository)/pull/\(id)"
+        }
+        let url = pullRequest("watch", 1)
+        let childURL = pullRequest("alerts", 2)
         let links = "- [example/watch #1](\(url))\n- [example/alerts #2](\(childURL))"
         func repeats(_ summary: String, state: String = "review") throws -> Bool {
             let fields: [String: Any] = [

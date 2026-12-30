@@ -4,10 +4,13 @@ import XCTest
 
 final class RepositoryTotalsTests: XCTestCase {
     @MainActor func testRepositorySearchUsesLiveSelectionAndValidatesMembership() throws {
+        func pullRequest(_ repository: String, _ id: Int) -> String {
+            "https://github.com/example/\(repository)/pull/\(id)"
+        }
         let tasks: [[String: Any]] = (1...15).map { id in
             ["id": "child-\(id)", "targetId": "repo-\(id)", "repository": "Feature \(id)",
              "branch": "topic/\(id)", "host": "Local Agent", "version": 1, "state": "running",
-             "needsInput": false, "pullRequest": "https://github.com/example/feature/pull/\(id)"]
+             "needsInput": false, "pullRequest": pullRequest("feature", id)]
         }
         func session(_ fields: [String: Any]) throws -> CodeSession {
             let base: [String: Any] = [
@@ -21,12 +24,12 @@ final class RepositoryTotalsTests: XCTestCase {
         let parent = try session(["relatedTasks": tasks])
         let current = try session(["id": "child-15", "parentTaskId": "root", "targetId": "repo-15",
                                    "repository": "Widget", "branch": "topic/widget", "github": true,
-                                   "pullRequest": "https://github.com/example/widget/pull/68"])
+                                   "pullRequest": pullRequest("widget", 68)])
         let group = try XCTUnwrap(RepositoryEntry.group(root: parent, current: current))
         XCTAssertEqual(group.count, 16)
         XCTAssertEqual(group.filter { $0.matches("WIDGET") }.map(\.id), ["child-15"])
         XCTAssertEqual(group.filter { $0.matches("68") }.map(\.status), ["Completed"])
-        let unlinked = try session(["pullRequest": "https://github.com/example/widget/pull/68"])
+        let unlinked = try session(["pullRequest": pullRequest("widget", 68)])
         XCTAssertFalse(RepositoryEntry(unlinked).matches("68"))
         XCTAssertEqual(group.filter { $0.matches("topic/14") }.map(\.repository), ["Feature 14"])
         XCTAssertEqual(group.filter { $0.matches("Local Agent") }.count, 14)
