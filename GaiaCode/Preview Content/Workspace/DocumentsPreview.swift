@@ -154,6 +154,7 @@
                 "routines": true, "workflows": true, "interactive": true, "questions": true, "groupedQuestions": true,
                 "renameSessions": true, "draftScope": "fixture-documents-\(scope.uuidString)"
             ]
+            if CommandLine.arguments.contains("--fixture-projects") { catalog["projects"] = true }
             if browser { target["shell"] = true }
             if FixtureSharedBrowser.enabled { catalog["browserSessions"] = true }
             if let model = turnModels.first {
@@ -266,8 +267,9 @@
         private var activityStoppedAt: Date?
         private var stoppedActivity: Bool { activityStoppedAt != nil }
         private var title = "Keep meeting dates in local time"
-        private var project = "Schedule"
-        private var assigned = false
+        private var projectNames = ["schedule": "Schedule"]
+        private var assignment: String?
+        private var pinned = false
         private var projectVersion = 0
         private var discussions: [UUID: [(id: UUID, question: String)]] = [:]
         private var browser = FixtureBrowser()
@@ -654,23 +656,36 @@
         private func projects(_ request: URLRequest) throws -> [String: Any] {
             if request.httpMethod == "POST" {
                 let update = try Self.payload(request)
-                guard update["version"] as? Int == projectVersion, update["projectId"] as? String == "schedule"
-                else { throw URLError(.badServerResponse) }
+                guard update["version"] as? Int == projectVersion else { throw URLError(.badServerResponse) }
+                let id = update["projectId"] as? String
+                let calendar = update["sessionId"] as? String == "calendar"
                 switch update["action"] as? String {
+                case "create":
+                    guard let name = update["name"] as? String else { throw URLError(.badServerResponse) }
+                    projectNames["project-\(projectVersion)"] = name
                 case "rename":
-                    guard let newName = update["name"] as? String else { throw URLError(.badServerResponse) }
-                    project = newName
-                case "assign" where update["sessionId"] as? String == "calendar":
-                    assigned = true
+                    guard let id, projectNames[id] != nil, let name = update["name"] as? String
+                    else { throw URLError(.badServerResponse) }
+                    projectNames[id] = name
+                case "assign" where calendar:
+                    if let id, projectNames[id] == nil { throw URLError(.badServerResponse) }
+                    assignment = id
+                case "pin" where calendar:
+                    guard let value = update["pinned"] as? Bool else { throw URLError(.badServerResponse) }
+                    pinned = value
                 default:
                     throw URLError(.badServerResponse)
                 }
                 projectVersion += 1
             }
-            let assignment: [String: Any] = ["projectId": "schedule", "sessionId": "calendar", "pinned": false]
+            var item: [String: Any] = ["sessionId": "calendar", "pinned": pinned]
+            item["projectId"] = assignment
+            let projects: [[String: Any]] = projectNames.sorted { $0.key < $1.key }.map { id, name in
+                ["id": id, "name": name, "pinned": false]
+            }
             return [
-                "version": projectVersion, "items": assigned ? [assignment] : [],
-                "projects": [["id": "schedule", "name": project, "pinned": false] as [String: Any]]
+                "version": projectVersion, "items": pinned || assignment != nil ? [item] : [],
+                "projects": projects
             ]
         }
 

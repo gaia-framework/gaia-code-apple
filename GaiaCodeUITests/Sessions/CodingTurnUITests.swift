@@ -301,6 +301,12 @@ final class CodingTurnUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Fold all"].waitForExistence(timeout: 8))
         XCTAssertFalse(prompt.exists)
         XCTAssertTrue(app.buttons["review.copyPath.0"].waitForExistence(timeout: 6))
+        #if os(iOS)
+        let count = app.staticTexts["review.changeCount"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertLessThan(count.frame.maxX, app.buttons["Fold all"].frame.minX)
+        XCTAssertLessThan(count.frame.minX, app.buttons["review.copyPath.0"].frame.minX)
+        #endif
         capture("Changes")
         tap(pane("Discuss"))
         XCTAssertTrue(app.buttons["discussion.file.report.csv"].waitForExistence(timeout: 8))

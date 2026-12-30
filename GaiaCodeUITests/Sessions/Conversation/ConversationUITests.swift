@@ -103,6 +103,33 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(moved.firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testCreateProjectAndPinSessionFromTheBrowser() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-workspace", "--fixture-turns", "--fixture-projects"]
+        app.launch()
+
+        let add = app.buttons["New project"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let alert = app.alerts.firstMatch
+        let field = alert.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Design")
+        alert.buttons["Save"].tap()
+        let project = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Design'")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+
+        let manage = app.buttons["Manage Fix calendar dates"].firstMatch
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        manage.tap()
+        app.buttons["Pin"].firstMatch.tap()
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        manage.tap()
+        XCTAssertTrue(app.buttons["Unpin"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testShortDiscussionStartsAtTopWithoutLatestButton() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-conversation", "--short-thread"]

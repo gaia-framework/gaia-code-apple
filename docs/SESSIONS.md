@@ -53,6 +53,19 @@ choose the grant and **Connect for Code**. Disconnect before revoking.
 GAIA Code keeps its own read-only sandbox. iPhone and iPad only connect
 to approved remote targets.
 
+## Organize sessions
+
+On iPhone, go back to **Sessions**. On iPad and Mac, show the sidebar.
+If the server supports projects, choose **+** beside **Projects** to
+create one. A session’s menu offers **Move to project** and **Pin**.
+Expand a project to see its sessions, including pinned sessions.
+Clear the search field to browse all project folders again.
+
+A **Completed** session can still have changes to review. In a unified
+diff, removed lines use the original file’s line numbers. Other lines
+use the updated file’s numbers. Switch to the split view to compare
+both versions side by side when space allows.
+
 ## Models and prompts
 
 Select a session to open **Activity**, or choose **New session**. If you left
