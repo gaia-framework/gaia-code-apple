@@ -127,8 +127,7 @@ struct SessionBrowser: View {
                     LazyVStack(alignment: .leading, spacing: 9) {
                         sidebarRows
                     }
-                    .padding(.leading, 16)
-                    .padding(.trailing, 20)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
                 .frame(width: column.size.width, height: column.size.height)
