@@ -84,13 +84,14 @@ extension ConversationUITests {
             capture(app, "AnswerOption")
         } else {
             XCUIDevice.shared.orientation = .landscapeLeft
-            XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            let close = app.buttons["code.question.close"]
+            XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 6))
             // Rotation should retain the reader’s position, while the start
             // of the prompt remains reachable above the choices.
-            for _ in 0..<6 where prompt.frame.minY < send.frame.midY {
+            for _ in 0..<6 where prompt.frame.minY < close.frame.midY {
                 scroll.swipeDown(velocity: .slow)
             }
-            XCTAssertGreaterThanOrEqual(prompt.frame.minY, send.frame.midY)
+            XCTAssertGreaterThanOrEqual(prompt.frame.minY, close.frame.midY)
             capture(app, "LongLandscape")
             for _ in 0..<6 where !field.isHittable { scroll.swipeUp(velocity: .slow) }
             XCTAssertTrue(field.isHittable)
@@ -103,6 +104,9 @@ extension ConversationUITests {
             if app.buttons["code.question.hideKeyboard"].exists {
                 app.buttons["code.question.hideKeyboard"].tap()
                 XCTAssertEqual(field.value as? String, "Local time")
+                XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 4))
+                XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 4))
+                capture(app, "LongReplyAfterHidingKeyboard")
             }
         }
         XCTAssertTrue(send.isHittable)
@@ -125,6 +129,9 @@ extension ConversationUITests {
         capture(app, "BothActions")
 
         question.tap()
+        let note = app.staticTexts["code.question.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertEqual(note.label, "Answering won’t approve the action.")
         let field = app.descendants(matching: .any).matching(identifier: "code.question.answer").firstMatch
         XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
         field.tap()

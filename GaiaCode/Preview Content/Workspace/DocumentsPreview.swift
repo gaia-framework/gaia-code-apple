@@ -248,6 +248,7 @@
         private let withQuestion = CommandLine.arguments.contains("--fixture-question")
         private let grouped = CommandLine.arguments.contains("--fixture-question-group")
         private var answered = false
+        private var loseNextAnswerStatus = false
         private var queuedActivity: String?
         private var guidance: [[String: String]] = []
         private var policy: [String: Bool]?
@@ -407,6 +408,9 @@
                 result = ["output": "CalendarTests passed\nExecuted 12 tests with 0 failures.", "truncated": false]
             case "capabilities": return try DocumentsProtocol.capabilities(browser: browserEnabled)
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
+            case "calendar" where loseNextAnswerStatus && request.httpMethod == "GET":
+                loseNextAnswerStatus = false
+                throw URLError(.notConnectedToInternet)
             case "calendar": result = session
             case "history" where CommandLine.arguments.contains("--fixture-scale"):
                 let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
@@ -542,7 +546,8 @@
                 }
                 version += 1
                 answered = true
-                if CommandLine.arguments.contains("--fixture-lost-answer") {
+                loseNextAnswerStatus = CommandLine.arguments.contains("--fixture-lost-answer-status")
+                if loseNextAnswerStatus || CommandLine.arguments.contains("--fixture-lost-answer") {
                     throw URLError(.networkConnectionLost)
                 }
                 result = session

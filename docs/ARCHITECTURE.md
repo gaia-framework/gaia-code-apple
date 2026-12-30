@@ -20,6 +20,13 @@ still expose recovery controls. The inspector remembers whether it was
 beside Activity or Discuss. Each mode keeps its own draft. Reopening a
 session with an unfinished question restores Discuss, even during a run.
 
+The shared GaiaCodeReview question sheet keeps a single answer and its
+Send button in one row, with the follow-up note underneath. On compact
+landscape screens, typing hides the suggestions until the keyboard closes.
+The editor stays visible when the choices return. Grouped questions keep
+each draft separately and offer one submission from the review step.
+Closing either sheet leaves the draft intact without sending or skipping.
+
 The paired app and Assistant share CodeTurnView and CodeUserMessage.
 Run details and the message menu read recorded data. The composer
 selects a model and reasoning level for the next request. The paired
