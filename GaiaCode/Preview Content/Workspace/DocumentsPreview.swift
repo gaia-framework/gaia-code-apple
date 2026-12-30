@@ -67,6 +67,7 @@
                         // This standalone list has no parent project filter to refresh.
                     }
                 }
+                .codeSessionNameDialogs()
                 .task {
                     if let item = try? await workspace.sessions.detail(id: "calendar") {
                         items = [item]
@@ -268,6 +269,7 @@
         private var stoppedActivity: Bool { activityStoppedAt != nil }
         private var title = "Keep meeting dates in local time"
         private var projectNames = ["schedule": "Schedule"]
+        private var pinnedProjects = Set<String>()
         private var assignment: String?
         private var pinned = false
         private var projectVersion = 0
@@ -670,6 +672,10 @@
                 case "assign" where calendar:
                     if let id, projectNames[id] == nil { throw URLError(.badServerResponse) }
                     assignment = id
+                case "pinProject":
+                    guard let id, projectNames[id] != nil, let value = update["pinned"] as? Bool
+                    else { throw URLError(.badServerResponse) }
+                    if value { pinnedProjects.insert(id) } else { pinnedProjects.remove(id) }
                 case "pin" where calendar:
                     guard let value = update["pinned"] as? Bool else { throw URLError(.badServerResponse) }
                     pinned = value
@@ -681,7 +687,7 @@
             var item: [String: Any] = ["sessionId": "calendar", "pinned": pinned]
             item["projectId"] = assignment
             let projects: [[String: Any]] = projectNames.sorted { $0.key < $1.key }.map { id, name in
-                ["id": id, "name": name, "pinned": false]
+                ["id": id, "name": name, "pinned": pinnedProjects.contains(id)]
             }
             return [
                 "version": projectVersion, "items": pinned || assignment != nil ? [item] : [],

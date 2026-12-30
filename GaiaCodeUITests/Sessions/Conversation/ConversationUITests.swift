@@ -115,9 +115,12 @@ final class ConversationUITests: XCTestCase {
         let alert = app.alerts.firstMatch
         let field = alert.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
+        if !app.keyboards.firstMatch.exists { field.tap() }
         field.typeText("Design")
+        let edited = alert.textFields.matching(NSPredicate(format: "value == 'Design'")).firstMatch
+        XCTAssertTrue(edited.waitForExistence(timeout: 5))
         alert.buttons["Save"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         let project = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Design'")).firstMatch
         XCTAssertTrue(project.waitForExistence(timeout: 5))
 
@@ -127,7 +130,12 @@ final class ConversationUITests: XCTestCase {
         app.buttons["Pin"].firstMatch.tap()
         XCTAssertTrue(manage.waitForExistence(timeout: 5))
         manage.tap()
-        XCTAssertTrue(app.buttons["Unpin"].firstMatch.waitForExistence(timeout: 5))
+        let unpin = app.buttons["Unpin"].firstMatch
+        XCTAssertTrue(unpin.waitForExistence(timeout: 5))
+        unpin.tap()
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        manage.tap()
+        XCTAssertTrue(app.buttons["Pin"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testShortDiscussionStartsAtTopWithoutLatestButton() {

@@ -31,7 +31,7 @@ struct SessionBrowser: View {
         if model.renewalRequired {
             Label("This device’s access ended. Reconnect to continue here. Your task history is saved.", systemImage: "lock")
             Button("Pair again", systemImage: "link", action: renew)
-        } else if model.failed {
+        } else if model.failed || model.sidebarStale {
             Text(
                 model.catalog == nil
                     ? "Sessions unavailable. Check the server or pair again."
@@ -74,11 +74,10 @@ struct SessionBrowser: View {
                                 ? "Start a session to review your agent’s work."
                                 : "Open a shared session or check repository access."))
             }
-            let visible = model.visible
             SessionOrganizer(
-                api: workspace.sessions, items: visible, projects: catalog.projects == true,
+                api: workspace.sessions, items: model.items, projects: catalog.projects == true,
                 archive: catalog.archive == true,
-                refreshID: model.refreshID, selectedID: model.selected, showProjectSection: model.filter.isEmpty,
+                refreshID: model.refreshID, selectedID: model.selected, mode: .sidebar(search: model.filter),
                 catalog: catalog, renamed: { item in
                     model.update(item)
                     if model.selected == item.id { model.refreshID = UUID() }
@@ -86,7 +85,6 @@ struct SessionBrowser: View {
             ) { item in
                 model.selected = item.id
             }
-            if visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
             OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
                 model.generation)
         }
@@ -144,6 +142,7 @@ struct SessionBrowser: View {
             }
             #endif
         }
+        .codeSessionNameDialogs()
         .privacySensitive()
         .searchable(text: $model.filter, prompt: "Search loaded sessions")
         .navigationSplitViewColumnWidth(min: 256, ideal: 282, max: 360)
@@ -315,6 +314,12 @@ struct SessionBrowser: View {
         }
     }
 
+    private var sidebarRefresh: UUID? {
+        guard phase == .active, !signingOut, visibility != .detailOnly,
+              width != .compact || model.selected == nil else { return nil }
+        return model.sidebarRefresh
+    }
+
     private var activeNavigation: some View {
         navigation
             .task(id: phase) {
@@ -329,6 +334,10 @@ struct SessionBrowser: View {
                         model.creating = true
                     }
                 #endif
+            }
+            .task(id: sidebarRefresh) {
+                guard let token = sidebarRefresh else { return }
+                await model.watchSidebar(workspace.sessions, generation: token)
             }
             .task(id: phase == .active && !signingOut ? model.accessTimer : nil) {
                 guard phase == .active, !signingOut else { return }

@@ -55,11 +55,18 @@ to approved remote targets.
 
 ## Organize sessions
 
-On iPhone, go back to **Sessions**. On iPad and Mac, show the sidebar.
+On iPhone, go back to the session list. On iPad and Mac, show the sidebar.
 If the server supports projects, choose **+** beside **Projects** to
 create one. A session’s menu offers **Move to project** and **Pin**.
-Expand a project to see its sessions, including pinned sessions.
-Clear the search field to browse all project folders again.
+A project’s menu also offers **Pin project**. Expand a folder to see
+its sessions. Pinned sessions stay in **Recent** and in their project.
+
+Search loaded sessions by title, repository, branch, host, model, project
+name or a partial session identifier prefixed with #. Choose **Active**
+to find work in progress, or **Needs you** to find blocked tasks, questions
+and approvals. Counts reflect the current search. Tap a selected filter
+again or choose **Clear filter** to return to the folders and recent
+sessions. Clear the search field to browse all projects.
 
 A **Completed** session can still have changes to review. In a unified
 diff, removed lines use the original file’s line numbers. Other lines

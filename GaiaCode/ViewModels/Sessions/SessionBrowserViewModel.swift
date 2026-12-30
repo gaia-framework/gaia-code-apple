@@ -152,6 +152,7 @@ final class SessionBrowserViewModel {
     }
     var creating = false
     var failed = false
+    var sidebarStale = false
     var renewalRequired = false
     private(set) var renewalUnconfirmed = false
     private(set) var accessTimer = UUID()
@@ -219,18 +220,6 @@ final class SessionBrowserViewModel {
         expire()
     }
 
-    var visible: [CodeSession] {
-        let query = filter
-        guard !query.isEmpty else { return items }
-        return items.filter { item in
-            item.title.localizedStandardContains(query)
-                || item.repository.localizedStandardContains(query)
-                || item.branch.localizedStandardContains(query)
-                || item.host.localizedStandardContains(query)
-                || item.model.localizedStandardContains(query)
-        }
-    }
-
     func show(_ item: CodeSession, first: Bool = false) {
         if let index = items.firstIndex(where: { $0.id == item.id }) {
             if item.supersedes(items[index]) {
@@ -250,6 +239,7 @@ final class SessionBrowserViewModel {
     }
 
     func expire() {
+        sidebarStale = false
         waitingForUse = false
         renewalUnconfirmed = false
         clearDocuments()
@@ -320,18 +310,26 @@ final class SessionBrowserViewModel {
             if catalog == nil { catalog = current }
             refreshID = token
             failed = false
+            sidebarStale = false
             renewalRequired = false
         } catch {
             guard token == generation && !Task.isCancelled else { return }
-            if Self.unauthenticated(error) { expire(); return }
-            if Self.denied(error) {
-                items = []
-                nextPage = nil
-                selected = nil
-                catalog = nil
-            }
-            failed = true
+            handleListError(error)
         }
+    }
+
+    func handleListError(_ error: Error, sidebarOnly: Bool = false) {
+        if Self.unauthenticated(error) { expire(); return }
+        if Self.denied(error) {
+            items = []
+            nextPage = nil
+            selected = nil
+            catalog = nil
+        } else if sidebarOnly {
+            sidebarStale = true
+            return
+        }
+        failed = true
     }
 
     private static func unauthenticated(_ error: Error) -> Bool {

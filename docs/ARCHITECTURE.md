@@ -12,6 +12,23 @@ One SwiftUI application target supports macOS, iPhone and iPad. [GaiaCodeApp](..
 
 ## Session navigation
 
+[SessionBrowser](../GaiaCode/Views/Sessions/SessionBrowser.swift) passes
+the loaded sessions and `.sidebar(search: model.filter)` to
+`GaiaCodeReview.SessionOrganizer`. The SDK's `SessionGroups` matches
+project names and task fields before building Pinned, Projects, Recents
+and Archived. Active and Needs you use the same search and exclude archived
+sessions. The Assistant uses the embedded mode and supplies its own filters.
+Attach `.codeSessionNameDialogs()` to the sidebar itself so the naming
+dialog keeps its draft if the keyboard moves a lazy row off screen.
+
+The [sidebar watcher](../GaiaCode/ViewModels/Sessions/SessionBrowserViewModel+Sidebar.swift)
+polls summary pages while the sidebar is visible in the foreground and a
+different session is running, queued or stopping. It waits 15 seconds
+between reads, or 60 seconds after a transient failure or when more than
+500 rows are loaded. It updates only newer versions of existing background
+rows in place. The selected conversation keeps its own detail updates.
+Polling leaves the paging cursor, drafts and access renewal timer alone.
+
 Activity opens first. The paired review loads the authorized detail and
 verifies the worktree on every pane. The patch and hosted checks mount
 when the review becomes visible and stay mounted across pane changes
