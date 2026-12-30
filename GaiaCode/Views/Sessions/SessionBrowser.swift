@@ -244,7 +244,12 @@ struct SessionBrowser: View {
         Group {
             if width == .compact {
                 NavigationStack {
-                    sidebar.navigationDestination(item: $model.selected) { _ in detail }
+                    sidebar
+                        #if os(iOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .contentMargins(.top, 8, for: .scrollContent)
+                        #endif
+                        .navigationDestination(item: $model.selected) { _ in detail }
                 }
             } else {
                 NavigationSplitView(columnVisibility: $visibility) {
