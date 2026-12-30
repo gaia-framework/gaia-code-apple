@@ -8,6 +8,10 @@ struct SessionHistory: View {
     let window: ConversationWindow
     let openFile: ((String) -> Void)?
     let canReview: Bool
+    let openRelated: ((CodeSession) -> Void)?
+    let openChanges: () -> Void
+    let openChecks: (() -> Void)?
+    let canNavigate: Bool
 
     var showsControls = false
     var insert: ((String) -> Void)?
@@ -117,6 +121,7 @@ struct SessionHistory: View {
                             CodeTurnView(turn: turn, api: api, sessionID: item.id,
                                          latest: false, reader: reader(index), openFile: openFile)
                                 .draftActions(compose)
+                                .codeReplyLinks(for: item)
                             guidance(turn.steering)
                         }
                         .id(index)
@@ -125,6 +130,11 @@ struct SessionHistory: View {
             }
             if latest {
                 latestRows(page)
+                if canReview {
+                    RelatedRepositories(parent: item, api: api, canNavigate: canNavigate,
+                                        open: openRelated, changes: openChanges, checks: openChecks)
+                        .id(item.id)
+                }
             }
         }
     }
@@ -196,6 +206,22 @@ struct SessionHistory: View {
         }
     }
 
+    static func repeatsMessage(_ message: String, in item: CodeSession, latest: CodeSession.Turn?) -> Bool {
+        guard let summary = latest?.summary else { return false }
+        if message == summary { return true }
+        // Publication reports append verified PR links after the server's status paragraph.
+        // Preserve later status changes and errors even if the same words appear in the answer.
+        guard item.state == "review",
+              let footer = summary.range(of: "\n\n- [", options: .backwards) else { return false }
+        let report = summary[..<footer.lowerBound]
+        guard report == message || report.hasSuffix("\n\n" + message) else { return false }
+        let links = [item.githubPullRequestURL] + (item.relatedTasks ?? []).map(\.githubPullRequestURL)
+        let endings = links.compactMap { $0 }.map { "](\($0.absoluteString))" }
+        return summary[footer.lowerBound...].split(separator: "\n").allSatisfy { line in
+            line.hasPrefix("- [") && endings.contains(where: { line.hasSuffix($0) })
+        }
+    }
+
     @ViewBuilder private func latestRows(_ page: ConversationWindow.Slice) -> some View {
         // Keep the live turn eagerly measured. Late diffs should
         // not move the disclosure behind the navigation bar.
@@ -203,14 +229,15 @@ struct SessionHistory: View {
             CodeTurnView(turn: current, api: api, sessionID: item.id,
                          reader: reader(page.end - 1), openFile: openFile)
                 .draftActions(allowQuote: !item.isActive, compose)
+                .codeReplyLinks(for: item)
                 .id(page.end - 1)
         }
         guidance(item.steering ?? page.turns.last?.steering)
-        if let message = item.message, !message.isEmpty, message != page.turns.last?.summary,
+        if let message = item.message, !message.isEmpty, !Self.repeatsMessage(message, in: item, latest: page.turns.last),
            !(CodeTurnView.isStopNotice(message) && (page.turns.last?.activity?.status == "stopped"
                || CodeTurnView.isStopNotice(page.turns.last?.summary))),
            !item.isActive || page.turns.last?.activity == nil {
-            CodeMessage(message)
+            CodeMessage(message).codeReplyLinks(for: item)
         } else if page.turns.isEmpty && !item.isActive {
             Text("No messages yet.").foregroundStyle(.secondary)
         }

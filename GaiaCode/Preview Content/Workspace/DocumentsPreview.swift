@@ -10,6 +10,7 @@
         @State private var refreshID = UUID()
         @State private var items: [CodeSession] = []
         @State private var workspace: CodeWorkspaceClient
+        @State private var openedLink: URL?
         private let catalog: CodeCapabilities
 
         init() throws {
@@ -38,6 +39,18 @@
         var body: some View {
             if CommandLine.arguments.contains("--fixture-voice") {
                 content.modifier(CodeSpeechScope(workspace: workspace, catalog: catalog))
+            } else if CommandLine.arguments.contains("--fixture-capture-link") {
+                content.environment(\.openURL, OpenURLAction { url in
+                    openedLink = url
+                    return .handled
+                })
+                .alert("Link destination", isPresented: Binding(
+                    get: { openedLink != nil }, set: { if !$0 { openedLink = nil } }
+                )) {
+                    Button("OK") { openedLink = nil }
+                } message: {
+                    Text(verbatim: openedLink?.absoluteString ?? "")
+                }
             } else {
                 content
             }
@@ -54,6 +67,11 @@
         @ViewBuilder private var content: some View {
             if CommandLine.arguments.contains("--fixture-create") {
                 sessionBrowser(createOnLoad: true)
+            } else if CommandLine.arguments.contains("--fixture-assistant-create") {
+                CodePrompt(api: workspace.api.codeSessions, targets: catalog.targets, item: nil, model: catalog.model,
+                           models: catalog.selectableModels, catalog: catalog) { _ in
+                    // Keep the standalone Assistant form mounted for inspection.
+                }
             } else if CommandLine.arguments.contains("--fixture-assistant-review") {
                 NavigationStack {
                     CodeReviewView(api: CodeSessionsClient(api: workspace.api), id: "calendar", catalog: catalog)
@@ -156,6 +174,16 @@
                 "renameSessions": true, "draftScope": "fixture-documents-\(scope.uuidString)"
             ]
             if CommandLine.arguments.contains("--fixture-projects") { catalog["projects"] = true }
+            if CommandLine.arguments.contains("--fixture-publication") {
+                catalog["customBranches"] = true
+                catalog["actions"] = ["push", "draft", "ready", "merge"]
+                if CommandLine.arguments.contains("--fixture-hosted-check-error") { catalog["ci"] = true }
+                if CommandLine.arguments.contains("--fixture-assistant-create")
+                    || CommandLine.arguments.contains("--fixture-assistant-review") {
+                    catalog["interactive"] = false
+                    target["interactive"] = false
+                }
+            }
             if browser { target["shell"] = true }
             if FixtureSharedBrowser.enabled { catalog["browserSessions"] = true }
             if let model = turnModels.first {
@@ -186,6 +214,30 @@
                 target["autoApproveTools"] = ["code_workspace", "workspace_debug_start"]
             }
             catalog["targets"] = [target]
+            if CommandLine.arguments.contains("--fixture-workspace-options") {
+                target["host"] = "Managed Docker"
+                target["baseBranches"] = ["main", "develop"]
+                target["accessModes"] = CommandLine.arguments.contains("--fixture-full-option")
+                    ? ["read", "workspace", "full"] : ["read", "workspace"]
+                target["relatedTargetIds"] = ["widget", "alerts"]
+                target["githubRepository"] = "example/calendar"
+                target["githubAccount"] = true
+                target["githubAccess"] = "contribute"
+                catalog["targets"] = [target,
+                    ["id": "widget", "name": "Widget", "host": "Managed Docker", "branch": "main",
+                     "accessModes": ["read", "workspace"]],
+                    ["id": "alerts", "name": "Alerts", "host": "Managed Docker", "branch": "develop"]
+                ]
+            }
+            if CommandLine.arguments.contains("--fixture-many-targets") {
+                let others: [[String: Any]] = (1...12).map { index in
+                    ["id": "local-\(index)", "name": "Calendar \(index)", "host": "Local Agent · Studio Mac",
+                     "local": true, "branch": "main", "interactive": true, "accessModes": ["read", "workspace"]]
+                }
+                target["host"] = "Managed Docker"
+                target["relatedTargetIds"] = others.compactMap { $0["id"] as? String }
+                catalog["targets"] = [target] + others
+            }
             return try JSONSerialization.data(withJSONObject: catalog)
         }
 
@@ -250,6 +302,7 @@
         private let withQuestion = CommandLine.arguments.contains("--fixture-question")
         private let grouped = CommandLine.arguments.contains("--fixture-question-group")
         private var answered = false
+        private var clarifications: [[String: String]] = []
         private var loseNextAnswerStatus = false
         private var queuedActivity: String?
         private var guidance: [[String: String]] = []
@@ -411,11 +464,42 @@
             case "00000000-0000-4000-8000-000000000002" where tools:
                 result = ["output": "CalendarTests passed\nExecuted 12 tests with 0 failures.", "truncated": false]
             case "capabilities": return try DocumentsProtocol.capabilities(browser: browserEnabled)
+            case "branches" where CommandLine.arguments.contains("--fixture-many-branches"):
+                let branches = (1...250).map { "feature/agenda-\($0)" }
+                result = ["defaultBranch": "main", "branches": ["main", "develop"] + branches, "truncated": false]
+            case "branches" where CommandLine.arguments.contains("--fixture-live-branches"):
+                result = ["defaultBranch": "main", "branches": ["main", "develop", "release/widget"], "truncated": false]
+            case "status" where CommandLine.arguments.contains("--fixture-many-targets"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                let base = query?.first { $0.name == "baseBranch" }?.value
+                result = ["base": String(repeating: base == "develop" ? "d" : "a", count: 40),
+                          "changed": 0, "paths": [], "check": true]
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
             case "calendar" where loseNextAnswerStatus && request.httpMethod == "GET":
                 loseNextAnswerStatus = false
                 throw URLError(.notConnectedToInternet)
             case "calendar": result = session
+            case "ci" where CommandLine.arguments.contains("--fixture-hosted-check-error"):
+                throw URLError(.notConnectedToInternet)
+            case _ where CommandLine.arguments.contains("--fixture-related")
+                && ["widget", "alerts"].contains(path.last ?? ""):
+                let widget = path.last == "widget"
+                var child = session
+                child["relatedTasks"] = nil
+                child["parentTaskId"] = "calendar"
+                child["id"] = path.last
+                child["targetId"] = path.last
+                child["title"] = widget ? "Keep the agenda in sync" : "Reschedule reminders"
+                child["repository"] = widget ? "Widget" : "Alerts"
+                child["host"] = widget ? "Managed Docker" : "Studio Mac"
+                child["branch"] = widget ? "feature/agenda" : "feature/reminders"
+                child["destination"] = widget ? "example/widget · feature/agenda → main" : "example/alerts · feature/reminders → main"
+                child["pullRequest"] = widget ? "https://github.com/example/widget/pull/27" : "https://github.com/example/alerts/pull/8"
+                child["pullRequestReady"] = widget
+                child["history"] = widget
+                    ? [["prompt": "Fix the agenda", "summary": "The agenda now updates."]]
+                    : [["prompt": "Fix reminders", "summary": "Reminders follow the local calendar."]]
+                result = child
             case "history" where CommandLine.arguments.contains("--fixture-scale"):
                 let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                 guard let edge = query?.first, let value = edge.value.flatMap(Int.init),
@@ -445,6 +529,11 @@
                 let body = try Self.payload(request)
                 guard body["version"] as? Int == version, let prompt = body["prompt"] as? String,
                       !prompt.isEmpty else { throw URLError(.badServerResponse) }
+                if CommandLine.arguments.contains("--fixture-publication"),
+                   !CommandLine.arguments.contains("--fixture-assistant-review") {
+                    guard let head = body["githubHead"] as? String, head == session["pushed"] as? String,
+                          body["action"] == nil else { throw URLError(.badServerResponse) }
+                }
                 if CommandLine.arguments.contains("--fixture-policy") {
                     guard body["allowDebug"] == nil,
                           body["permissions"] as? [String: Bool] == ["debug": true, "autoApprove": true]
@@ -547,6 +636,16 @@
                     guard reply["questionId"] as? String == "zone", reply.count == 2,
                           expectSkip ? (reply["skip"] as? Bool == true) : (reply["answer"] as? String == "Local time")
                     else { throw URLError(.badServerResponse) }
+                }
+                if let pending = session["question"] as? [String: Any] {
+                    let prompts = pending["items"] as? [[String: Any]] ?? [pending]
+                    let replies = reply["answers"] as? [[String: Any]] ?? [reply]
+                    clarifications = zip(prompts, replies).compactMap { prompt, reply in
+                        guard let text = prompt["text"] as? String else { return nil }
+                        var entry = ["question": text]
+                        entry["answer"] = reply["answer"] as? String
+                        return entry
+                    }
                 }
                 version += 1
                 answered = true
@@ -751,9 +850,17 @@
             }
             var entries = [
                 event("progress", "Checking how the week view groups events.", 1),
-                event("reasoning", "The calendar groups events by UTC day. Evening meetings can land on the next date.", 12),
-                event("progress", "Testing meetings that cross midnight.", 26)
+                event("reasoning", "The calendar groups events by UTC day. Evening meetings can land on the next date.", 12)
             ]
+            for (index, reply) in clarifications.enumerated() {
+                let label = reply["answer"] == nil ? "Question skipped" : "Question answered"
+                var marker = event("clarification", label, 20)
+                marker["id"] = "clarification:\(index)"
+                entries.append(marker)
+            }
+            if !withQuestion || answered || stoppedActivity {
+                entries.append(event("progress", "Testing meetings that cross midnight.", 26))
+            }
             if tools {
                 let currentState = stoppedActivity ? "stopped" : "running"
                 entries.insert(contentsOf: [
@@ -839,6 +946,43 @@
                 ] as [String: Any],
             ]
             if FixtureSharedBrowser.enabled { result["browserActivity"] = sharedBrowser.activity }
+            if CommandLine.arguments.contains("--fixture-related") {
+                let summary = """
+                    Updated the week view in three repositories. No branches were merged.
+
+                    | Repository | PR | Status |
+                    | --- | --- | --- |
+                    | Calendar | [#5](https://github.com/example/calendar/pull/5) | Ready |
+                    | Widget | [#27](https://github.com/example/widget/pull/27) | Ready |
+                    | Alerts | [#8](https://github.com/example/alerts/pull/8) | Draft |
+                    """
+                history = [["prompt": "Group dates by local day across the calendar apps. Don’t merge.", "summary": summary]]
+                result["host"] = "Managed Docker"
+                result["relatedTasks"] = [[
+                    "id": "widget", "targetId": "widget", "repository": "Widget", "branch": "feature/agenda",
+                    "host": "Managed Docker", "version": version, "state": "review", "needsInput": false,
+                    "changedFiles": 1, "checks": ["passed"],
+                    "pullRequest": "https://github.com/example/widget/pull/27", "pullRequestReady": true
+                ] as [String: Any], [
+                    "id": "alerts", "targetId": "alerts", "repository": "Alerts", "branch": "feature/reminders",
+                    "host": "Studio Mac", "version": version, "state": "review", "needsInput": false,
+                    "changedFiles": 1, "checks": ["passed"],
+                    "pullRequest": "https://github.com/example/alerts/pull/8", "pullRequestReady": false
+                ] as [String: Any]]
+            }
+            if CommandLine.arguments.contains("--fixture-publication") {
+                let sha = String(repeating: "a1b2c3d4", count: 5)
+                let draft = CommandLine.arguments.contains("--fixture-draft-pr")
+                result["github"] = true
+                result["baseBranch"] = "main"
+                result["githubActions"] = ["push", "draft", "ready", "merge"]
+                result["destination"] = "example/calendar · fix/local-time → main"
+                result["commitRevision"] = "sample-\(version)"
+                result["commitSha"] = sha
+                result["pushed"] = sha
+                result["pullRequest"] = "https://github.com/example/calendar/pull/5"
+                result["pullRequestReady"] = !draft
+            }
             if CommandLine.arguments.contains("--fixture-browser-captures") {
                 result["debugEvidence"] = [
                     ["label": "Workspace preview", "revision": "123456789abcdef", "jpeg": FixtureSharedBrowser.image],
@@ -868,7 +1012,7 @@
             if CommandLine.arguments.contains("--fixture-activity") {
                 var turn: [String: Any] = [
                     "prompt": "Fix the week view so evening meetings stay on the right day. Run the calendar tests.",
-                    "model": "Standard", "activity": activity
+                    "model": "Standard", "activity": activity, "clarifications": clarifications
                 ]
                 if effortEnabled {
                     result["reasoningEffort"] = "low"

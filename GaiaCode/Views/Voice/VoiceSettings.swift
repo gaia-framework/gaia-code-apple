@@ -64,6 +64,12 @@ struct CodeSettingsView: View {
                         .accessibilityIdentifier("voice.account")
                     detail("Server", model.server)
                         .textSelection(.enabled)
+                    if let url = model.workspace?.sessions.githubSettingsURL {
+                        Link(destination: url) {
+                            Label("Manage GitHub connection", systemImage: "arrow.up.right.square")
+                        }
+                        .accessibilityIdentifier("code.settings.github")
+                    }
                     if let expiration = model.workspace?.expiration {
                         detail("Access expires", expiration.formatted(date: .abbreviated, time: .shortened))
                     }

@@ -23,6 +23,33 @@ final class ConversationWindowTests: XCTestCase {
         return try JSONDecoder().decode(CodeSession.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 
+    func testPublicationMessageAppearsOnceAndNewerStatusesStayVisible() throws {
+        let message = "Opened draft PR #1 on GitHub. Opened one related PR."
+        let url = "https://github.com/example/watch/pull/1"
+        let childURL = "https://github.com/example/alerts/pull/2"
+        let links = "- [example/watch #1](\(url))\n- [example/alerts #2](\(childURL))"
+        func repeats(_ summary: String, state: String = "review") throws -> Bool {
+            let fields: [String: Any] = [
+                "id": "calendar", "title": "Calendar", "repository": "calendar", "branch": "main",
+                "host": "QA", "model": "Standard", "state": state, "version": 8,
+                "updatedAt": "2026-01-01T00:00:00Z", "history": [["summary": summary]],
+                "github": true, "pullRequest": url, "relatedTasks": [[
+                    "id": "alerts", "targetId": "alerts", "repository": "alerts", "host": "QA",
+                    "branch": "main", "version": 3, "state": "review", "needsInput": false, "pullRequest": childURL
+                ]]
+            ]
+            let item = try JSONDecoder().decode(CodeSession.self, from: JSONSerialization.data(withJSONObject: fields))
+            return SessionHistory.repeatsMessage(message, in: item, latest: item.history?.last)
+        }
+        XCTAssertTrue(try repeats(message))
+        XCTAssertTrue(try repeats("\(message)\n\n\(links)"))
+        XCTAssertTrue(try repeats("Tests passed.\n\n\(message)\n\n\(links)"))
+        XCTAssertFalse(try repeats("Earlier status: \(message)\n\n\(links)"))
+        XCTAssertFalse(try repeats("\(message)\n\n\(links)\nNeeds changes."))
+        XCTAssertFalse(try repeats("\(message)\n\n- [other](https://github.com/example/other/pull/1)"))
+        XCTAssertFalse(try repeats("\(message)\n\n\(links)", state: "failed"))
+    }
+
     func testStopBadgeStaysUnlessTheLatestMessageStatesTheOutcome() throws {
         func showsOutcome(_ summary: String, message: String? = nil) throws -> Bool {
             var fields: [String: Any] = [

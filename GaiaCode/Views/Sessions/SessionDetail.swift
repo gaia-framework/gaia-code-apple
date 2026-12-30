@@ -12,11 +12,13 @@ struct SessionDetail: View {
     let refreshID: UUID
     let refresh: () async -> Void
     var questionDrafts = QuestionDraftStore()
+    var openRelated: ((CodeSession) -> Void)?
     let changed: (CodeSession) -> Void
     @State private var regularTool: Tool?
     @State private var inCallTool: Tool?
     private var tool: Tool? { regularTool ?? inCallTool }
     @State private var voiceRefreshID: UUID?
+    @State private var choosingRepository = false
     @Environment(\.scenePhase) private var phase
     @Environment(\.codeSpeech) private var speech
     private var voiceCall: VoiceCallModel? {
@@ -44,7 +46,32 @@ struct SessionDetail: View {
     }
 
     private var fileTabs: some View {
-        FileTabStrip(files: panes.files, available: allowedTabs, activate: activateTab, close: closeTab)
+        HStack(spacing: 8) {
+            if let session, let openRelated, session.parentTaskId != nil || session.relatedTasks?.isEmpty == false {
+                Button {
+                    choosingRepository = true
+                } label: {
+                    if width == .compact || typeSize.isAccessibilitySize {
+                        Image(systemName: "arrow.triangle.branch").frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        Label(session.repository, systemImage: "arrow.triangle.branch")
+                            .font(.callout).lineLimit(1).truncationMode(.middle).frame(maxWidth: 156)
+                    }
+                }
+                .accessibilityLabel("Switch repository")
+                .accessibilityValue(session.repository)
+                .accessibilityIdentifier("code.related.switch")
+                .help("Switch repository · \(session.repository)")
+                .sheet(isPresented: $choosingRepository) {
+                    RepositoryList(
+                        current: session, api: workspace.sessions,
+                        canNavigate: !panes.coding.busy && voiceCall?.busy != true,
+                        open: openRelated, changes: { openTab(.changes) }, presented: $choosingRepository
+                    )
+                }
+            }
+            FileTabStrip(files: panes.files, available: allowedTabs, activate: activateTab, close: closeTab)
+        }
     }
 
     private func activateTab(_ choice: InspectorTab) {
@@ -289,6 +316,10 @@ struct SessionDetail: View {
             SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
                            openFile: canBrowse ? showFile : nil,
                            canReview: catalog.canReview,
+                           openRelated: openRelated,
+                           openChanges: { openTab(.changes) },
+                           openChecks: allowedTabs.contains(.checks) ? { openTab(.checks) } : nil,
+                           canNavigate: !panes.coding.busy && voiceCall?.busy != true,
                            showsControls: codingAvailable,
                            insert: acceptsHistory ? { addToDraft($0, from: item) } : nil,
                            compose: acceptsHistory ? { compose($0, from: item) } : nil)
@@ -381,6 +412,17 @@ struct SessionDetail: View {
         let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
 
         let content = VStack(spacing: 0) {
+            if let session, session.accessMode == "full" || session.accessMode == "read" {
+                let full = session.accessMode == "full"
+                Label(full ? "Full access · \(session.host)" : "Read only · \(session.host)",
+                      systemImage: full ? "exclamationmark.shield.fill" : "eye")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(full ? Color.orange : Color.secondary)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+                    .background(full ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.08))
+                    .accessibilityIdentifier("code.session.access")
+            }
             if inCallTool == nil, panes.tab != .history, let speech, let voiceCall, voiceCall.busy {
                 VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
                              permissions: session?.permissions, returnToChat: showCoding)

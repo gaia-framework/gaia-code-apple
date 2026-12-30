@@ -158,7 +158,8 @@ extension ConversationUITests {
         let app = launchActivity(running: true, tools: true)
         let question = app.buttons["code.question"]
         XCTAssertTrue(question.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Testing meetings that cross midnight."].exists)
+        let afterReply = app.staticTexts["Testing meetings that cross midnight."]
+        XCTAssertFalse(afterReply.exists)
         XCTAssertTrue(app.buttons["turn.stop"].exists)
         XCTAssertTrue(app.buttons["code.run.context"].exists)
         capture(app, "Running")
@@ -171,6 +172,7 @@ extension ConversationUITests {
         capture(app, "Question")
         send.tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(afterReply.waitForExistence(timeout: 5))
         let draft = app.descendants(matching: .any).matching(identifier: "turn.prompt").firstMatch
         draft.tap()
         draft.typeText("Check daylight saving time as well.")

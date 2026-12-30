@@ -45,26 +45,12 @@ struct SessionBrowser: View {
                 .font(.callout).foregroundStyle(.secondary)
         }
 
-        if let catalog = model.catalog, catalog.canCreate && !catalog.targets.isEmpty {
-            Button { model.creating = true } label: {
-                Label("New session", systemImage: "square.and.pencil")
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
-        }
         if let catalog = model.catalog {
-            if catalog.projects == true && catalog.canReview {
-                Button { linked = true } label: {
-                    Label("Linked tasks", systemImage: "rectangle.split.2x1")
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-            }
-            CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
-                model.show(result, first: true)
-            }
-            OpenSharedSession(api: workspace.sessions) { item in
-                model.show(item)
-            }
+            sessionShortcuts(catalog)
+                .labelStyle(SessionShortcutLabelStyle())
+                #if os(iOS)
+                .listRowSeparator(width == .compact ? .visible : .hidden, edges: .bottom)
+                #endif
             if model.items.isEmpty && model.filter.isEmpty {
                 ContentUnavailableView(
                     "No sessions yet", systemImage: "tray",
@@ -87,6 +73,29 @@ struct SessionBrowser: View {
             }
             OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
                 model.generation)
+        }
+    }
+
+    @ViewBuilder
+    private func sessionShortcuts(_ catalog: CodeCapabilities) -> some View {
+        if catalog.canCreate && !catalog.targets.isEmpty {
+            Button { model.creating = true } label: {
+                Label("New session", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+        if catalog.projects == true && catalog.canReview {
+            Button { linked = true } label: {
+                Label("Linked tasks", systemImage: "rectangle.split.2x1")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+        }
+        CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
+            model.show(result, first: true)
+        }
+        OpenSharedSession(api: workspace.sessions) { item in
+            model.show(item)
         }
     }
 
@@ -139,6 +148,7 @@ struct SessionBrowser: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 18))
             }
+            .listSectionSpacing(.compact)
             #endif
         }
         .codeSessionNameDialogs()
@@ -198,7 +208,13 @@ struct SessionBrowser: View {
                     workspace: workspace, id: selected, catalog: catalog, panes: model.panes,
                     toolPresented: $toolPresented,
                     preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load,
-                    questionDrafts: model.questionDrafts
+                    questionDrafts: model.questionDrafts,
+                    openRelated: { child in
+                        guard model.selected == selected, model.catalog != nil else { return }
+                        let reviewing = model.panes.tab == .changes
+                        model.show(child)
+                        if reviewing { model.panes.select(.changes) }
+                    }
                 ) { version in
                     model.update(version)
                 }.id(selected).privacySensitive()
@@ -460,3 +476,31 @@ private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
     }
 }
 #endif
+
+private struct SessionShortcutLabelStyle: LabelStyle {
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 26
+    private let height: CGFloat = 44
+    private let spacing: CGFloat = 12
+    #else
+    private let iconWidth: CGFloat = 16
+    private let height: CGFloat = 22
+    private let spacing: CGFloat = 8
+    #endif
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: spacing) {
+            configuration.icon
+                .foregroundStyle(.tint)
+                .frame(width: iconWidth)
+            configuration.title
+                .foregroundStyle(Color.primary)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+        .contentShape(Rectangle())
+        #if os(iOS)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + iconWidth + spacing }
+        #endif
+    }
+}

@@ -35,7 +35,12 @@ final class QuestionSheetUITests: XCTestCase {
         if running { app.launchArguments.append("--fixture-running") }
         app.launch()
         #if os(macOS)
+        // A previous UI test can close the last scene before quitting.
+        if !app.windows.firstMatch.waitForExistence(timeout: 3) {
+            app.typeKey("n", modifierFlags: .command)
+        }
         if running { XCTAssertTrue(app.buttons["turn.stop"].waitForExistence(timeout: 8)) }
+        XCTAssertTrue(app.buttons["code.question"].waitForExistence(timeout: 8))
         let banner = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         banner.name = "QuestionBanner"
         banner.lifetime = .keepAlways
@@ -162,6 +167,37 @@ final class QuestionSheetUITests: XCTestCase {
         XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 6))
     }
 
+    func testSubmittedReplyIsReadableInActivity() {
+        launch(running: false)
+        press(app.buttons["Local time"])
+        press(app.buttons["code.question.send"])
+        XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 6))
+        let prompt = app.staticTexts["Question: Which time zone should the calendar use?"]
+        let answer = app.staticTexts["You: Local time"]
+        let work = app.buttons["code.run.work"]
+        XCTAssertFalse(prompt.exists || answer.exists)
+        press(work)
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        // Accessibility frames include padding around selectable text.
+        let before = app.staticTexts["Read Calendar/WeekView.swift"].firstMatch
+        let after = app.staticTexts["Testing meetings that cross midnight."].firstMatch
+        let time = app.staticTexts["code.question.resolvedAt"].firstMatch
+        XCTAssertLessThan(before.frame.midY, time.frame.midY)
+        XCTAssertLessThan(time.frame.midY, prompt.frame.midY)
+        XCTAssertLessThan(prompt.frame.midY, answer.frame.midY)
+        XCTAssertLessThan(answer.frame.midY, after.frame.midY)
+        XCTAssertEqual(prompt.frame.minX, answer.frame.minX, accuracy: 2)
+        XCTAssertLessThanOrEqual(answer.frame.minY - prompt.frame.maxY, 12)
+        let result = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        result.name = "Clarification"
+        result.lifetime = .keepAlways
+        add(result)
+        press(work)
+        XCTAssertTrue(answer.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(prompt.exists || after.exists)
+    }
+
     func testFreeReplyPreservesTextAcrossDismissal() {
         launch(["--fixture-free-reply"])
         let field = app.descendants(matching: .any)["code.question.answer"].firstMatch
@@ -240,6 +276,12 @@ final class QuestionSheetUITests: XCTestCase {
         capture("SkipConfirmation")
         press(confirm)
         XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 6))
+        // While the run is live its work is expanded. A skip must not echo the discarded draft.
+        let skipped = app.staticTexts["Skipped"].firstMatch
+        XCTAssertTrue(skipped.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["You: Check Friday"].exists)
+        press(app.buttons["code.run.work"])
+        XCTAssertTrue(skipped.waitForNonExistence(timeout: 5))
     }
 
     #if os(iOS)

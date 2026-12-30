@@ -22,11 +22,12 @@ struct CodingControls: View {
     @State private var readingQueue = false
     @State private var keepFailed = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     private var selection: String { model.choice ?? session.model }
     private var hasEdits: Bool { files.hasWork || files.writes.invalidated }
     private var supportsPolicy: Bool {
-        api.isPaired && session.routine == nil && catalog.sessionPermissions == true
+        api.isPaired && session.routine == nil && catalog.sessionPermissions == true && session.accessMode != "read"
     }
     private var tools: [String] {
         supportsPolicy ? catalog.approvalTools(for: session.targetId) : []
@@ -409,8 +410,9 @@ struct CodingControls: View {
     }
 
     private func send(replay: Bool = false, steer: Bool = false) {
-        guard let request = model.begin(session, catalog: catalog, hasEdits: hasEdits,
-                                        replay: replay, steer: steer) else { return }
+        guard scenePhase == .active, !typingToCall,
+              let request = model.begin(session, catalog: catalog, hasEdits: hasEdits,
+                                        replay: replay, steer: steer, directComposer: true) else { return }
         focused = false
         Task {
             await model.submit(request, using: api, catalog: catalog)
