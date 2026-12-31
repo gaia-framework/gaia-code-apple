@@ -88,8 +88,15 @@ ordinary workspace permissions, local tasks can review files, perform
 authorized edits and run approved checks. They cannot run arbitrary
 commands, start a terminal or restore a checkpoint.
 A separately granted **Debugger** can work on an isolated snapshot.
-Check the displayed starting commit before sending. Local edits stay in the
-original folder. A changed worktree requires a new review. The app checks
+
+The app checks the local branch automatically. Open **More settings** (…)
+beside **Host** to review the **Starting commit**, see whether the working
+tree is clean or choose **Refresh checkout**. Local changes, unavailable
+checks and connection problems appear even with settings closed. Expand
+**Local changes** to see which edits will stay in the original folder.
+If the base changes before sending, review the updated commit before retrying.
+
+During a session, a changed worktree requires a new review. The app checks
 on focus and periodically when the server supports worktree verification.
 
 On Mac, use the separate GAIA Local Agent menu bar app. For a single
