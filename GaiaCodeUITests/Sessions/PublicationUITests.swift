@@ -19,6 +19,84 @@ final class PublicationUITests: XCTestCase {
         add(preview)
     }
 
+    func testColdSessionLinkRequiresPairing() throws {
+        app.open(try XCTUnwrap(URL(string: "gaia-code://session/widget")))
+        XCTAssertTrue(app.staticTexts["Pair to open this session"].firstMatch.waitForExistence(timeout: 10))
+        capture("Pair to open this session")
+    }
+
+    #if targetEnvironment(simulator)
+    private func deliver(_ path: String) throws {
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "gaia-code://session/\(path)")))
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let open = system.alerts.buttons["Open"].firstMatch
+        if open.waitForExistence(timeout: 2) { open.tap() }
+    }
+
+    func testPairedSessionLinkChecksCurrentServer() throws {
+        launch(["--fixture-workspace", "--fixture-related", "--fixture-turns"])
+        XCTAssertTrue(app.buttons["Open shared session"].firstMatch.waitForExistence(timeout: 10))
+        try deliver("widget")
+        XCTAssertTrue(app.staticTexts["The agenda now updates."].firstMatch.waitForExistence(timeout: 10))
+        capture("Authorized session")
+        try deliver("unknown")
+        XCTAssertTrue(app.alerts["Session unavailable"].waitForExistence(timeout: 10))
+        capture("Unavailable link")
+        app.buttons["OK"].firstMatch.tap()
+        try deliver("widget?server=other")
+        XCTAssertTrue(app.alerts["Invalid session link"].waitForExistence(timeout: 5))
+        capture("Invalid link")
+    }
+    #endif
+
+    func testAssistantOffersOnlyTheSessionIDToNativeCode() {
+        launch(["--fixture-assistant-review", "--fixture-capture-link"])
+        let button = app.buttons["code.open.client"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 8))
+        button.tap()
+        XCTAssertTrue(app.staticTexts["gaia-code://session/calendar"].firstMatch.waitForExistence(timeout: 5))
+        capture("Native destination")
+    }
+
+    func testAssistantCanOfferIsolatedWebClientWhenNativeUnavailable() {
+        launch(["--fixture-assistant-review", "--fixture-capture-link", "--fixture-decline-link", "--fixture-chat"])
+        let button = app.buttons["code.open.client"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 8))
+        button.tap()
+        let web = app.buttons["Open in browser"].firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 5))
+        capture("Browser fallback")
+        web.tap()
+        XCTAssertTrue(app.staticTexts["https://code.example/?session=calendar"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testChatStartsWithoutAccessAndCanConnectARepository() {
+        continueAfterFailure = false
+        app.launchArguments = ["--ui-test-documents", "--fixture-chat", "--fixture-create"]
+        app.launch()
+        let field = app.descendants(matching: .any)["code.prompt"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        capture("New chat")
+        field.tap()
+        field.typeText("Plan calendar work")
+        app.buttons["Send"].firstMatch.tap()
+        let choose = app.buttons["code.chat.attach"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["No check results"].exists)
+        capture("Choose a repository when ready")
+        choose.tap()
+        let suggestion = app.buttons["code.repository.suggestion"].firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 6))
+        suggestion.tap()
+        field.tap()
+        field.typeText("Use the local calendar day.")
+        capture("Confirm repository")
+        app.buttons["Send"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Grouped meetings by local day."].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(choose.exists)
+        capture("Attached and ready")
+    }
+
     func testForegroundQuestionUsesTheReviewedHeadWithoutPublishing() {
         launch(["--fixture-activity", "--fixture-draft-pr"])
         let draft = app.descendants(matching: .any)["turn.prompt"].firstMatch

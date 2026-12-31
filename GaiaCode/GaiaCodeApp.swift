@@ -9,47 +9,55 @@ import SwiftUI
 struct GaiaCodeApp: App {
     var body: some Scene {
         WindowGroup("GAIA Code") {
-            #if DEBUG
-                if CommandLine.arguments.contains("--ui-test-documents") {
-                    if let preview = try? DocumentsPreview() {
-                        preview
-                    } else {
-                        ContentUnavailableView("Couldn’t load the document fixture", systemImage: "doc.badge.ellipsis")
-                    }
-                } else {
-                    root
-                }
-            #else
-                root
-            #endif
+            windowContent.modifier(SessionHandoff())
         }
         #if os(macOS)
             .defaultSize(width: 1240, height: 780)
-            .commands {
-                SessionSidebarCommands()
-                CommandGroup(after: .appInfo) {
-                    Button("Check Local Agent Status…") {
-                        Task { @MainActor in
-                            let status = await LocalAgentStatusClient.check()
-                            let alert = NSAlert()
-                            alert.messageText = "Local Agent"
-                            alert.informativeText = status
-                            alert.runModal()
-                        }
-                    }
-                    Button("Check for Local Agent Updates…") {
-                        Task { @MainActor in
-                            let result = await LocalAgentStatusClient.requestUpdateCheck()
-                            let alert = NSAlert()
-                            alert.messageText = "Local Agent updates"
-                            alert.informativeText = result
-                            alert.runModal()
-                        }
-                    }
-                }
-            }
+            .commands { applicationCommands }
         #endif
     }
+
+    @ViewBuilder private var windowContent: some View {
+        #if DEBUG
+            if CommandLine.arguments.contains("--ui-test-documents") {
+                if let preview = try? DocumentsPreview() {
+                    preview
+                } else {
+                    ContentUnavailableView("Couldn’t load the document fixture", systemImage: "doc.badge.ellipsis")
+                }
+            } else {
+                root
+            }
+        #else
+            root
+        #endif
+    }
+
+    #if os(macOS)
+    @CommandsBuilder private var applicationCommands: some Commands {
+        SessionSidebarCommands()
+        CommandGroup(after: .appInfo) {
+            Button("Check Local Agent Status…") {
+                Task { @MainActor in
+                    let status = await LocalAgentStatusClient.check()
+                    let alert = NSAlert()
+                    alert.messageText = "Local Agent"
+                    alert.informativeText = status
+                    alert.runModal()
+                }
+            }
+            Button("Check for Local Agent Updates…") {
+                Task { @MainActor in
+                    let result = await LocalAgentStatusClient.requestUpdateCheck()
+                    let alert = NSAlert()
+                    alert.messageText = "Local Agent updates"
+                    alert.informativeText = result
+                    alert.runModal()
+                }
+            }
+        }
+    }
+    #endif
 
     @ViewBuilder private var root: some View {
         #if os(macOS)

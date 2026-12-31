@@ -326,12 +326,12 @@ struct SessionDetail: View {
             if codingAvailable {
                 CodingControls(api: workspace.sessions, session: item, catalog: catalog,
                                files: panes.files, model: panes.coding, focused: $taskFocused,
-                               compact: focusMode, discuss: catalog.sideChat == true ? showQuestions : nil,
+                               compact: focusMode, discuss: catalog.sideChat == true && !item.isChat ? showQuestions : nil,
                                reopen: showFile, refresh: refresh,
-                               voice: speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice,
+                               voice: item.isChat || speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice,
                                typingToCall: typingToCall && (width == .compact || focusMode))
             }
-            if speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.composerAvailable(item, catalog) {
+            if !item.isChat && speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.composerAvailable(item, catalog) {
                 Button("Voice call and saved conversation", systemImage: "headphones", action: openVoice)
                     .padding(.bottom, 12)
             }
@@ -401,7 +401,7 @@ struct SessionDetail: View {
     private func sessionPanes(in proxy: GeometryProxy) -> some View {
         let layout = SessionColumns(width: proxy.size.width, preferred: preferredWidth)
         let canSplit = layout.fits && width != .compact && typeSize < .xxLarge
-            && catalog.canReview && session != nil
+            && catalog.canReview && session != nil && session?.isChat != true
         let split = canSplit && panes.inspecting && panes.tab != .changes
         let trailing = split ? layout.size(offset: drag) : 0
         let showsReview = split || panes.tab == .changes || session == nil
@@ -427,7 +427,7 @@ struct SessionDetail: View {
                 VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
                              permissions: session?.permissions, returnToChat: showCoding)
             }
-            if !focusMode && !editorFocused {
+            if !focusMode && !editorFocused && session?.isChat != true {
                 HStack(spacing: 0) {
                     paneBar(canSplit: canSplit, split: split)
                         #if os(iOS)

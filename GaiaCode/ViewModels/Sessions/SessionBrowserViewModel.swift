@@ -126,11 +126,13 @@ final class SessionBrowserViewModel {
         }
 
         static func permitted(_ id: String?, _ catalog: CodeCapabilities) -> Bool {
+            if id == "@chat" { return catalog.allowsChat }
             if let id { return catalog.target(id: id) != nil }
             return catalog.targets.isEmpty
         }
 
         func allowed(in catalog: CodeCapabilities) -> Bool {
+            if target == Data("@chat".utf8) { return catalog.allowsChat }
             if let target { return catalog.targets.contains { target.elementsEqual($0.id.utf8) } }
             return catalog.targets.isEmpty
         }

@@ -2,6 +2,29 @@
 
 [Documentation](README.md) · [Files and local workspaces](WORKSPACES.md) · [Browser sharing](SHARED-BROWSER.md)
 
+## Start in chat or choose a repository
+
+On supported servers, **New session** defaults to **None · Chat only**.
+Ask a question, plan a change or clarify requirements without opening files
+or running commands. To work with files from the first message, choose a
+repository under **Destination**. Older servers require a repository.
+
+To continue a chat with repository access, choose **Choose repository**
+above the reply field. A suggestion is optional. Verify the repository,
+host, starting branch and permissions, then send the first task. This
+keeps earlier messages in the same session. Cancelling leaves the chat
+unconnected. Start another session to switch repositories.
+
+## Open a session from Assistant
+
+In Assistant, open a session under **More → Code** and choose **Open in
+GAIA Code**. The link carries only the session ID. The receiving window
+checks the session on its current paired server. If the window has no
+pairing, pair with the server that owns the session. If the app cannot
+open, **Open in browser** is offered when the administrator configured
+a secure Code web address. Sign in there separately. You can also use
+**Share session ID** and **Open shared session**.
+
 ## Pairing and access
 
 Each new window starts at **GAIA Code**. Choose **Open offline review**
@@ -34,6 +57,24 @@ To review connected clients on the web, open **Code → Devices → Paired sessi
 The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
+
+## Import a GitHub repository for Managed Docker
+
+If your server enables imports, open **Settings → GitHub repositories**
+or choose **Add or manage GitHub repositories** in **New session**.
+Both work before you have a repository. Use **Manage GitHub connection**
+to connect or update access in GAIA Assistant. Credentials stay with
+Assistant. The app does not ask for a personal token.
+
+1. Search by owner or repository. Check the full name, visibility and
+   default branch, then choose **Import** and confirm the server copy.
+2. In **New session**, select **Choose** next to the imported repository.
+   Review the host, starting branch and permissions before sending the task.
+   Importing alone starts no work and grants no publishing permission.
+3. In the repository’s actions menu, **Refresh** updates the source for
+   new tasks. **Remove** makes existing sessions for that import unavailable.
+   It leaves the original repository on GitHub intact. You can remove an
+   import even if GitHub is disconnected.
 
 ## Repository and host
 

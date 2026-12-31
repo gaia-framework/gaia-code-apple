@@ -2,6 +2,8 @@ import GaiaSDK
 import SwiftUI
 
 struct CodeHome: View {
+    @Environment(\.codeLink) private var link
+    @Environment(\.dismissCodeLink) private var dismissLink
     @State private var workspace: CodeWorkspaceClient?
     @State private var pairing = false
     @State private var reconnectAddress = ""
@@ -20,6 +22,20 @@ struct CodeHome: View {
                 }
             } else {
                 Workbench { pairing = true }
+                    .safeAreaInset(edge: .top) {
+                        if link != nil {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label("Pair to open this session", systemImage: "link").font(.headline)
+                                Text("Pair with the server that owns the session. GAIA checks access before opening it.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                                Button("Dismiss", action: dismissLink)
+                            }
+                            .padding()
+                            .frame(maxWidth: 500, alignment: .leading)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                            .padding()
+                        }
+                    }
             }
         }
         .sheet(isPresented: $pairing) {

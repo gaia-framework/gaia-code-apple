@@ -11,6 +11,9 @@ struct SessionBrowser: View {
     #endif
 
     @Environment(\.scenePhase) private var phase
+    @Environment(\.codeLink) private var link
+    @Environment(\.dismissCodeLink) private var dismissLink
+    @State private var handoffFailed = false
     @State private var linked = false
     @State private var signingOut = false
     @State private var confirmLogout = false
@@ -56,7 +59,7 @@ struct SessionBrowser: View {
                     "No sessions yet", systemImage: "tray",
                     description:
                         Text(
-                            catalog.canCreate && !catalog.targets.isEmpty
+                            catalog.canStartSession
                                 ? "Start a session to review your agent’s work."
                                 : "Open a shared session or check repository access."))
             }
@@ -78,7 +81,7 @@ struct SessionBrowser: View {
 
     @ViewBuilder
     private func sessionShortcuts(_ catalog: CodeCapabilities) -> some View {
-        if catalog.canCreate && !catalog.targets.isEmpty {
+        if catalog.canStartSession {
             Button { model.creating = true } label: {
                 Label("New session", systemImage: "square.and.pencil")
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -157,7 +160,7 @@ struct SessionBrowser: View {
         .navigationSplitViewColumnWidth(min: 256, ideal: 282, max: 360)
         .navigationTitle("GAIA Code")
         .refreshable { await load() }
-        .toolbar { CodeSettingsToolbar() }
+        .toolbar { CodeSettingsToolbar(catalog: model.catalog) }
         #if os(iOS)
         .toolbar { sessionOptions }
         #endif
@@ -349,7 +352,7 @@ struct SessionBrowser: View {
                 #if DEBUG
                     // The direct preview uses the same sheet and catalog as New session.
                     if createOnLoad, !Task.isCancelled, let catalog = model.catalog,
-                       catalog.canCreate, !catalog.targets.isEmpty {
+                       catalog.canStartSession {
                         createOnLoad = false
                         model.creating = true
                     }
@@ -387,6 +390,13 @@ struct SessionBrowser: View {
 
     var body: some View {
         interactiveNavigation
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+            .task(id: readyLink) { await openLinkedSession() }
+            .alert("Session unavailable", isPresented: $handoffFailed) {
+                Button("OK") { handoffFailed = false }
+            } message: {
+                Text("Check access on the paired server. If you’re editing a file, save your work before opening the link again.")
+            }
             .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
                 if let catalog = model.catalog {
                     LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) {
@@ -409,13 +419,47 @@ struct SessionBrowser: View {
                     }
                 }
             }
+            .onCodeRepositoriesChanged { updated in
+                guard !signingOut, model.catalog?.draftScope == updated.draftScope else { return }
+                model.catalog = updated
+                Task { await load() }
+            }
             .modifier(CodeSpeechScope(workspace: workspace, catalog: signingOut ? nil : model.catalog))
     }
 
     private func load() async { await model.load(workspace) }
 
+    private var readyLink: SessionLinkRequest? {
+        guard phase == .active, !signingOut, !linked, !toolPresented, !model.creating,
+              model.catalog != nil || model.failed || model.renewalRequired else { return nil }
+        return link
+    }
+
+    private func openLinkedSession() async {
+        guard let request = readyLink else { return }
+        let selection = model.selected
+        let authority = model.catalog?.draftScope.map { Data($0.utf8) }
+        do {
+            guard workspace.sessions.isPaired, model.catalog?.available == true, !model.renewalRequired else {
+                throw NetworkError.invalidResponse
+            }
+            let item = try await workspace.sessions.detail(id: request.session)
+            guard !Task.isCancelled, readyLink == request, model.selected == selection else { return }
+            guard item.id == request.session, model.catalog?.available == true, !model.renewalRequired,
+                  authority == model.catalog?.draftScope.map({ Data($0.utf8) }),
+                  !model.panes.files.hasWork, !model.panes.coding.busy else { throw NetworkError.invalidResponse }
+            model.show(item)
+            model.recordInteraction()
+        } catch {
+            guard !Task.isCancelled, readyLink == request else { return }
+            handoffFailed = true
+        }
+        dismissLink()
+    }
+
     private func disconnect(discarding: Bool = false) async {
         guard !signingOut else { return }
+        dismissLink()
         signingOut = true
         if !discarding, !(await model.flushBeforeDisconnect()) {
             signingOut = false

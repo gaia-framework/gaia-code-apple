@@ -75,6 +75,7 @@ final class CodingTurnModel {
 
     static func allowed(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
         guard catalog.available, catalog.canCreate, session.version > 0 else { return false }
+        if session.chatOnly == true { return session.isChat && catalog.allowsChat }
         guard let target = session.targetId else { return catalog.targets.isEmpty }
         return catalog.target(id: target) != nil
     }
@@ -142,6 +143,11 @@ final class CodingTurnModel {
     }
 
     func reconcile(_ session: CodeSession, catalog: CodeCapabilities) {
+        // A different client may have bound this chat to an approved repository.
+        if let receipt, receipt.isChat, !session.isChat, receipt.id == session.id,
+           session.version > receipt.version, catalog.target(id: session.targetId) != nil {
+            self.receipt = nil
+        }
         if let retry, retry.steering, !busy, current(session), Self.sameTask(retry.session, session),
            session.version > retry.session.version,
            session.guidance(for: retry.id)?.prompt.utf8.elementsEqual(retry.prompt.utf8) == true {
@@ -164,6 +170,14 @@ final class CodingTurnModel {
             self.blocked = nil
             submissionFailure = nil
         }
+    }
+
+    func acceptAttachment(_ result: CodeSession, after chat: CodeSession, originalDraft: String,
+                          catalog: CodeCapabilities) {
+        guard chat.isChat, catalog.allowsChat, !result.isChat, result.supersedes(chat),
+              catalog.target(id: result.targetId) != nil, !busy, retry == nil else { return }
+        receipt = result
+        if draft.utf8.elementsEqual(originalDraft.utf8) { draft = "" }
     }
 
     func canDebug(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
@@ -279,7 +293,7 @@ final class CodingTurnModel {
         } else {
             guard canSend(session, catalog: catalog, hasEdits: hasEdits) else { return nil }
             let effort = reasoning.parameter(for: choice ?? session.model, in: catalog, previous: session)
-            let policy = session.canContinue && catalog.sessionPermissions == true ? permissions(session, catalog) : nil
+            let policy = !session.isChat && session.canContinue && catalog.sessionPermissions == true ? permissions(session, catalog) : nil
             request = Request(session: session, prompt: prompt, model: choice, effort: effort,
                               permissions: policy, debug: policy?.debug != true && debugEnabled(session, catalog),
                               directComposer: directComposer && !session.canQueue, attachments: media.files)

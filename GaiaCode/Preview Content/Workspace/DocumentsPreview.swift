@@ -41,6 +41,9 @@
                 content.modifier(CodeSpeechScope(workspace: workspace, catalog: catalog))
             } else if CommandLine.arguments.contains("--fixture-capture-link") {
                 content.environment(\.openURL, OpenURLAction { url in
+                    if url.scheme == "gaia-code", CommandLine.arguments.contains("--fixture-decline-link") {
+                        return .discarded
+                    }
                     openedLink = url
                     return .handled
                 })
@@ -164,7 +167,7 @@
         static let turnModels = CommandLine.arguments.contains("--fixture-turns")
             ? ["openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "google/gemini-3.5-flash"] : []
 
-        static func capabilities(browser: Bool) throws -> Data {
+        static func capabilities(browser: Bool, managed: [[String: Any]] = []) throws -> Data {
             var target: [String: Any] = [
                 "id": "app", "name": "Calendar", "branch": "main", "host": "QA", "interactive": true
             ]
@@ -174,6 +177,10 @@
                 "renameSessions": true, "draftScope": "fixture-documents-\(scope.uuidString)"
             ]
             if CommandLine.arguments.contains("--fixture-projects") { catalog["projects"] = true }
+            if CommandLine.arguments.contains("--fixture-chat") {
+                catalog["repositoryOptional"] = true
+                catalog["webOrigin"] = "https://code.example"
+            }
             if CommandLine.arguments.contains("--fixture-publication") {
                 catalog["customBranches"] = true
                 catalog["actions"] = ["push", "draft", "ready", "merge"]
@@ -237,6 +244,10 @@
                 target["host"] = "Managed Docker"
                 target["relatedTargetIds"] = others.compactMap { $0["id"] as? String }
                 catalog["targets"] = [target] + others
+            }
+            if CommandLine.arguments.contains("--fixture-import") {
+                catalog["managedRepositories"] = true
+                catalog["targets"] = managed
             }
             return try JSONSerialization.data(withJSONObject: catalog)
         }
@@ -442,7 +453,8 @@
         private func workspaceResponse(for url: URL) throws -> Data? {
             let result: [String: Any]
             switch url.lastPathComponent {
-            case "capabilities": return try DocumentsProtocol.capabilities(browser: browserEnabled)
+            case "capabilities":
+                return try DocumentsProtocol.capabilities(browser: browserEnabled, managed: repositories.targets)
             case "branches" where CommandLine.arguments.contains("--fixture-many-branches"):
                 let branches = (1...250).map { "feature/agenda-\($0)" }
                 result = ["defaultBranch": "main", "branches": ["main", "develop"] + branches, "truncated": false]
@@ -460,6 +472,49 @@
             return try JSONSerialization.data(withJSONObject: result)
         }
 
+        private var chatHistory = [[String: String]]()
+        private var repositories = RepositoryPreview()
+        private var boundToCalendar = false
+
+        private func chatResponse(_ request: URLRequest, path: String) throws -> Data {
+            if request.httpMethod == "POST" {
+                let body = try Self.payload(request)
+                guard let prompt = body["prompt"] as? String, body["requestId"] is String else {
+                    throw URLError(.badServerResponse)
+                }
+                if path == "sessions" {
+                    guard body["chatOnly"] as? Bool == true,
+                          Set(body.keys).isSubset(of: ["prompt", "requestId", "chatOnly", "model", "reasoningEffort"]) else {
+                        throw URLError(.badServerResponse)
+                    }
+                } else {
+                    guard body["version"] as? Int == version, body["chatOnly"] == nil else {
+                        throw URLError(.badServerResponse)
+                    }
+                    if body["targetId"] as? String == "app" { boundToCalendar = true }
+                    version += 1
+                }
+                let response = boundToCalendar ? "Grouped meetings by local day." : "I can plan this without opening files."
+                chatHistory.append(["prompt": prompt, "summary": response])
+            }
+            var item = session
+            item["history"] = chatHistory
+            item["title"] = "Plan calendar work"
+            if !boundToCalendar {
+                item["targetId"] = "@chat"
+                item["chatOnly"] = true
+                item["repository"] = "Chat"
+                item["host"] = "GAIA"
+                item["branch"] = ""
+                item["suggestedTargetId"] = "app"
+                item["review"] = nil
+            }
+            if path == "sessions", request.httpMethod == "GET" {
+                return try JSONSerialization.data(withJSONObject: ["sessions": chatHistory.isEmpty ? [] : [item]])
+            }
+            return try JSONSerialization.data(withJSONObject: item)
+        }
+
         func response(for request: URLRequest, url: URL) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
@@ -475,7 +530,16 @@
                 }
                 return try VoicePreview.response(url: url, body: body, finalizedCall: finalizedCall)
             }
+            if CommandLine.arguments.contains("--fixture-import"), path.elementsEqual(code + ["github", "repositories"]) {
+                if request.httpMethod == "POST" { return try repositories.apply(Self.payload(request)) }
+                return try repositories.page(url)
+            }
             if let workspace = try workspaceResponse(for: url) { return workspace }
+            if CommandLine.arguments.contains("--fixture-chat"),
+               !CommandLine.arguments.contains("--fixture-assistant-review"),
+               ["sessions", "calendar", "turns"].contains(url.lastPathComponent) {
+                return try chatResponse(request, path: url.lastPathComponent)
+            }
             let result: [String: Any]
             switch url.lastPathComponent {
             case _ where FixtureAgents.enabled && path.starts(with: calendar + ["agents"]) && request.httpMethod == "GET":
