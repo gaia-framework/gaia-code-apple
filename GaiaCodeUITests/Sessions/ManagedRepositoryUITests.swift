@@ -38,6 +38,7 @@ final class ManagedRepositoryUITests: XCTestCase {
         press(manage)
         let add = app.buttons["code.repositories.add.1"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["code.repositories.reload"].firstMatch.exists)
         capture("Available repositories")
         press(add)
         let confirm = app.buttons["Import"].firstMatch
