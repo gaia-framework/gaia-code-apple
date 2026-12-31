@@ -454,12 +454,12 @@ struct SessionBrowser: View {
             guard !Task.isCancelled, readyLink == request else { return }
             handoffFailed = true
         }
-        dismissLink()
+        dismissLink?()
     }
 
     private func disconnect(discarding: Bool = false) async {
         guard !signingOut else { return }
-        dismissLink()
+        dismissLink?()
         signingOut = true
         if !discarding, !(await model.flushBeforeDisconnect()) {
             signingOut = false

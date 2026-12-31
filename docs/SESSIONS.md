@@ -66,8 +66,10 @@ Both work before you have a repository. Use **Manage GitHub connection**
 to connect or update access in GAIA Assistant. Credentials stay with
 Assistant. The app does not ask for a personal token.
 
-1. Search by owner or repository. Check the full name, visibility and
-   default branch, then choose **Import** and confirm the server copy.
+1. Search by owner or repository. Check the full name and visibility,
+   then choose **Import**. Confirm only if the GAIA server can store the
+   repository and its Git branch history, including private content.
+   New tasks use the default branch unless you choose another.
 2. In **New session**, select **Choose** next to the imported repository.
    Review the host, starting branch and permissions before sending the task.
    Importing alone starts no work and grants no publishing permission.

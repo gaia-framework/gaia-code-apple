@@ -20,14 +20,14 @@ final class PublicationUITests: XCTestCase {
     }
 
     func testColdSessionLinkRequiresPairing() throws {
-        app.open(try XCTUnwrap(URL(string: "gaia-code://session/widget")))
+        app.open(try SessionLinkFixture.native("widget"))
         XCTAssertTrue(app.staticTexts["Pair to open this session"].firstMatch.waitForExistence(timeout: 10))
         capture("Pair to open this session")
     }
 
     #if targetEnvironment(simulator)
-    private func deliver(_ path: String) throws {
-        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "gaia-code://session/\(path)")))
+    private func deliver(_ id: String, query: [URLQueryItem] = []) throws {
+        XCUIDevice.shared.system.open(try SessionLinkFixture.native(id, query: query))
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let open = system.alerts.buttons["Open"].firstMatch
         if open.waitForExistence(timeout: 2) { open.tap() }
@@ -43,22 +43,23 @@ final class PublicationUITests: XCTestCase {
         XCTAssertTrue(app.alerts["Session unavailable"].waitForExistence(timeout: 10))
         capture("Unavailable link")
         app.buttons["OK"].firstMatch.tap()
-        try deliver("widget?server=other")
+        try deliver("widget", query: [URLQueryItem(name: "server", value: "other")])
         XCTAssertTrue(app.alerts["Invalid session link"].waitForExistence(timeout: 5))
         capture("Invalid link")
     }
     #endif
 
-    func testAssistantOffersOnlyTheSessionIDToNativeCode() {
+    func testAssistantOffersOnlyTheSessionIDToNativeCode() throws {
         launch(["--fixture-assistant-review", "--fixture-capture-link"])
         let button = app.buttons["code.open.client"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 8))
         button.tap()
-        XCTAssertTrue(app.staticTexts["gaia-code://session/calendar"].firstMatch.waitForExistence(timeout: 5))
+        let destination = try SessionLinkFixture.native("calendar")
+        XCTAssertTrue(app.staticTexts[destination.absoluteString].firstMatch.waitForExistence(timeout: 5))
         capture("Native destination")
     }
 
-    func testAssistantCanOfferIsolatedWebClientWhenNativeUnavailable() {
+    func testAssistantCanOfferIsolatedWebClientWhenNativeUnavailable() throws {
         launch(["--fixture-assistant-review", "--fixture-capture-link", "--fixture-decline-link", "--fixture-chat"])
         let button = app.buttons["code.open.client"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 8))
@@ -67,7 +68,8 @@ final class PublicationUITests: XCTestCase {
         XCTAssertTrue(web.waitForExistence(timeout: 5))
         capture("Browser fallback")
         web.tap()
-        XCTAssertTrue(app.staticTexts["https://code.example/?session=calendar"].firstMatch.waitForExistence(timeout: 5))
+        let destination = try SessionLinkFixture.web("calendar")
+        XCTAssertTrue(app.staticTexts[destination.absoluteString].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testChatStartsWithoutAccessAndCanConnectARepository() {
@@ -147,7 +149,7 @@ final class PublicationUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Leave blank to create a gaia/ branch from main."].firstMatch.waitForExistence(timeout: 5))
     }
 
-    func testOpenSharedWebLinkInTheSignedInWorkspace() {
+    func testOpenSharedWebLinkInTheSignedInWorkspace() throws {
         launch(["--fixture-workspace", "--fixture-related", "--fixture-turns"])
         let shared = app.buttons["Open shared session"].firstMatch
         XCTAssertTrue(shared.waitForExistence(timeout: 10))
@@ -158,8 +160,7 @@ final class PublicationUITests: XCTestCase {
         let input = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
-        let webHost = "code.example"
-        input.typeText("https://\(webHost)/?session=widget")
+        input.typeText(try SessionLinkFixture.web("widget").absoluteString)
         XCTAssertTrue(open.isEnabled)
         open.tap()
         XCTAssertTrue(app.staticTexts["The agenda now updates."].firstMatch.waitForExistence(timeout: 10))

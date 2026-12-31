@@ -28,7 +28,7 @@ struct CodeHome: View {
                                 Label("Pair to open this session", systemImage: "link").font(.headline)
                                 Text("Pair with the server that owns the session. GAIA checks access before opening it.")
                                     .font(.callout).foregroundStyle(.secondary)
-                                Button("Dismiss", action: dismissLink)
+                                Button("Dismiss") { dismissLink?() }
                             }
                             .padding()
                             .frame(maxWidth: 500, alignment: .leading)

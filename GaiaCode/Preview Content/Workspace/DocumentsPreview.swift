@@ -178,8 +178,9 @@
             ]
             if CommandLine.arguments.contains("--fixture-projects") { catalog["projects"] = true }
             if CommandLine.arguments.contains("--fixture-chat") {
+                let webHost = "code.example"
                 catalog["repositoryOptional"] = true
-                catalog["webOrigin"] = "https://code.example"
+                catalog["webOrigin"] = "https://\(webHost)"
             }
             if CommandLine.arguments.contains("--fixture-publication") {
                 catalog["customBranches"] = true

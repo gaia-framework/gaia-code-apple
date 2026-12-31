@@ -336,7 +336,8 @@ struct MessageComposer<Options: View>: View {
     private var editorTitle: String {
         switch intent {
         case .ask: "Ask about this session"
-        case .code: context?.isChat == true ? "Chat" : (debugging ? "Code with debugging" : "Code")
+        case .code where context?.isChat == true: "Chat"
+        case .code: debugging ? "Code with debugging" : "Code"
         case .queue: steer == nil ? "Follow-up" : "Message"
         case .steer: "Guidance"
         }

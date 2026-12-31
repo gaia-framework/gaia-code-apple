@@ -144,7 +144,7 @@ final class MacDiscussionUITests: XCTestCase {
         app.launchArguments = ["--ui-test-documents", "--fixture-workspace", "--fixture-related", "--fixture-turns"]
         app.launch()
         XCTAssertTrue(app.buttons["Open shared session"].firstMatch.waitForExistence(timeout: 10))
-        app.open(try XCTUnwrap(URL(string: "gaia-code://session/widget")))
+        app.open(try SessionLinkFixture.native("widget"))
         let response = app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'The agenda now updates.'")).firstMatch
         XCTAssertTrue(response.waitForExistence(timeout: 10))
         capture(app, "Authorized session")

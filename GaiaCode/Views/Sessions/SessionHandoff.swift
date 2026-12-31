@@ -8,7 +8,7 @@ struct SessionLinkRequest: Identifiable, Equatable {
 
 extension EnvironmentValues {
     @Entry var codeLink: SessionLinkRequest?
-    @Entry var dismissCodeLink: @MainActor () -> Void = {}
+    @Entry var dismissCodeLink: (@MainActor () -> Void)?
 }
 
 /// Keep the lookup key in the receiving window only. A URL never supplies a server or credentials.
