@@ -19,7 +19,10 @@ extension SessionBrowserViewModel {
                 try await Task.sleep(for: .seconds(delay))
             } catch { return }
             guard sidebarRefresh == token else { return }
-            await refreshSidebar(page: sessions.page(after:))
+            // Paired devices browse their authorized task list without an Assistant chat filter.
+            await refreshSidebar { cursor in
+                try await sessions.page(after: cursor, origin: nil)
+            }
         }
     }
 

@@ -30,7 +30,7 @@ a secure Code web address. Sign in there separately. You can also use
 Each new window starts at **GAIA Code**. Choose **Open offline review**
 to read a saved session JSON file locally. To connect, follow the steps below.
 
-In GAIA Assistant on iPhone or iPad, choose **More → Code → Pair app**.
+In GAIA Assistant on iPhone or iPad, choose **More → Code → Pair GAIA Code**.
 On the web, choose **Code → Devices → Pair GAIA Code**. Request a one-time
 code for this device. In the dedicated app, choose **Pair with GAIA**, enter
 the issuing server’s HTTPS API address ending in `/api/v1`, and enter
@@ -202,8 +202,9 @@ its sessions. Pinned sessions stay in **Recent** and in their project.
 
 Search loaded sessions by title, repository, branch, host, model, project
 name or a partial session identifier prefixed with #. Choose **Active**
-to find work in progress, or **Needs you** to find blocked tasks, questions
-and approvals. Counts reflect the current search. Tap a selected filter
+to find work in progress, or **Needs you** to find blocked or failed tasks,
+reviews with failed checks, questions and approvals. A stopped task's last
+question no longer counts. Counts reflect the current search. Tap a selected filter
 again or choose **Clear filter** to return to the folders and recent
 sessions. Clear the search field to browse all projects.
 
