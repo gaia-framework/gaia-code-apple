@@ -221,6 +221,10 @@
                 catalog["sessionPermissions"] = true
                 target["autoApproveTools"] = ["code_workspace", "workspace_debug_start"]
             }
+            if CommandLine.arguments.contains("--fixture-local-checkout") {
+                target["host"] = "Local Agent · Studio Mac"
+                target["local"] = true
+            }
             catalog["targets"] = [target]
             if CommandLine.arguments.contains("--fixture-workspace-options") {
                 target["host"] = "Managed Docker"
@@ -271,6 +275,12 @@
                     let response = HTTPURLResponse(
                         url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])
                 else { throw URLError(.badURL) }
+                if CommandLine.arguments.contains("--fixture-local-stale"), request.httpMethod == "POST",
+                   url.lastPathComponent == "sessions",
+                   let conflict = HTTPURLResponse(url: url, statusCode: 409, httpVersion: nil, headerFields: nil) {
+                    deliver(Data("{}".utf8), response: conflict)
+                    return
+                }
                 let samples = url.host == "browser.documents.invalid" ? Self.interactive : Self.samples
                 let data = try samples.response(for: request, url: url)
                 if url.lastPathComponent == "side", request.httpMethod == "POST",
@@ -451,6 +461,8 @@
             "https://github.com/example/\(repository)/pull/\(number)"
         }
 
+        private var checkoutReads = 0
+
         private func workspaceResponse(for url: URL) throws -> Data? {
             let result: [String: Any]
             switch url.lastPathComponent {
@@ -461,6 +473,14 @@
                 result = ["defaultBranch": "main", "branches": ["main", "develop"] + branches, "truncated": false]
             case "branches" where CommandLine.arguments.contains("--fixture-live-branches"):
                 result = ["defaultBranch": "main", "branches": ["main", "develop", "release/widget"], "truncated": false]
+            case "status" where CommandLine.arguments.contains("--fixture-local-checkout"):
+                checkoutReads += 1
+                if checkoutReads == 1, CommandLine.arguments.contains("--fixture-local-offline") {
+                    throw URLError(.notConnectedToInternet)
+                }
+                let warnings = CommandLine.arguments.contains("--fixture-local-warnings")
+                result = ["base": String(repeating: checkoutReads == 1 ? "a" : "b", count: 40),
+                          "changed": warnings ? 1 : 0, "paths": warnings ? ["Agenda.swift"] : [], "check": !warnings]
             case "status" where CommandLine.arguments.contains("--fixture-many-targets"):
                 let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                 let base = query?.first { $0.name == "baseBranch" }?.value
