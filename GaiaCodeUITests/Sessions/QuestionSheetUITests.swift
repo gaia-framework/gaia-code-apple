@@ -26,15 +26,21 @@ final class QuestionSheetUITests: XCTestCase {
         add(image)
     }
 
-    private func launch(_ flags: [String] = []) {
+    private func launch(_ flags: [String] = [], running: Bool = true) {
         continueAfterFailure = false
         #if os(iOS)
         XCUIDevice.shared.orientation = .portrait
         #endif
-        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-running", "--fixture-question"] + flags
+        app.launchArguments = ["--ui-test-documents", "--fixture-activity", "--fixture-question"] + flags
+        if running { app.launchArguments.append("--fixture-running") }
         app.launch()
         #if os(macOS)
-        XCTAssertTrue(app.buttons["turn.stop"].waitForExistence(timeout: 8))
+        // A previous UI test can close the last scene before quitting.
+        if !app.windows.firstMatch.waitForExistence(timeout: 3) {
+            app.typeKey("n", modifierFlags: .command)
+        }
+        if running { XCTAssertTrue(app.buttons["turn.stop"].waitForExistence(timeout: 8)) }
+        XCTAssertTrue(app.buttons["code.question"].waitForExistence(timeout: 8))
         let banner = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         banner.name = "QuestionBanner"
         banner.lifetime = .keepAlways
@@ -62,6 +68,19 @@ final class QuestionSheetUITests: XCTestCase {
         field.typeKey(.rightArrow, modifierFlags: .command)
         #endif
         field.typeText(" calendar")
+        #if os(iOS)
+        let keyboard = app.keyboards.firstMatch
+        if !keyboard.waitForExistence(timeout: 2) { field.tap() }
+        if keyboard.waitForExistence(timeout: 3) {
+            let previous = app.buttons["code.questions.previous"]
+            let next = app.buttons["code.questions.next"]
+            XCTAssertTrue(previous.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertLessThanOrEqual(max(previous.frame.maxY, next.frame.maxY), keyboard.frame.minY + 1)
+            XCTAssertLessThanOrEqual(field.frame.maxY, previous.frame.minY)
+            capture("GroupKeyboard")
+        }
+        #endif
         capture("GroupTyped")
         press(app.buttons["code.question.close"])
         XCTAssertTrue(app.buttons["code.question.close"].waitForNonExistence(timeout: 5))
@@ -133,8 +152,11 @@ final class QuestionSheetUITests: XCTestCase {
         press(app.buttons["Local time"])
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         #if os(iOS)
-        XCTAssertEqual(close.frame.midY, send.frame.midY, accuracy: 4)
-        XCTAssertLessThan(send.frame.maxY, app.buttons["Local time"].frame.minY)
+        let custom = app.buttons["code.question.custom"]
+        XCTAssertTrue(custom.waitForExistence(timeout: 5))
+        XCTAssertLessThan(close.frame.maxY, app.buttons["Local time"].frame.minY)
+        XCTAssertLessThanOrEqual(app.buttons["Local time"].frame.maxY, custom.frame.minY)
+        assertReplyLayout(custom, send: send)
         #endif
         capture("Selected")
         press(close)
@@ -145,14 +167,50 @@ final class QuestionSheetUITests: XCTestCase {
         XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 6))
     }
 
+    func testSubmittedReplyIsReadableInActivity() {
+        launch(running: false)
+        press(app.buttons["Local time"])
+        press(app.buttons["code.question.send"])
+        XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 6))
+        let prompt = app.staticTexts["Question: Which time zone should the calendar use?"]
+        let answer = app.staticTexts["You: Local time"]
+        let work = app.buttons["code.run.work"]
+        XCTAssertFalse(prompt.exists || answer.exists)
+        press(work)
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        // Accessibility frames include padding around selectable text.
+        let before = app.staticTexts["Read Calendar/WeekView.swift"].firstMatch
+        let after = app.staticTexts["Testing meetings that cross midnight."].firstMatch
+        let time = app.staticTexts["code.question.resolvedAt"].firstMatch
+        XCTAssertLessThan(before.frame.midY, time.frame.midY)
+        XCTAssertLessThan(time.frame.midY, prompt.frame.midY)
+        XCTAssertLessThan(prompt.frame.midY, answer.frame.midY)
+        XCTAssertLessThan(answer.frame.midY, after.frame.midY)
+        XCTAssertEqual(prompt.frame.minX, answer.frame.minX, accuracy: 2)
+        XCTAssertLessThanOrEqual(answer.frame.minY - prompt.frame.maxY, 12)
+        let result = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        result.name = "Clarification"
+        result.lifetime = .keepAlways
+        add(result)
+        press(work)
+        XCTAssertTrue(answer.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(prompt.exists || after.exists)
+    }
+
     func testFreeReplyPreservesTextAcrossDismissal() {
         launch(["--fixture-free-reply"])
         let field = app.descendants(matching: .any)["code.question.answer"].firstMatch
         XCTAssertFalse(app.buttons["Local time"].exists)
+        #if os(iOS)
+        XCTAssertEqual(app.staticTexts["code.question.note"].label,
+                       "If the task finishes first, your reply starts a follow-up.")
+        #endif
         press(field)
         field.typeText("Local time")
         let send = app.buttons["code.question.send"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        assertReplyLayout(field, send: send)
         capture("FreeReply")
         let close = app.buttons["code.question.close"]
         press(close)
@@ -166,6 +224,41 @@ final class QuestionSheetUITests: XCTestCase {
         press(send)
         #endif
         XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 6))
+    }
+
+    private func assertReplyLayout(_ field: XCUIElement, send: XCUIElement) {
+        let note = app.staticTexts["code.question.note"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertLessThanOrEqual(field.frame.maxX, send.frame.minX + 1)
+        XCTAssertLessThan(field.frame.minY, send.frame.maxY)
+        XCTAssertGreaterThan(field.frame.maxY, send.frame.minY)
+        XCTAssertGreaterThanOrEqual(note.frame.minY, max(field.frame.maxY, send.frame.maxY) - 1)
+    }
+
+    func testRefreshChecksStatusWithoutResubmitting() {
+        // A running session polls for updates and can resolve the lost receipt
+        // before the test reaches Refresh. Use a completed task to exercise it.
+        launch(["--fixture-lost-answer-status"], running: false)
+        press(app.buttons["Local time"])
+        let send = app.buttons["code.question.send"]
+        press(send)
+        let refresh = app.buttons["code.question.refresh"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 8))
+        XCTAssertFalse(send.exists)
+        capture("RefreshQuestion")
+        #if os(iOS)
+        XCTAssertTrue(refresh.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(refresh.label, "Refresh question")
+        XCTAssertGreaterThanOrEqual(refresh.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(refresh.frame.height, 44)
+        // Tap the hit area beyond the visible circular background.
+        refresh.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
+        #else
+        press(refresh)
+        #endif
+        XCTAssertTrue(refresh.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["code.question"].exists)
     }
 
     func testSkipWithDraftRequiresConfirmation() {
@@ -183,6 +276,12 @@ final class QuestionSheetUITests: XCTestCase {
         capture("SkipConfirmation")
         press(confirm)
         XCTAssertTrue(app.buttons["code.question"].waitForNonExistence(timeout: 6))
+        // While the run is live its work is expanded. A skip must not echo the discarded draft.
+        let skipped = app.staticTexts["Skipped"].firstMatch
+        XCTAssertTrue(skipped.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["You: Check Friday"].exists)
+        press(app.buttons["code.run.work"])
+        XCTAssertTrue(skipped.waitForNonExistence(timeout: 5))
     }
 
     #if os(iOS)
@@ -199,18 +298,17 @@ final class QuestionSheetUITests: XCTestCase {
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertTrue(app.buttons["code.question.close"].isHittable)
         let keyboard = app.keyboards.firstMatch
-        // The toolbar becomes hittable before the rotation and keyboard
-        // insets finish updating. Assert the settled position of the editor.
+        // Wait for rotation and keyboard insets to settle before checking both controls.
         if keyboard.exists {
             for _ in 0..<25 {
-                if field.frame.midY < keyboard.frame.minY && field.frame.midY > send.frame.maxY { break }
+                if max(field.frame.maxY, send.frame.maxY) <= keyboard.frame.minY + 1 { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
         }
+        assertReplyLayout(field, send: send)
         capture("LandscapeReply")
         if keyboard.exists {
-            XCTAssertLessThan(field.frame.midY, keyboard.frame.minY)
-            XCTAssertGreaterThan(field.frame.midY, send.frame.maxY)
+            XCTAssertLessThanOrEqual(max(field.frame.maxY, send.frame.maxY), keyboard.frame.minY + 1)
         }
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCTAssertFalse(app.buttons["Local time"].exists)

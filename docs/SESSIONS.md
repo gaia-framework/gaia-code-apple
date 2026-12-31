@@ -2,12 +2,35 @@
 
 [Documentation](README.md) · [Files and local workspaces](WORKSPACES.md) · [Browser sharing](SHARED-BROWSER.md)
 
+## Start in chat or choose a repository
+
+On supported servers, **New session** defaults to **None · Chat only**.
+Ask a question, plan a change or clarify requirements without opening files
+or running commands. To work with files from the first message, choose a
+repository under **Destination**. Older servers require a repository.
+
+To continue a chat with repository access, choose **Choose repository**
+above the reply field. A suggestion is optional. Verify the repository,
+host, starting branch and permissions, then send the first task. This
+keeps earlier messages in the same session. Cancelling leaves the chat
+unconnected. Start another session to switch repositories.
+
+## Open a session from Assistant
+
+In Assistant, open a session under **More → Code** and choose **Open in
+GAIA Code**. The link carries only the session ID. The receiving window
+checks the session on its current paired server. If the window has no
+pairing, pair with the server that owns the session. If the app cannot
+open, **Open in browser** is offered when the administrator configured
+a secure Code web address. Sign in there separately. You can also use
+**Share session ID** and **Open shared session**.
+
 ## Pairing and access
 
 Each new window starts at **GAIA Code**. Choose **Open offline review**
 to read a saved session JSON file locally. To connect, follow the steps below.
 
-In GAIA Assistant on iPhone or iPad, choose **More → Code → Pair app**.
+In GAIA Assistant on iPhone or iPad, choose **More → Code → Pair GAIA Code**.
 On the web, choose **Code → Devices → Pair GAIA Code**. Request a one-time
 code for this device. In the dedicated app, choose **Pair with GAIA**, enter
 the issuing server’s HTTPS API address ending in `/api/v1`, and enter
@@ -35,33 +58,172 @@ The window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
 
+## Import a GitHub repository for Managed Docker
+
+If your server enables imports, open **Settings → GitHub repositories**
+or choose **Add or manage GitHub repositories** in **New session**.
+Both work before you have a repository. Use **Manage GitHub connection**
+to connect or update access in GAIA Assistant. Credentials stay with
+Assistant. The app does not ask for a personal token.
+
+1. Search by owner or repository. Check the full name and visibility,
+   then choose **Import**. Confirm only if the GAIA server can store the
+   repository and its Git branch history, including private content.
+   New tasks use the default branch unless you choose another.
+2. In **New session**, select **Choose** next to the imported repository.
+   Review the host, starting branch and permissions before sending the task.
+   Importing alone starts no work and grants no publishing permission.
+3. In the repository’s actions menu, **Refresh** updates the source for
+   new tasks. **Remove** makes existing sessions for that import unavailable.
+   It leaves the original repository on GitHub intact. You can remove an
+   import even if GitHub is disconnected.
+
 ## Repository and host
 
-Choose the correct host and branch before starting. A target labeled
-**Local Agent · device name** uses an already approved checkout on that
-device. Selecting it cannot grant access to a new local folder. Device
-targets allow review, approved checks and authorized file edits. They
-cannot run arbitrary commands, start a terminal or restore a checkpoint.
+Choose the repository and check its **Host** before starting.
+**Managed Docker** runs commands in Docker against a server-managed checkout.
+**Local Agent · device name** uses an approved repository on the named
+computer. Selecting it cannot grant access to a new local folder. With
+ordinary workspace permissions, local tasks can review files, perform
+authorized edits and run approved checks. They cannot run arbitrary
+commands, start a terminal or restore a checkpoint.
 A separately granted **Debugger** can work on an isolated snapshot.
 Check the displayed starting commit before sending. Local edits stay in the
 original folder. A changed worktree requires a new review. The app checks
 on focus and periodically when the server supports worktree verification.
 
-On Mac, use **GAIA Local Agent → Grant Code repository** in the separate
-menu bar app. Link the generated configuration on the trusted host, then
-choose the grant and **Connect for Code**. Disconnect before revoking.
-GAIA Code keeps its own read-only sandbox. iPhone and iPad only connect
-to approved remote targets.
+On Mac, use the separate GAIA Local Agent menu bar app. For a single
+repository, choose **Grant Code repository**, link its configuration on
+the trusted host, then choose the grant and **Connect for Code**. For
+several trusted projects, choose **Grant Code folder**, review the detected
+repositories and approve only the intended folder. Choose **Connect for Code**
+in its menu to review the metadata sent to the paired server and sync
+eligible grants when the server allows it. Rescan to include new clones.
+Disconnect before revoking. The Code app on iPhone, iPad or Mac cannot
+expand a local grant by itself.
+
+### Choose task permissions
+
+**New session → Permissions** shows the modes advertised for the selected host.
+Changing repository resets these choices.
+
+- **Read only** allows inspection and questions. File edits, shell commands,
+  debugging, publishing and write delegation are disabled.
+- **Workspace access** is the ordinary default. Work stays subject to
+  the selected repository and host permissions.
+- **Full access** requires an eligible paired client, server authorization
+  and a separate confirmation for a typed task. On a Mac host, use a
+  temporary Code connection with **Save in Keychain** off and explicitly
+  enable full access. Commands can act as the signed-in user, read files
+  outside the repository and use credentials on that computer. This can
+  bypass publishing restrictions. Disconnect the agent to end access.
+  Saving or reconnecting a normal session never enables this option.
+
+## Task branches and GitHub
+
+Choose **New session** and check **Repository** and **Host**. For a long
+list, search by repository, host or branch.
+
+- Select **Starting branch** directly to list existing Git branches offered by that host.
+  Search by name and choose the branch you want to build on. Opening
+  the picker requests a fresh list. If the host can’t list branches, the
+  picker offers the configured choices and a retry. Local Agent normally
+  offers only its configured branch. On a compatible Mac the person
+  connecting the agent can opt into other local branches for that connection.
+  Changing the starting branch triggers a new local checkout inspection.
+- Open **More settings** (…) beside **Host** to name the new **Task branch**. Leave it blank for
+  `gaia/<session-id>` or enter a name such as `feature/calendar` when
+  supported. An override stays visible when you close settings. Choose
+  **Use automatic branch** to restore the default. Voice uses the same
+  selection. Both Managed Docker and Local Agent use the selected task
+  branch. Its name cannot change the repository, base, host or GitHub permissions.
+
+Under **More settings**, open **Additional repositories** and leave **All eligible repositories**
+on to make the approved group available when requested. Turn it off to
+use only the primary repository or choose up to 15 others. Choose **Done**
+to apply your selection or **Cancel** to keep the previous scope. Availability
+alone does not start any work.
+
+Open **Settings → Manage GitHub connection** to manage the account in
+Assistant on the same server. The link contains no pairing credential.
+The same link appears in **More settings**. Connecting GitHub does not
+change the host’s permissions.
+
+Ask in chat for the work and specify the repositories, branch names and
+whether to keep pull requests in draft. Open **Changes** to inspect the
+diff and workspace checks. For manual control, use **Git and review**.
+Each manual write requires a separate decision. Only actions enabled
+for the current checkout, session and device appear.
+
+1. After checks pass, use **Review commit** to save the reviewed changes
+   on the task branch. The commit stays on its host until you approve a push.
+2. If available, choose **Review push**. Check the GitHub repository,
+   branch and commit before approving.
+3. Choose **Review draft pull request**, enter a title and confirm the
+   base branch. A draft opens against that base on GitHub.
+4. When the changes are ready for reviewers, choose **Mark ready for review**.
+5. If your administrator enabled merges, use **Review merge**. Verify
+   the destination, pull request and commit, then enter the exact task
+   branch name. The final confirmation changes the shared base branch.
+   GitHub checks, required approvals and branch protections still apply.
+
+Pairing alone does not grant publication. The server must enable GitHub
+for that repository and allow paired clients to publish. If only Assistant
+has access, open the same session there. If a checkout, branch or pull
+request changes, refresh and review it again. After a lost response, check
+the session and GitHub before retrying. After merging, you can still ask
+follow-up questions. Start a new session to publish additional changes.
+
+### Follow up on a draft in chat
+
+After pushing on **Managed Docker** or **Local Agent**, use the
+main task conversation to ask whether GitHub checks passed for the
+pushed commit, even before opening a pull request. If GitHub reports
+no checks, the result is unknown.
+
+When an administrator enables GitHub publishing in chat, you can ask
+the coding agent in your own words to mark the linked draft ready for
+review. This can notify reviewers. To merge the pull request into its base
+branch, authorize the agent to merge in a separate chat request. You can
+also use **Changes → Git and review** for either action.
+
+The agent uses typed tools bound to the task’s repository and pull request.
+Availability depends on the host grant, paired client permissions, reviewed
+revision, branch and checks. GitHub’s required approvals and branch
+protections still apply.
+
+## Organize sessions
+
+On iPhone, go back to the session list. On iPad and Mac, show the sidebar.
+If the server supports projects, choose **+** beside **Projects** to
+create one. A session’s menu offers **Move to project** and **Pin**.
+A project’s menu also offers **Pin project**. Expand a folder to see
+its sessions. Pinned sessions stay in **Recent** and in their project.
+
+Search loaded sessions by title, repository, branch, host, model, project
+name or a partial session identifier prefixed with #. Choose **Active**
+to find work in progress, or **Needs you** to find blocked or failed tasks,
+reviews with failed checks, questions and approvals. A stopped task's last
+question no longer counts. Counts reflect the current search. Tap a selected filter
+again or choose **Clear filter** to return to the folders and recent
+sessions. Clear the search field to browse all projects.
+
+A **Completed** session can still have changes to review. In a unified
+diff, removed lines use the original file’s line numbers. Other lines
+use the updated file’s numbers. Switch to the split view to compare
+both versions side by side when space allows.
 
 ## Models and prompts
 
 Select a session to open **Activity**, or choose **New session**. If you left
 an unsent question in **Discuss**, reopening that session resumes the question.
-Open **Changes** to review the diff, add a comment
-on the revision or a file and line, rerun checks, and inspect the exact
-commit or push before approving it separately. Actions depend on the
-server’s permissions and the latest session state. Confirm GitHub pushes and
-draft pull requests in Assistant. Pairing never delegates GitHub publication.
+Open **Changes** to review the diff, rerun checks and inspect the exact
+commit or push before approving it separately. **Add note** saves a note
+with the revision or a file and line in GAIA. It doesn’t post a comment
+to GitHub. Actions depend on the
+server’s permissions and the latest session state. See
+[Task branches and GitHub](#task-branches-and-github).
+
 If the server offers multiple coding models, select one when creating the
 session. To continue coding in the same conversation, choose **Activity**
 or **Request changes**. Tap the model name beside **Code** to choose a
@@ -186,7 +348,8 @@ When available, **Steer** sends text to the running task using its current
 model. **Queue** schedules one follow-up using the model selected in the
 composer. Expanding or collapsing the composer keeps your draft and
 attachments. Choose **Up next** to read the accepted follow-up.
-Open **Permissions** on supported targets to allow debugging for a single
+Open **Tool approvals** in the task form or **Permissions** in the
+composer on supported targets to allow debugging for a single
 turn or the session. The default is off. **Auto** appears only for the
 listed operator-approved tools. A queued task uses the session’s existing
 permissions and cannot request additional access. **Revoke** disables
@@ -324,7 +487,7 @@ command or prompt is retried automatically.
 ## Changes and checks
 
 **Changes** opens the branch diff. Select a comparison, then expand a file for original
-and current line numbers. Use the comment button on a current branch line
+and current line numbers. Use **Add note** on a current branch line
 to start a review note. **Unstaged** and **Staged** offer per-file actions
 when allowed. For a modified text file in a complete comparison, the paired
 client can also show **Stage hunk** or **Unstage hunk** beside a range.
@@ -345,6 +508,15 @@ at least one check explicitly failed. Choose **View output** on that
 check, fix the issue and rerun. **Checks passed** requires a recorded
 pass for every check. A partial diff still blocks publication. A changed
 local worktree needs fresh checks even if a previous revision passed.
+
+**Git and review → Publication details** shows the destination, pull request
+state and commit when available. **View PR** opens the linked pull request.
+Hosted checks appear separately from local workspace results.
+Each task links to one pull request. In **Linked tasks**, expand either
+task’s pull request to compare it with the other. Open the task to act on it.
+Use the copy button beside a short commit
+ID to copy its full value. Review the complete ID and destination in the
+confirmation sheet before approving an action.
 
 After pushing to a linked GitHub repository, **GitHub checks · Last push**
 shows hosted checks for that specific commit. Pending checks refresh every
@@ -376,6 +548,29 @@ The saved checks describe the task at its last update. Open it to review
 the evidence without starting another run.
 
 ## Linked tasks
+
+On servers that allow a chat to start work in another approved repository,
+each repository gets its own session, branch, checks and pull request.
+In the parent session’s **Activity**, select the repository count to
+open a sheet of workspaces, hosts, branches, checks and pull requests.
+The selected repository has a checkmark. Choose its name for its diff,
+another repository for its session or a PR number for GitHub. In a child
+session, open **Repositories** in **Activity** to return to the parent or
+another related repository. **Switch repository** in **Changes** opens
+the same list. Groups with more than six repositories support search.
+The file total requires a count for each repository. A passing workspace
+summary requires passing checks from every repository. Refresh the parent
+to update these snapshots. Links in replies are enabled only when they
+match a linked pull request for this session or one of its children.
+
+**Recent** groups delegated sessions under a visible parent. Search for
+an individual session to open it directly. A child that needs attention
+or whose parent is unavailable remains independently visible.
+
+Open **Linked tasks** to compare any two sessions. Expanding a pull request
+shows its status and GitHub link. Open the individual session to review
+its full changes or take an action. Publishing one task leaves the
+others unchanged.
 
 **Check a group of tasks** runs checks across 2–8 reviews on servers offering
 saved groups. Select tasks, then choose **Run selected checks**. A request

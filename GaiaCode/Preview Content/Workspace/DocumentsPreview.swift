@@ -10,6 +10,7 @@
         @State private var refreshID = UUID()
         @State private var items: [CodeSession] = []
         @State private var workspace: CodeWorkspaceClient
+        @State private var openedLink: URL?
         private let catalog: CodeCapabilities
 
         init() throws {
@@ -38,6 +39,21 @@
         var body: some View {
             if CommandLine.arguments.contains("--fixture-voice") {
                 content.modifier(CodeSpeechScope(workspace: workspace, catalog: catalog))
+            } else if CommandLine.arguments.contains("--fixture-capture-link") {
+                content.environment(\.openURL, OpenURLAction { url in
+                    if url.scheme == "gaia-code", CommandLine.arguments.contains("--fixture-decline-link") {
+                        return .discarded
+                    }
+                    openedLink = url
+                    return .handled
+                })
+                .alert("Link destination", isPresented: Binding(
+                    get: { openedLink != nil }, set: { if !$0 { openedLink = nil } }
+                )) {
+                    Button("OK") { openedLink = nil }
+                } message: {
+                    Text(verbatim: openedLink?.absoluteString ?? "")
+                }
             } else {
                 content
             }
@@ -54,6 +70,11 @@
         @ViewBuilder private var content: some View {
             if CommandLine.arguments.contains("--fixture-create") {
                 sessionBrowser(createOnLoad: true)
+            } else if CommandLine.arguments.contains("--fixture-assistant-create") {
+                CodePrompt(api: workspace.api.codeSessions, targets: catalog.targets, item: nil, model: catalog.model,
+                           models: catalog.selectableModels, catalog: catalog) { _ in
+                    // Keep the standalone Assistant form mounted for inspection.
+                }
             } else if CommandLine.arguments.contains("--fixture-assistant-review") {
                 NavigationStack {
                     CodeReviewView(api: CodeSessionsClient(api: workspace.api), id: "calendar", catalog: catalog)
@@ -67,6 +88,7 @@
                         // This standalone list has no parent project filter to refresh.
                     }
                 }
+                .codeSessionNameDialogs()
                 .task {
                     if let item = try? await workspace.sessions.detail(id: "calendar") {
                         items = [item]
@@ -145,7 +167,7 @@
         static let turnModels = CommandLine.arguments.contains("--fixture-turns")
             ? ["openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "google/gemini-3.5-flash"] : []
 
-        static func capabilities(browser: Bool) throws -> Data {
+        static func capabilities(browser: Bool, managed: [[String: Any]] = []) throws -> Data {
             var target: [String: Any] = [
                 "id": "app", "name": "Calendar", "branch": "main", "host": "QA", "interactive": true
             ]
@@ -154,6 +176,22 @@
                 "routines": true, "workflows": true, "interactive": true, "questions": true, "groupedQuestions": true,
                 "renameSessions": true, "draftScope": "fixture-documents-\(scope.uuidString)"
             ]
+            if CommandLine.arguments.contains("--fixture-projects") { catalog["projects"] = true }
+            if CommandLine.arguments.contains("--fixture-chat") {
+                let webHost = "code.example"
+                catalog["repositoryOptional"] = true
+                catalog["webOrigin"] = "https://\(webHost)"
+            }
+            if CommandLine.arguments.contains("--fixture-publication") {
+                catalog["customBranches"] = true
+                catalog["actions"] = ["push", "draft", "ready", "merge"]
+                if CommandLine.arguments.contains("--fixture-hosted-check-error") { catalog["ci"] = true }
+                if CommandLine.arguments.contains("--fixture-assistant-create")
+                    || CommandLine.arguments.contains("--fixture-assistant-review") {
+                    catalog["interactive"] = false
+                    target["interactive"] = false
+                }
+            }
             if browser { target["shell"] = true }
             if FixtureSharedBrowser.enabled { catalog["browserSessions"] = true }
             if let model = turnModels.first {
@@ -184,6 +222,34 @@
                 target["autoApproveTools"] = ["code_workspace", "workspace_debug_start"]
             }
             catalog["targets"] = [target]
+            if CommandLine.arguments.contains("--fixture-workspace-options") {
+                target["host"] = "Managed Docker"
+                target["baseBranches"] = ["main", "develop"]
+                target["accessModes"] = CommandLine.arguments.contains("--fixture-full-option")
+                    ? ["read", "workspace", "full"] : ["read", "workspace"]
+                target["relatedTargetIds"] = ["widget", "alerts"]
+                target["githubRepository"] = "example/calendar"
+                target["githubAccount"] = true
+                target["githubAccess"] = "contribute"
+                catalog["targets"] = [target,
+                    ["id": "widget", "name": "Widget", "host": "Managed Docker", "branch": "main",
+                     "accessModes": ["read", "workspace"]],
+                    ["id": "alerts", "name": "Alerts", "host": "Managed Docker", "branch": "develop"]
+                ]
+            }
+            if CommandLine.arguments.contains("--fixture-many-targets") {
+                let others: [[String: Any]] = (1...12).map { index in
+                    ["id": "local-\(index)", "name": "Calendar \(index)", "host": "Local Agent · Studio Mac",
+                     "local": true, "branch": "main", "interactive": true, "accessModes": ["read", "workspace"]]
+                }
+                target["host"] = "Managed Docker"
+                target["relatedTargetIds"] = others.compactMap { $0["id"] as? String }
+                catalog["targets"] = [target] + others
+            }
+            if CommandLine.arguments.contains("--fixture-import") {
+                catalog["managedRepositories"] = true
+                catalog["targets"] = managed
+            }
             return try JSONSerialization.data(withJSONObject: catalog)
         }
 
@@ -248,6 +314,8 @@
         private let withQuestion = CommandLine.arguments.contains("--fixture-question")
         private let grouped = CommandLine.arguments.contains("--fixture-question-group")
         private var answered = false
+        private var clarifications: [[String: String]] = []
+        private var loseNextAnswerStatus = false
         private var queuedActivity: String?
         private var guidance: [[String: String]] = []
         private var policy: [String: Bool]?
@@ -265,8 +333,10 @@
         private var activityStoppedAt: Date?
         private var stoppedActivity: Bool { activityStoppedAt != nil }
         private var title = "Keep meeting dates in local time"
-        private var project = "Schedule"
-        private var assigned = false
+        private var projectNames = ["schedule": "Schedule"]
+        private var pinnedProjects = Set<String>()
+        private var assignment: String?
+        private var pinned = false
         private var projectVersion = 0
         private var discussions: [UUID: [(id: UUID, question: String)]] = [:]
         private var browser = FixtureBrowser()
@@ -377,6 +447,75 @@
             return ["history": turns, "historyStart": start, "historyTotal": 100_000]
         }
 
+        private func pullRequest(_ repository: String, number: Int) -> String {
+            "https://github.com/example/\(repository)/pull/\(number)"
+        }
+
+        private func workspaceResponse(for url: URL) throws -> Data? {
+            let result: [String: Any]
+            switch url.lastPathComponent {
+            case "capabilities":
+                return try DocumentsProtocol.capabilities(browser: browserEnabled, managed: repositories.targets)
+            case "branches" where CommandLine.arguments.contains("--fixture-many-branches"):
+                let branches = (1...250).map { "feature/agenda-\($0)" }
+                result = ["defaultBranch": "main", "branches": ["main", "develop"] + branches, "truncated": false]
+            case "branches" where CommandLine.arguments.contains("--fixture-live-branches"):
+                result = ["defaultBranch": "main", "branches": ["main", "develop", "release/widget"], "truncated": false]
+            case "status" where CommandLine.arguments.contains("--fixture-many-targets"):
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                let base = query?.first { $0.name == "baseBranch" }?.value
+                result = ["base": String(repeating: base == "develop" ? "d" : "a", count: 40),
+                          "changed": 0, "paths": [], "check": true]
+            case "ci" where CommandLine.arguments.contains("--fixture-hosted-check-error"):
+                throw URLError(.notConnectedToInternet)
+            default: return nil
+            }
+            return try JSONSerialization.data(withJSONObject: result)
+        }
+
+        private var chatHistory = [[String: String]]()
+        private var repositories = RepositoryPreview()
+        private var boundToCalendar = false
+
+        private func chatResponse(_ request: URLRequest, path: String) throws -> Data {
+            if request.httpMethod == "POST" {
+                let body = try Self.payload(request)
+                guard let prompt = body["prompt"] as? String, body["requestId"] is String else {
+                    throw URLError(.badServerResponse)
+                }
+                if path == "sessions" {
+                    guard body["chatOnly"] as? Bool == true,
+                          Set(body.keys).isSubset(of: ["prompt", "requestId", "chatOnly", "model", "reasoningEffort"]) else {
+                        throw URLError(.badServerResponse)
+                    }
+                } else {
+                    guard body["version"] as? Int == version, body["chatOnly"] == nil else {
+                        throw URLError(.badServerResponse)
+                    }
+                    if body["targetId"] as? String == "app" { boundToCalendar = true }
+                    version += 1
+                }
+                let response = boundToCalendar ? "Grouped meetings by local day." : "I can plan this without opening files."
+                chatHistory.append(["prompt": prompt, "summary": response])
+            }
+            var item = session
+            item["history"] = chatHistory
+            item["title"] = "Plan calendar work"
+            if !boundToCalendar {
+                item["targetId"] = "@chat"
+                item["chatOnly"] = true
+                item["repository"] = "Chat"
+                item["host"] = "GAIA"
+                item["branch"] = ""
+                item["suggestedTargetId"] = "app"
+                item["review"] = nil
+            }
+            if path == "sessions", request.httpMethod == "GET" {
+                return try JSONSerialization.data(withJSONObject: ["sessions": chatHistory.isEmpty ? [] : [item]])
+            }
+            return try JSONSerialization.data(withJSONObject: item)
+        }
+
         func response(for request: URLRequest, url: URL) throws -> Data {
             lock.lock()
             defer { lock.unlock() }
@@ -392,6 +531,16 @@
                 }
                 return try VoicePreview.response(url: url, body: body, finalizedCall: finalizedCall)
             }
+            if CommandLine.arguments.contains("--fixture-import"), path.elementsEqual(code + ["github", "repositories"]) {
+                if request.httpMethod == "POST" { return try repositories.apply(Self.payload(request)) }
+                return try repositories.page(url)
+            }
+            if let workspace = try workspaceResponse(for: url) { return workspace }
+            if CommandLine.arguments.contains("--fixture-chat"),
+               !CommandLine.arguments.contains("--fixture-assistant-review"),
+               ["sessions", "calendar", "turns"].contains(url.lastPathComponent) {
+                return try chatResponse(request, path: url.lastPathComponent)
+            }
             let result: [String: Any]
             switch url.lastPathComponent {
             case _ where FixtureAgents.enabled && path.starts(with: calendar + ["agents"]) && request.httpMethod == "GET":
@@ -405,9 +554,30 @@
                 result = ["patch": original, "truncated": false]
             case "00000000-0000-4000-8000-000000000002" where tools:
                 result = ["output": "CalendarTests passed\nExecuted 12 tests with 0 failures.", "truncated": false]
-            case "capabilities": return try DocumentsProtocol.capabilities(browser: browserEnabled)
             case "sessions" where request.httpMethod == "GET": result = ["sessions": [session]]
+            case "calendar" where loseNextAnswerStatus && request.httpMethod == "GET":
+                loseNextAnswerStatus = false
+                throw URLError(.notConnectedToInternet)
             case "calendar": result = session
+            case _ where CommandLine.arguments.contains("--fixture-related")
+                && ["widget", "alerts"].contains(path.last ?? ""):
+                let widget = path.last == "widget"
+                var child = session
+                child["relatedTasks"] = nil
+                child["parentTaskId"] = "calendar"
+                child["id"] = path.last
+                child["targetId"] = path.last
+                child["title"] = widget ? "Keep the agenda in sync" : "Reschedule reminders"
+                child["repository"] = widget ? "Widget" : "Alerts"
+                child["host"] = widget ? "Managed Docker" : "Studio Mac"
+                child["branch"] = widget ? "feature/agenda" : "feature/reminders"
+                child["destination"] = widget ? "example/widget · feature/agenda → main" : "example/alerts · feature/reminders → main"
+                child["pullRequest"] = widget ? pullRequest("widget", number: 27) : pullRequest("alerts", number: 8)
+                child["pullRequestReady"] = widget
+                child["history"] = widget
+                    ? [["prompt": "Fix the agenda", "summary": "The agenda now updates."]]
+                    : [["prompt": "Fix reminders", "summary": "Reminders follow the local calendar."]]
+                result = child
             case "history" where CommandLine.arguments.contains("--fixture-scale"):
                 let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                 guard let edge = query?.first, let value = edge.value.flatMap(Int.init),
@@ -437,6 +607,11 @@
                 let body = try Self.payload(request)
                 guard body["version"] as? Int == version, let prompt = body["prompt"] as? String,
                       !prompt.isEmpty else { throw URLError(.badServerResponse) }
+                if CommandLine.arguments.contains("--fixture-publication"),
+                   !CommandLine.arguments.contains("--fixture-assistant-review") {
+                    guard let head = body["githubHead"] as? String, head == session["pushed"] as? String,
+                          body["action"] == nil else { throw URLError(.badServerResponse) }
+                }
                 if CommandLine.arguments.contains("--fixture-policy") {
                     guard body["allowDebug"] == nil,
                           body["permissions"] as? [String: Bool] == ["debug": true, "autoApprove": true]
@@ -540,9 +715,20 @@
                           expectSkip ? (reply["skip"] as? Bool == true) : (reply["answer"] as? String == "Local time")
                     else { throw URLError(.badServerResponse) }
                 }
+                if let pending = session["question"] as? [String: Any] {
+                    let prompts = pending["items"] as? [[String: Any]] ?? [pending]
+                    let replies = reply["answers"] as? [[String: Any]] ?? [reply]
+                    clarifications = zip(prompts, replies).compactMap { prompt, reply in
+                        guard let text = prompt["text"] as? String else { return nil }
+                        var entry = ["question": text]
+                        entry["answer"] = reply["answer"] as? String
+                        return entry
+                    }
+                }
                 version += 1
                 answered = true
-                if CommandLine.arguments.contains("--fixture-lost-answer") {
+                loseNextAnswerStatus = CommandLine.arguments.contains("--fixture-lost-answer-status")
+                if loseNextAnswerStatus || CommandLine.arguments.contains("--fixture-lost-answer") {
                     throw URLError(.networkConnectionLost)
                 }
                 result = session
@@ -649,23 +835,40 @@
         private func projects(_ request: URLRequest) throws -> [String: Any] {
             if request.httpMethod == "POST" {
                 let update = try Self.payload(request)
-                guard update["version"] as? Int == projectVersion, update["projectId"] as? String == "schedule"
-                else { throw URLError(.badServerResponse) }
+                guard update["version"] as? Int == projectVersion else { throw URLError(.badServerResponse) }
+                let id = update["projectId"] as? String
+                let calendar = update["sessionId"] as? String == "calendar"
                 switch update["action"] as? String {
+                case "create":
+                    guard let name = update["name"] as? String else { throw URLError(.badServerResponse) }
+                    projectNames["project-\(projectVersion)"] = name
                 case "rename":
-                    guard let newName = update["name"] as? String else { throw URLError(.badServerResponse) }
-                    project = newName
-                case "assign" where update["sessionId"] as? String == "calendar":
-                    assigned = true
+                    guard let id, projectNames[id] != nil, let name = update["name"] as? String
+                    else { throw URLError(.badServerResponse) }
+                    projectNames[id] = name
+                case "assign" where calendar:
+                    if let id, projectNames[id] == nil { throw URLError(.badServerResponse) }
+                    assignment = id
+                case "pinProject":
+                    guard let id, projectNames[id] != nil, let value = update["pinned"] as? Bool
+                    else { throw URLError(.badServerResponse) }
+                    if value { pinnedProjects.insert(id) } else { pinnedProjects.remove(id) }
+                case "pin" where calendar:
+                    guard let value = update["pinned"] as? Bool else { throw URLError(.badServerResponse) }
+                    pinned = value
                 default:
                     throw URLError(.badServerResponse)
                 }
                 projectVersion += 1
             }
-            let assignment: [String: Any] = ["projectId": "schedule", "sessionId": "calendar", "pinned": false]
+            var item: [String: Any] = ["sessionId": "calendar", "pinned": pinned]
+            item["projectId"] = assignment
+            let projects: [[String: Any]] = projectNames.sorted { $0.key < $1.key }.map { id, name in
+                ["id": id, "name": name, "pinned": pinnedProjects.contains(id)]
+            }
             return [
-                "version": projectVersion, "items": assigned ? [assignment] : [],
-                "projects": [["id": "schedule", "name": project, "pinned": false] as [String: Any]]
+                "version": projectVersion, "items": pinned || assignment != nil ? [item] : [],
+                "projects": projects
             ]
         }
 
@@ -725,9 +928,17 @@
             }
             var entries = [
                 event("progress", "Checking how the week view groups events.", 1),
-                event("reasoning", "The calendar groups events by UTC day. Evening meetings can land on the next date.", 12),
-                event("progress", "Testing meetings that cross midnight.", 26)
+                event("reasoning", "The calendar groups events by UTC day. Evening meetings can land on the next date.", 12)
             ]
+            for (index, reply) in clarifications.enumerated() {
+                let label = reply["answer"] == nil ? "Question skipped" : "Question answered"
+                var marker = event("clarification", label, 20)
+                marker["id"] = "clarification:\(index)"
+                entries.append(marker)
+            }
+            if !withQuestion || answered || stoppedActivity {
+                entries.append(event("progress", "Testing meetings that cross midnight.", 26))
+            }
             if tools {
                 let currentState = stoppedActivity ? "stopped" : "running"
                 entries.insert(contentsOf: [
@@ -813,6 +1024,43 @@
                 ] as [String: Any],
             ]
             if FixtureSharedBrowser.enabled { result["browserActivity"] = sharedBrowser.activity }
+            if CommandLine.arguments.contains("--fixture-related") {
+                let summary = """
+                    Updated the week view in three repositories. No branches were merged.
+
+                    | Repository | PR | Status |
+                    | --- | --- | --- |
+                    | Calendar | [#5](https://github.com/example/calendar/pull/5) | Ready |
+                    | Widget | [#27](https://github.com/example/widget/pull/27) | Ready |
+                    | Alerts | [#8](https://github.com/example/alerts/pull/8) | Draft |
+                    """
+                history = [["prompt": "Group dates by local day across the calendar apps. Don’t merge.", "summary": summary]]
+                result["host"] = "Managed Docker"
+                result["relatedTasks"] = [[
+                    "id": "widget", "targetId": "widget", "repository": "Widget", "branch": "feature/agenda",
+                    "host": "Managed Docker", "version": version, "state": "review", "needsInput": false,
+                    "changedFiles": 1, "checks": ["passed"],
+                    "pullRequest": pullRequest("widget", number: 27), "pullRequestReady": true
+                ] as [String: Any], [
+                    "id": "alerts", "targetId": "alerts", "repository": "Alerts", "branch": "feature/reminders",
+                    "host": "Studio Mac", "version": version, "state": "review", "needsInput": false,
+                    "changedFiles": 1, "checks": ["passed"],
+                    "pullRequest": pullRequest("alerts", number: 8), "pullRequestReady": false
+                ] as [String: Any]]
+            }
+            if CommandLine.arguments.contains("--fixture-publication") {
+                let sha = String(repeating: "a1b2c3d4", count: 5)
+                let draft = CommandLine.arguments.contains("--fixture-draft-pr")
+                result["github"] = true
+                result["baseBranch"] = "main"
+                result["githubActions"] = ["push", "draft", "ready", "merge"]
+                result["destination"] = "example/calendar · fix/local-time → main"
+                result["commitRevision"] = "sample-\(version)"
+                result["commitSha"] = sha
+                result["pushed"] = sha
+                result["pullRequest"] = pullRequest("calendar", number: 5)
+                result["pullRequestReady"] = !draft
+            }
             if CommandLine.arguments.contains("--fixture-browser-captures") {
                 result["debugEvidence"] = [
                     ["label": "Workspace preview", "revision": "123456789abcdef", "jpeg": FixtureSharedBrowser.image],
@@ -842,7 +1090,7 @@
             if CommandLine.arguments.contains("--fixture-activity") {
                 var turn: [String: Any] = [
                     "prompt": "Fix the week view so evening meetings stay on the right day. Run the calendar tests.",
-                    "model": "Standard", "activity": activity
+                    "model": "Standard", "activity": activity, "clarifications": clarifications
                 ]
                 if effortEnabled {
                     result["reasoningEffort"] = "low"

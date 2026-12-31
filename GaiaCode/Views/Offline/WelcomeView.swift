@@ -20,7 +20,7 @@ struct WelcomeView: View {
                         Text("GAIA Code")
                             .font(.largeTitle.bold())
                             .accessibilityAddTraits(.isHeader)
-                        Text("Pair with GAIA to work on repositories, or open a saved review on this device.")
+                        Text("Pair with GAIA to start a session, or open a saved review on this device.")
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: 340)
                     }

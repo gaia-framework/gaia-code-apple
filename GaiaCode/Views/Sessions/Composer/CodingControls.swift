@@ -20,13 +20,20 @@ struct CodingControls: View {
     @State private var consent: Int?
     @State private var confirmingStop: CodeSession?
     @State private var readingQueue = false
+    @State private var connecting: Attachment?
+    private struct Attachment: Identifiable {
+        let id = UUID()
+        let chat: CodeSession
+        let draft: String
+    }
     @State private var keepFailed = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     private var selection: String { model.choice ?? session.model }
     private var hasEdits: Bool { files.hasWork || files.writes.invalidated }
     private var supportsPolicy: Bool {
-        api.isPaired && session.routine == nil && catalog.sessionPermissions == true
+        !session.isChat && api.isPaired && session.routine == nil && catalog.sessionPermissions == true && session.accessMode != "read"
     }
     private var tools: [String] {
         supportsPolicy ? catalog.approvalTools(for: session.targetId) : []
@@ -41,7 +48,7 @@ struct CodingControls: View {
         if steerOnly { return .steer }
         return queue ? .queue : .code
     }
-    private var acceptsMedia: Bool { catalog.offersMedia && !steerOnly }
+    private var acceptsMedia: Bool { !session.isChat && catalog.offersMedia && !steerOnly }
     private var offersSteer: Bool {
         steerable && !model.stopping && (steerOnly || !model.media.occupied)
     }
@@ -60,8 +67,40 @@ struct CodingControls: View {
 
     private var canDebug: Bool { api.isPaired && model.canDebug(session, catalog) }
 
+    @ViewBuilder private var chooseRepository: some View {
+        if session.isChat, session.canContinue, catalog.allowsChat,
+           !catalog.targets.isEmpty || catalog.canManageRepositories {
+            Button {
+                focused = false
+                connecting = Attachment(chat: session, draft: model.draft)
+            } label: {
+                HStack {
+                    Label("Choose repository", systemImage: "folder.badge.plus")
+                        #if os(macOS)
+                        .fixedSize()
+                        #endif
+                    if let suggestion = catalog.target(id: session.suggestedTargetId) {
+                        Text("Suggested · \(suggestion.name)").foregroundStyle(Color.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .accessibilityIdentifier("code.chat.attach")
+            .disabled(model.busy || model.retry != nil)
+            .sheet(item: $connecting) { request in
+                CodePrompt(attaching: request.chat, api: api, catalog: catalog, draft: request.draft) { result in
+                    connecting = nil
+                    if let result {
+                        model.acceptAttachment(result, after: request.chat, originalDraft: request.draft, catalog: catalog)
+                    }
+                    Task { await refresh() }
+                }
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 4 : 8) {
+            chooseRepository
             if let warning = model.stopFailure {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .accessibilityIdentifier("turn.stop.failure")
@@ -123,9 +162,13 @@ struct CodingControls: View {
                         ProgressView().controlSize(.small).padding(.leading, 10)
                     } else if !steerOnly {
                         if !compact || debugging {
-                            ComposerMode(asking: false, switchMode: discuss, queued: queue && !offersSteer, debugging: debugging,
-                                         toggleDebug: canDebug && !supportsPolicy ? toggleDebug : nil)
-                                .disabled(model.retry != nil)
+                            if session.isChat {
+                                Text("Chat").fontWeight(.medium).padding(.leading, 6)
+                            } else {
+                                ComposerMode(asking: false, switchMode: discuss, queued: queue && !offersSteer, debugging: debugging,
+                                             toggleDebug: canDebug && !supportsPolicy ? toggleDebug : nil)
+                                    .disabled(model.retry != nil)
+                            }
                             Divider().frame(height: 15).padding(.horizontal, 3)
                         }
                         modelPicker.layoutPriority(1)
@@ -409,8 +452,9 @@ struct CodingControls: View {
     }
 
     private func send(replay: Bool = false, steer: Bool = false) {
-        guard let request = model.begin(session, catalog: catalog, hasEdits: hasEdits,
-                                        replay: replay, steer: steer) else { return }
+        guard scenePhase == .active, !typingToCall,
+              let request = model.begin(session, catalog: catalog, hasEdits: hasEdits,
+                                        replay: replay, steer: steer, directComposer: true) else { return }
         focused = false
         Task {
             await model.submit(request, using: api, catalog: catalog)

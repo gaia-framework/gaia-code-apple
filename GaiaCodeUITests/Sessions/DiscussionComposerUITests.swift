@@ -138,6 +138,46 @@ import XCTest
 
 @MainActor
 final class MacDiscussionUITests: XCTestCase {
+    func testPairedSessionLinkOpensTheAuthorizedTaskOnMac() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-workspace", "--fixture-related", "--fixture-turns"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Open shared session"].firstMatch.waitForExistence(timeout: 10))
+        app.open(try SessionLinkFixture.native("widget"))
+        let response = app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'The agenda now updates.'")).firstMatch
+        XCTAssertTrue(response.waitForExistence(timeout: 10))
+        capture(app, "Authorized session")
+    }
+
+    func testChatConnectsToTheChosenRepositoryOnMac() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-chat", "--fixture-create"]
+        app.launch()
+        let field = app.descendants(matching: .any)["code.prompt"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 12))
+        capture(app, "New chat")
+        field.click()
+        app.typeText("Plan calendar work")
+        app.typeKey(.return, modifierFlags: .command)
+        let choose = app.buttons["code.chat.attach"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        capture(app, "Choose a repository when ready")
+        choose.click()
+        let suggestion = app.buttons["code.repository.suggestion"].firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 8))
+        suggestion.click()
+        field.click()
+        app.typeText("Use the local calendar day.")
+        capture(app, "Confirm repository")
+        app.typeKey(.return, modifierFlags: .command)
+        let response = app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Grouped meetings by local day'")).firstMatch
+        XCTAssertTrue(response.waitForExistence(timeout: 10))
+        XCTAssertFalse(choose.exists)
+        capture(app, "Attached and ready")
+    }
+
     func testSettingsIsAStandaloneSidebarControl() {
         continueAfterFailure = false
         let app = XCUIApplication()

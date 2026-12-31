@@ -32,9 +32,15 @@ struct NewSessionPrompt: View {
             if let pending, let speech, case .newTask(let options) = pending.destination {
                 VStack(alignment: .leading, spacing: 0) {
                     if let target = catalog.target(id: options.targetId) {
-                        Label("\(target.name) · \(target.branch) · \(target.host)", systemImage: "folder")
-                            .font(.headline)
-                            .padding()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("\(target.name) · \(options.baseBranch ?? target.branch) · \(target.host)", systemImage: "folder")
+                                .font(.headline)
+                            if let branch = options.branchName {
+                                LabeledContent("Task branch", value: branch)
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding()
                     }
                     if pending.busy || pending.preparing {
                         VoiceCallBar(workspace: workspace, speech: speech, call: pending,

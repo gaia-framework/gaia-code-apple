@@ -12,6 +12,23 @@ One SwiftUI application target supports macOS, iPhone and iPad. [GaiaCodeApp](..
 
 ## Session navigation
 
+[SessionBrowser](../GaiaCode/Views/Sessions/SessionBrowser.swift) passes
+the loaded sessions and `.sidebar(search: model.filter)` to
+`GaiaCodeReview.SessionOrganizer`. The SDK's `SessionGroups` matches
+project names and task fields before building Pinned, Projects, Recents
+and Archived. Active and Needs you use the same search and exclude archived
+sessions. The Assistant uses the embedded mode and supplies its own filters.
+Attach `.codeSessionNameDialogs()` to the sidebar itself so the naming
+dialog keeps its draft if the keyboard moves a lazy row off screen.
+
+The [sidebar watcher](../GaiaCode/ViewModels/Sessions/SessionBrowserViewModel+Sidebar.swift)
+polls summary pages while the sidebar is visible in the foreground and a
+different session is running, queued or stopping. It waits 15 seconds
+between reads, or 60 seconds after a transient failure or when more than
+500 rows are loaded. It updates only newer versions of existing background
+rows in place. The selected conversation keeps its own detail updates.
+Polling leaves the paging cursor, drafts and access renewal timer alone.
+
 Activity opens first. The paired review loads the authorized detail and
 verifies the worktree on every pane. The patch and hosted checks mount
 when the review becomes visible and stay mounted across pane changes
@@ -19,6 +36,13 @@ for that revision. A changed or unreachable worktree and refresh errors
 still expose recovery controls. The inspector remembers whether it was
 beside Activity or Discuss. Each mode keeps its own draft. Reopening a
 session with an unfinished question restores Discuss, even during a run.
+
+The shared GaiaCodeReview question sheet keeps a single answer and its
+Send button in one row, with the follow-up note underneath. On compact
+landscape screens, typing hides the suggestions until the keyboard closes.
+The editor stays visible when the choices return. Grouped questions keep
+each draft separately and offer one submission from the review step.
+Closing either sheet leaves the draft intact without sending or skipping.
 
 The paired app and Assistant share CodeTurnView and CodeUserMessage.
 Run details and the message menu read recorded data. The composer

@@ -11,6 +11,9 @@ struct SessionBrowser: View {
     #endif
 
     @Environment(\.scenePhase) private var phase
+    @Environment(\.codeLink) private var link
+    @Environment(\.dismissCodeLink) private var dismissLink
+    @State private var handoffFailed = false
     @State private var linked = false
     @State private var signingOut = false
     @State private var confirmLogout = false
@@ -31,7 +34,7 @@ struct SessionBrowser: View {
         if model.renewalRequired {
             Label("This device’s access ended. Reconnect to continue here. Your task history is saved.", systemImage: "lock")
             Button("Pair again", systemImage: "link", action: renew)
-        } else if model.failed {
+        } else if model.failed || model.sidebarStale {
             Text(
                 model.catalog == nil
                     ? "Sessions unavailable. Check the server or pair again."
@@ -45,40 +48,25 @@ struct SessionBrowser: View {
                 .font(.callout).foregroundStyle(.secondary)
         }
 
-        if let catalog = model.catalog, catalog.canCreate && !catalog.targets.isEmpty {
-            Button { model.creating = true } label: {
-                Label("New session", systemImage: "square.and.pencil")
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
-        }
         if let catalog = model.catalog {
-            if catalog.projects == true && catalog.canReview {
-                Button { linked = true } label: {
-                    Label("Linked tasks", systemImage: "rectangle.split.2x1")
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-            }
-            CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
-                model.show(result, first: true)
-            }
-            OpenSharedSession(api: workspace.sessions) { item in
-                model.show(item)
-            }
+            sessionShortcuts(catalog)
+                .labelStyle(SessionShortcutLabelStyle())
+                #if os(iOS)
+                .listRowSeparator(width == .compact ? .visible : .hidden, edges: .bottom)
+                #endif
             if model.items.isEmpty && model.filter.isEmpty {
                 ContentUnavailableView(
                     "No sessions yet", systemImage: "tray",
                     description:
                         Text(
-                            catalog.canCreate && !catalog.targets.isEmpty
+                            catalog.canStartSession
                                 ? "Start a session to review your agent’s work."
                                 : "Open a shared session or check repository access."))
             }
-            let visible = model.visible
             SessionOrganizer(
-                api: workspace.sessions, items: visible, projects: catalog.projects == true,
+                api: workspace.sessions, items: model.items, projects: catalog.projects == true,
                 archive: catalog.archive == true,
-                refreshID: model.refreshID, selectedID: model.selected, showProjectSection: model.filter.isEmpty,
+                refreshID: model.refreshID, selectedID: model.selected, mode: .sidebar(search: model.filter),
                 catalog: catalog, renamed: { item in
                     model.update(item)
                     if model.selected == item.id { model.refreshID = UUID() }
@@ -86,9 +74,31 @@ struct SessionBrowser: View {
             ) { item in
                 model.selected = item.id
             }
-            if visible.isEmpty && !model.filter.isEmpty { ContentUnavailableView.search(text: model.filter) }
             OlderSessions(api: workspace.sessions, items: $model.items, cursor: $model.nextPage).id(
                 model.generation)
+        }
+    }
+
+    @ViewBuilder
+    private func sessionShortcuts(_ catalog: CodeCapabilities) -> some View {
+        if catalog.canStartSession {
+            Button { model.creating = true } label: {
+                Label("New session", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+        if catalog.projects == true && catalog.canReview {
+            Button { linked = true } label: {
+                Label("Linked tasks", systemImage: "rectangle.split.2x1")
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+        }
+        CodeRoutinesButton(api: workspace.sessions, catalog: catalog) { result in
+            model.show(result, first: true)
+        }
+        OpenSharedSession(api: workspace.sessions) { item in
+            model.show(item)
         }
     }
 
@@ -129,8 +139,7 @@ struct SessionBrowser: View {
                     LazyVStack(alignment: .leading, spacing: 9) {
                         sidebarRows
                     }
-                    .padding(.leading, 16)
-                    .padding(.trailing, 20)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
                 .frame(width: column.size.width, height: column.size.height)
@@ -142,14 +151,16 @@ struct SessionBrowser: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 18))
             }
+            .listSectionSpacing(.compact)
             #endif
         }
+        .codeSessionNameDialogs()
         .privacySensitive()
         .searchable(text: $model.filter, prompt: "Search loaded sessions")
         .navigationSplitViewColumnWidth(min: 256, ideal: 282, max: 360)
         .navigationTitle("GAIA Code")
         .refreshable { await load() }
-        .toolbar { CodeSettingsToolbar() }
+        .toolbar { CodeSettingsToolbar(catalog: model.catalog) }
         #if os(iOS)
         .toolbar { sessionOptions }
         #endif
@@ -200,7 +211,13 @@ struct SessionBrowser: View {
                     workspace: workspace, id: selected, catalog: catalog, panes: model.panes,
                     toolPresented: $toolPresented,
                     preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load,
-                    questionDrafts: model.questionDrafts
+                    questionDrafts: model.questionDrafts,
+                    openRelated: { child in
+                        guard model.selected == selected, model.catalog != nil else { return }
+                        let reviewing = model.panes.tab == .changes
+                        model.show(child)
+                        if reviewing { model.panes.select(.changes) }
+                    }
                 ) { version in
                     model.update(version)
                 }.id(selected).privacySensitive()
@@ -245,7 +262,12 @@ struct SessionBrowser: View {
         Group {
             if width == .compact {
                 NavigationStack {
-                    sidebar.navigationDestination(item: $model.selected) { _ in detail }
+                    sidebar
+                        #if os(iOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .contentMargins(.top, 8, for: .scrollContent)
+                        #endif
+                        .navigationDestination(item: $model.selected) { _ in detail }
                 }
             } else {
                 NavigationSplitView(columnVisibility: $visibility) {
@@ -315,6 +337,12 @@ struct SessionBrowser: View {
         }
     }
 
+    private var sidebarRefresh: UUID? {
+        guard phase == .active, !signingOut, visibility != .detailOnly,
+              width != .compact || model.selected == nil else { return nil }
+        return model.sidebarRefresh
+    }
+
     private var activeNavigation: some View {
         navigation
             .task(id: phase) {
@@ -324,11 +352,15 @@ struct SessionBrowser: View {
                 #if DEBUG
                     // The direct preview uses the same sheet and catalog as New session.
                     if createOnLoad, !Task.isCancelled, let catalog = model.catalog,
-                       catalog.canCreate, !catalog.targets.isEmpty {
+                       catalog.canStartSession {
                         createOnLoad = false
                         model.creating = true
                     }
                 #endif
+            }
+            .task(id: sidebarRefresh) {
+                guard let token = sidebarRefresh else { return }
+                await model.watchSidebar(workspace.sessions, generation: token)
             }
             .task(id: phase == .active && !signingOut ? model.accessTimer : nil) {
                 guard phase == .active, !signingOut else { return }
@@ -358,6 +390,13 @@ struct SessionBrowser: View {
 
     var body: some View {
         interactiveNavigation
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+            .task(id: readyLink) { await openLinkedSession() }
+            .alert("Session unavailable", isPresented: $handoffFailed) {
+                Button("OK") { handoffFailed = false }
+            } message: {
+                Text("Check access on the paired server. If you’re editing a file, save your work before opening the link again.")
+            }
             .sheet(isPresented: $linked, onDismiss: { Task { await load() } }) {
                 if let catalog = model.catalog {
                     LinkedTasksView(api: workspace.sessions, catalog: catalog, rows: model.items, current: model.selected) {
@@ -380,13 +419,47 @@ struct SessionBrowser: View {
                     }
                 }
             }
+            .onCodeRepositoriesChanged { updated in
+                guard !signingOut, model.catalog?.draftScope == updated.draftScope else { return }
+                model.catalog = updated
+                Task { await load() }
+            }
             .modifier(CodeSpeechScope(workspace: workspace, catalog: signingOut ? nil : model.catalog))
     }
 
     private func load() async { await model.load(workspace) }
 
+    private var readyLink: SessionLinkRequest? {
+        guard phase == .active, !signingOut, !linked, !toolPresented, !model.creating,
+              model.catalog != nil || model.failed || model.renewalRequired else { return nil }
+        return link
+    }
+
+    private func openLinkedSession() async {
+        guard let request = readyLink else { return }
+        let selection = model.selected
+        let authority = model.catalog?.draftScope.map { Data($0.utf8) }
+        do {
+            guard workspace.sessions.isPaired, model.catalog?.available == true, !model.renewalRequired else {
+                throw NetworkError.invalidResponse
+            }
+            let item = try await workspace.sessions.detail(id: request.session)
+            guard !Task.isCancelled, readyLink == request, model.selected == selection else { return }
+            guard item.id == request.session, model.catalog?.available == true, !model.renewalRequired,
+                  authority == model.catalog?.draftScope.map({ Data($0.utf8) }),
+                  !model.panes.files.hasWork, !model.panes.coding.busy else { throw NetworkError.invalidResponse }
+            model.show(item)
+            model.recordInteraction()
+        } catch {
+            guard !Task.isCancelled, readyLink == request else { return }
+            handoffFailed = true
+        }
+        dismissLink?()
+    }
+
     private func disconnect(discarding: Bool = false) async {
         guard !signingOut else { return }
+        dismissLink?()
         signingOut = true
         if !discarding, !(await model.flushBeforeDisconnect()) {
             signingOut = false
@@ -447,3 +520,31 @@ private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
     }
 }
 #endif
+
+private struct SessionShortcutLabelStyle: LabelStyle {
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 26
+    private let height: CGFloat = 44
+    private let spacing: CGFloat = 12
+    #else
+    private let iconWidth: CGFloat = 16
+    private let height: CGFloat = 22
+    private let spacing: CGFloat = 8
+    #endif
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: spacing) {
+            configuration.icon
+                .foregroundStyle(.tint)
+                .frame(width: iconWidth)
+            configuration.title
+                .foregroundStyle(Color.primary)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+        .contentShape(Rectangle())
+        #if os(iOS)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + iconWidth + spacing }
+        #endif
+    }
+}
