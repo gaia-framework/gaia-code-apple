@@ -20,6 +20,17 @@ struct TaskHandoffView: View {
         model.catalog.target(id: destination.targetId)?.local == true
     }
 
+    private var permissionNotice: LocalizedStringKey {
+        switch destination.accessMode {
+        case "read":
+            "This task has read-only access. The agent can inspect code without changing files."
+        case "full":
+            "This task has full access. Commands may access files and credentials on the host."
+        default:
+            "The agent can work in the destination checkout under that task’s permissions."
+        }
+    }
+
     private var models: [String] {
         LinkedTaskRequest.models(for: destination, catalog: model.catalog)
     }
@@ -64,8 +75,13 @@ struct TaskHandoffView: View {
                         }
                         #endif
                     }
-                    Text("Check for private details. Sending starts a new turn on the destination task. Its agent can edit files and run checks.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Check for private details. Sending starts a new turn on the destination task.")
+                            .foregroundStyle(.secondary)
+                        Text(permissionNotice)
+                            .foregroundStyle(destination.accessMode == "full" ? Color.orange : Color.secondary)
+                    }
+                    .font(.callout)
                 }
                 if local && !verified && !blocked {
                     ProgressView("Checking the destination worktree…")

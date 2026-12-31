@@ -17,6 +17,7 @@ final class CodingTurnModel {
         // Each explicit retry reuses the wire ID but authorizes only one new delivery.
         fileprivate var delivery = UUID()
         var steering = false
+        var directComposer = false
         var attachments: [CodeAttachmentFile] = []
         var queued: Bool { !steering && session.canQueue }
     }
@@ -74,6 +75,7 @@ final class CodingTurnModel {
 
     static func allowed(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
         guard catalog.available, catalog.canCreate, session.version > 0 else { return false }
+        if session.chatOnly == true { return session.isChat && catalog.allowsChat }
         guard let target = session.targetId else { return catalog.targets.isEmpty }
         return catalog.target(id: target) != nil
     }
@@ -141,6 +143,11 @@ final class CodingTurnModel {
     }
 
     func reconcile(_ session: CodeSession, catalog: CodeCapabilities) {
+        // A different client may have bound this chat to an approved repository.
+        if let receipt, receipt.isChat, !session.isChat, receipt.id == session.id,
+           session.version > receipt.version, catalog.target(id: session.targetId) != nil {
+            self.receipt = nil
+        }
         if let retry, retry.steering, !busy, current(session), Self.sameTask(retry.session, session),
            session.version > retry.session.version,
            session.guidance(for: retry.id)?.prompt.utf8.elementsEqual(retry.prompt.utf8) == true {
@@ -163,6 +170,14 @@ final class CodingTurnModel {
             self.blocked = nil
             submissionFailure = nil
         }
+    }
+
+    func acceptAttachment(_ result: CodeSession, after chat: CodeSession, originalDraft: String,
+                          catalog: CodeCapabilities) {
+        guard chat.isChat, catalog.allowsChat, !result.isChat, result.supersedes(chat),
+              catalog.target(id: result.targetId) != nil, !busy, retry == nil else { return }
+        receipt = result
+        if draft.utf8.elementsEqual(originalDraft.utf8) { draft = "" }
     }
 
     func canDebug(_ session: CodeSession, _ catalog: CodeCapabilities) -> Bool {
@@ -192,7 +207,7 @@ final class CodingTurnModel {
     }
 
     func permissions(_ session: CodeSession, _ catalog: CodeCapabilities) -> CodeSession.Permissions {
-        guard catalog.sessionPermissions == true, session.routine == nil else { return .init() }
+        guard catalog.sessionPermissions == true, session.routine == nil, session.accessMode != "read" else { return .init() }
         var value = (selection?.snapshot == Snapshot(session) ? selection?.value : nil) ?? session.permissions ?? .init()
         if !canDebug(session, catalog) { value.debug = false }
         if catalog.approvalTools(for: session.targetId).isEmpty { value.autoApprove = false }
@@ -265,7 +280,7 @@ final class CodingTurnModel {
     /// Capture the intent before leaving the button action. A follow-up must
     /// never turn into a fresh run if polling advances the session mid-flight.
     func begin(_ session: CodeSession, catalog: CodeCapabilities, hasEdits: Bool, replay: Bool = false,
-               steer: Bool = false) -> Request? {
+               steer: Bool = false, directComposer: Bool = false) -> Request? {
         var request: Request
         if replay {
             guard canRetry(session, catalog: catalog, hasEdits: hasEdits), let retry else { return nil }
@@ -278,10 +293,10 @@ final class CodingTurnModel {
         } else {
             guard canSend(session, catalog: catalog, hasEdits: hasEdits) else { return nil }
             let effort = reasoning.parameter(for: choice ?? session.model, in: catalog, previous: session)
-            let policy = session.canContinue && catalog.sessionPermissions == true ? permissions(session, catalog) : nil
+            let policy = !session.isChat && session.canContinue && catalog.sessionPermissions == true ? permissions(session, catalog) : nil
             request = Request(session: session, prompt: prompt, model: choice, effort: effort,
                               permissions: policy, debug: policy?.debug != true && debugEnabled(session, catalog),
-                              attachments: media.files)
+                              directComposer: directComposer && !session.canQueue, attachments: media.files)
         }
         pendingDelivery = request.delivery
         busy = true
@@ -317,7 +332,8 @@ final class CodingTurnModel {
                                              requestId: request.id, attachments: request.attachments)
             } else {
                 let options = CodingTurnOptions(model: request.model, reasoningEffort: request.effort,
-                                                allowDebug: request.debug, permissions: request.permissions)
+                                                allowDebug: request.debug, permissions: request.permissions,
+                                                directComposer: request.directComposer)
                 result = try await api.turn(request.session, prompt: request.prompt, options: options,
                                             capabilities: catalog, requestId: request.id, attachments: request.attachments)
             }

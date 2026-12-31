@@ -21,6 +21,85 @@ final class SessionPermissionTests: XCTestCase {
             """.utf8))
     }
 
+    private func sidebarPage(_ ids: [String], version: Int = 2, next: String? = nil) throws -> CodeSessionsClient.Page {
+        let rows: [[String: Any]] = ids.map { id in
+            ["id": id, "targetId": "docs", "title": "Done", "repository": "Docs", "branch": "main",
+             "host": "QA", "model": "fixture", "state": "review", "version": version, "updatedAt": "2026-01-01T00:00:01Z"]
+        }
+        var page: [String: Any] = ["sessions": rows]
+        page["next"] = next
+        return try JSONDecoder().decode(CodeSessionsClient.Page.self, from: JSONSerialization.data(withJSONObject: page))
+    }
+
+    @MainActor
+    func testSidebarPollUpdatesOtherSessionsWithoutResettingPagesOrDrafts() async throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        browser.show(try session(state: "running"))
+        browser.nextPage = "keep"
+        browser.panes.coding.draft = "Unsent"
+        XCTAssertNil(browser.sidebarRefresh)
+        browser.items.append(try session(id: "second", state: "queued"))
+        browser.items.append(try session(id: "third", state: "running"))
+        XCTAssertEqual(browser.sidebarRefresh, browser.generation)
+        var requests = [String?]()
+        await browser.refreshSidebar { cursor in
+            requests.append(cursor)
+            if cursor == nil { return try self.sidebarPage(["qa", "second"], next: "older") }
+            return try self.sidebarPage(["unloaded", "third"], next: "not needed")
+        }
+        XCTAssertEqual(requests, [nil, "older"])
+        XCTAssertEqual(browser.items.map(\.id), ["qa", "second", "third"])
+        XCTAssertEqual(browser.items.map(\.state), ["running", "review", "review"])
+        XCTAssertEqual(browser.nextPage, "keep")
+        XCTAssertEqual(browser.panes.coding.draft, "Unsent")
+        XCTAssertNil(browser.sidebarRefresh)
+    }
+
+    @MainActor
+    func testSidebarPollRechecksSelectionVersionAndAuthority() async throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        browser.items = try ["first", "second"].map { try session(id: $0, state: "running") }
+        await browser.refreshSidebar { _ in
+            browser.selected = "first"
+            return try self.sidebarPage(["first", "second"], version: 1)
+        }
+        XCTAssertEqual(browser.items.map(\.state), ["running", "running"])
+        await browser.refreshSidebar { _ in
+            browser.selected = "second"
+            return try self.sidebarPage(["first", "second"])
+        }
+        XCTAssertEqual(browser.items.map(\.state), ["running", "running"])
+        await browser.refreshSidebar { _ in
+            browser.catalog = try self.catalog(owner: "other")
+            browser.items = [try self.session(id: "first", state: "running")]
+            return try self.sidebarPage(["first"])
+        }
+        XCTAssertEqual(browser.items.first?.state, "running")
+    }
+
+    @MainActor
+    func testSidebarPollDiscardsObsoleteErrorsAndHonorsAccessLoss() async throws {
+        let browser = SessionBrowserViewModel()
+        browser.catalog = try catalog()
+        browser.items = [try session(state: "running")]
+        await browser.refreshSidebar { _ in
+            browser.generation = UUID()
+            throw NetworkError.httpError(statusCode: 401, message: nil)
+        }
+        XCTAssertFalse(browser.renewalRequired)
+        await browser.refreshSidebar { _ in throw CancellationError() }
+        XCTAssertFalse(browser.sidebarStale)
+        await browser.refreshSidebar { _ in throw NetworkError.invalidResponse }
+        XCTAssertTrue(browser.sidebarStale)
+        XCTAssertEqual(browser.items.count, 1)
+        await browser.refreshSidebar { _ in throw NetworkError.httpError(statusCode: 401, message: nil) }
+        XCTAssertTrue(browser.renewalRequired)
+        XCTAssertTrue(browser.items.isEmpty)
+        XCTAssertNil(browser.sidebarRefresh)
+    }
+
     @MainActor
     func testSwitchingDuringDetailRefreshKeepsTheNewSelectionAndDraft() async throws {
         let browser = SessionBrowserViewModel()

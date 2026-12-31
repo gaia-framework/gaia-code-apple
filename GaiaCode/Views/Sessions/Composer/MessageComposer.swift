@@ -26,7 +26,8 @@ struct MessageComposer<Options: View>: View {
     private var prefix: String { intent == .ask ? "discussion" : "turn" }
     private var fieldID: String { intent == .ask ? "session.question" : "turn.prompt" }
     private var prompt: String {
-        steer != nil && intent == .queue ? "Steer this task or queue a follow-up" : intent.prompt
+        if intent == .code, context?.isChat == true { return "Ask a follow-up" }
+        return steer != nil && intent == .queue ? "Steer this task or queue a follow-up" : intent.prompt
     }
 
     @Environment(\.horizontalSizeClass) private var width
@@ -335,6 +336,7 @@ struct MessageComposer<Options: View>: View {
     private var editorTitle: String {
         switch intent {
         case .ask: "Ask about this session"
+        case .code where context?.isChat == true: "Chat"
         case .code: debugging ? "Code with debugging" : "Code"
         case .queue: steer == nil ? "Follow-up" : "Message"
         case .steer: "Guidance"

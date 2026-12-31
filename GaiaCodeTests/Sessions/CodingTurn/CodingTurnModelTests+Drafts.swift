@@ -5,6 +5,29 @@ import XCTest
 @testable import GaiaCode
 
 extension CodingTurnModelTests {
+    func testOnlyDirectComposerTurnsKeepTheirOriginOnExplicitRetry() async throws {
+        let catalog = try grants()
+        let review = try session()
+        for direct in [true, false] {
+            let model = CodingTurnModel()
+            let api = TurnFixture()
+            model.draft = "How are the checks?"
+            let initial = try XCTUnwrap(model.begin(review, catalog: catalog, hasEdits: false, directComposer: direct))
+            await model.submit(initial, using: api, catalog: catalog)
+            let replay = try XCTUnwrap(model.begin(review, catalog: catalog, hasEdits: false,
+                                                   replay: true, directComposer: true))
+            await model.submit(replay, using: api, catalog: catalog)
+            XCTAssertEqual(api.turns.map(\.directComposer), [direct, direct])
+            XCTAssertEqual(initial.id, replay.id)
+        }
+        let model = CodingTurnModel()
+        model.draft = "Later"
+        let running = try session("running", attempt: "work")
+        let queued = try XCTUnwrap(model.begin(running, catalog: catalog, hasEdits: false, directComposer: true))
+        XCTAssertTrue(queued.queued)
+        XCTAssertFalse(queued.directComposer)
+    }
+
     func testTranscriptInsertionKeepsDraftAndSelectionWhenTooLongOrUnavailable() throws {
         let model = CodingTurnModel()
         let task = try session()

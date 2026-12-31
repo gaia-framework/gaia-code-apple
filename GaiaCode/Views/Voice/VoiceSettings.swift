@@ -1,7 +1,9 @@
 import GaiaSDK
+import GaiaCodeReview
 import SwiftUI
 
 struct CodeSettingsToolbar: ToolbarContent {
+    let catalog: CodeCapabilities?
     @Environment(\.codeSpeech) private var speech
     @State private var presented = false
 
@@ -20,7 +22,7 @@ struct CodeSettingsToolbar: ToolbarContent {
                     .buttonBorderShape(.circle)
                     #endif
                     .sheet(isPresented: $presented) {
-                        CodeSettingsView(model: speech)
+                        CodeSettingsView(model: speech, codeCatalog: catalog)
                     }
             }
         }
@@ -29,6 +31,7 @@ struct CodeSettingsToolbar: ToolbarContent {
 
 struct CodeSettingsView: View {
     @Bindable var model: CodeSpeechSettings
+    var codeCatalog: CodeCapabilities?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -64,6 +67,15 @@ struct CodeSettingsView: View {
                         .accessibilityIdentifier("voice.account")
                     detail("Server", model.server)
                         .textSelection(.enabled)
+                    if let codeCatalog, let api = model.workspace?.sessions {
+                        CodeRepositoryButton(api: api, catalog: codeCatalog)
+                    }
+                    if let url = model.workspace?.sessions.githubSettingsURL {
+                        Link(destination: url) {
+                            Label("Manage GitHub connection", systemImage: "arrow.up.right.square")
+                        }
+                        .accessibilityIdentifier("code.settings.github")
+                    }
                     if let expiration = model.workspace?.expiration {
                         detail("Access expires", expiration.formatted(date: .abbreviated, time: .shortened))
                     }

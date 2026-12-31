@@ -14,6 +14,10 @@ struct LinkedTaskEvidence: View {
             CodeState(item: task)
             Text("\(task.host) · \(task.model)")
                 .font(.caption).foregroundStyle(.secondary)
+            if let url = task.githubPullRequestURL {
+                CodePullRequestGroup(session: task)
+                    .id([task.id, url.absoluteString])
+            }
             if let message = task.message, !message.isEmpty { CodeMessage(message).font(.callout) }
             if let summary = task.history?.last?.summary, !summary.isEmpty, summary != task.message {
                 DisclosureGroup("Last agent summary") { CodeMessage(summary).font(.callout) }

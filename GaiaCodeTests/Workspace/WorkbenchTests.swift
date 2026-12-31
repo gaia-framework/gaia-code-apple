@@ -484,7 +484,7 @@ final class WorkbenchTests: XCTestCase {
         XCTAssertEqual(after, model.refreshID)
         model.update(initial)
         model.filter = "fixture"
-        XCTAssertEqual(model.visible.map(\.version), [2])
+        XCTAssertEqual(model.items.map(\.version), [2])
         model.expire()
         XCTAssertNil(model.selected)
         XCTAssertTrue(model.items.isEmpty)

@@ -52,7 +52,11 @@ Report vulnerabilities privately through [SECURITY.md](SECURITY.md).
 
 ## Open a pull request
 
-Target `gaia-framework/gaia-code-apple:develop`. Describe the behavior change,
+GitHub opens `main` by default. For feature PRs, select
+`develop` as the base before opening the PR. Maintainers cut
+`release/*` from `develop` and target `main` for the release.
+
+Describe the behavior change,
 link related work, list commands and results, and identify any untested
 platforms. Include sanitized screenshots for visible changes and update
 the relevant [user or developer guide](docs/README.md).

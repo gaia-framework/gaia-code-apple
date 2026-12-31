@@ -12,11 +12,13 @@ struct SessionDetail: View {
     let refreshID: UUID
     let refresh: () async -> Void
     var questionDrafts = QuestionDraftStore()
+    var openRelated: ((CodeSession) -> Void)?
     let changed: (CodeSession) -> Void
     @State private var regularTool: Tool?
     @State private var inCallTool: Tool?
     private var tool: Tool? { regularTool ?? inCallTool }
     @State private var voiceRefreshID: UUID?
+    @State private var choosingRepository = false
     @Environment(\.scenePhase) private var phase
     @Environment(\.codeSpeech) private var speech
     private var voiceCall: VoiceCallModel? {
@@ -44,7 +46,32 @@ struct SessionDetail: View {
     }
 
     private var fileTabs: some View {
-        FileTabStrip(files: panes.files, available: allowedTabs, activate: activateTab, close: closeTab)
+        HStack(spacing: 8) {
+            if let session, let openRelated, session.parentTaskId != nil || session.relatedTasks?.isEmpty == false {
+                Button {
+                    choosingRepository = true
+                } label: {
+                    if width == .compact || typeSize.isAccessibilitySize {
+                        Image(systemName: "arrow.triangle.branch").frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        Label(session.repository, systemImage: "arrow.triangle.branch")
+                            .font(.callout).lineLimit(1).truncationMode(.middle).frame(maxWidth: 156)
+                    }
+                }
+                .accessibilityLabel("Switch repository")
+                .accessibilityValue(session.repository)
+                .accessibilityIdentifier("code.related.switch")
+                .help("Switch repository · \(session.repository)")
+                .sheet(isPresented: $choosingRepository) {
+                    RepositoryList(
+                        current: session, api: workspace.sessions,
+                        canNavigate: !panes.coding.busy && voiceCall?.busy != true,
+                        open: openRelated, changes: { openTab(.changes) }, presented: $choosingRepository
+                    )
+                }
+            }
+            FileTabStrip(files: panes.files, available: allowedTabs, activate: activateTab, close: closeTab)
+        }
     }
 
     private func activateTab(_ choice: InspectorTab) {
@@ -289,18 +316,22 @@ struct SessionDetail: View {
             SessionHistory(item: item, api: workspace.sessions, window: panes.historyWindow,
                            openFile: canBrowse ? showFile : nil,
                            canReview: catalog.canReview,
+                           openRelated: openRelated,
+                           openChanges: { openTab(.changes) },
+                           openChecks: allowedTabs.contains(.checks) ? { openTab(.checks) } : nil,
+                           canNavigate: !panes.coding.busy && voiceCall?.busy != true,
                            showsControls: codingAvailable,
                            insert: acceptsHistory ? { addToDraft($0, from: item) } : nil,
                            compose: acceptsHistory ? { compose($0, from: item) } : nil)
             if codingAvailable {
                 CodingControls(api: workspace.sessions, session: item, catalog: catalog,
                                files: panes.files, model: panes.coding, focused: $taskFocused,
-                               compact: focusMode, discuss: catalog.sideChat == true ? showQuestions : nil,
+                               compact: focusMode, discuss: catalog.sideChat == true && !item.isChat ? showQuestions : nil,
                                reopen: showFile, refresh: refresh,
-                               voice: speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice,
+                               voice: item.isChat || speech?.catalog == nil || voiceCall?.busy == true ? nil : openVoice,
                                typingToCall: typingToCall && (width == .compact || focusMode))
             }
-            if speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.composerAvailable(item, catalog) {
+            if !item.isChat && speech?.catalog != nil && voiceCall?.busy != true && !CodingTurnModel.composerAvailable(item, catalog) {
                 Button("Voice call and saved conversation", systemImage: "headphones", action: openVoice)
                     .padding(.bottom, 12)
             }
@@ -370,7 +401,7 @@ struct SessionDetail: View {
     private func sessionPanes(in proxy: GeometryProxy) -> some View {
         let layout = SessionColumns(width: proxy.size.width, preferred: preferredWidth)
         let canSplit = layout.fits && width != .compact && typeSize < .xxLarge
-            && catalog.canReview && session != nil
+            && catalog.canReview && session != nil && session?.isChat != true
         let split = canSplit && panes.inspecting && panes.tab != .changes
         let trailing = split ? layout.size(offset: drag) : 0
         let showsReview = split || panes.tab == .changes || session == nil
@@ -381,11 +412,22 @@ struct SessionDetail: View {
         let discussing = panes.tab == .side && catalog.sideChat == true && session != nil
 
         let content = VStack(spacing: 0) {
+            if let session, session.accessMode == "full" || session.accessMode == "read" {
+                let full = session.accessMode == "full"
+                Label(full ? "Full access · \(session.host)" : "Read only · \(session.host)",
+                      systemImage: full ? "exclamationmark.shield.fill" : "eye")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(full ? Color.orange : Color.secondary)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+                    .background(full ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.08))
+                    .accessibilityIdentifier("code.session.access")
+            }
             if inCallTool == nil, panes.tab != .history, let speech, let voiceCall, voiceCall.busy {
                 VoiceCallBar(workspace: workspace, speech: speech, call: voiceCall,
                              permissions: session?.permissions, returnToChat: showCoding)
             }
-            if !focusMode && !editorFocused {
+            if !focusMode && !editorFocused && session?.isChat != true {
                 HStack(spacing: 0) {
                     paneBar(canSplit: canSplit, split: split)
                         #if os(iOS)

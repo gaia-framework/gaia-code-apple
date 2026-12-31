@@ -2,6 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>$(PRODUCT_BUNDLE_IDENTIFIER).session</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>gaia-code</string>
+            </array>
+        </dict>
+    </array>
     <key>GAIACodeChromeExtensionID</key>
     <string>$(GAIA_CODE_CHROME_EXTENSION_ID)</string>
     <key>NSFaceIDUsageDescription</key>
