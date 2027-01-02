@@ -253,6 +253,28 @@ diff, removed lines use the original file’s line numbers. Other lines
 use the updated file’s numbers. Switch to the split view to compare
 both versions side by side when space allows.
 
+## Recover from a failed task
+
+Open the session in Activity or Changes. **View changes** opens the saved diff
+when one is available. A saved edit and a successful verification are separate
+results. If verification did not finish, **Retry check** asks for confirmation
+and runs only the configured check against the reviewed revision. A completed
+check that reported failure uses **Rerun checks**. A changed local worktree,
+missing permission or missing check can make retry unavailable. Refresh and
+inspect the latest result before deciding what to do next.
+
+**Continue** focuses the composer for new instructions in this session.
+Nothing runs until you send them. **Acknowledge failure** clears the current
+alert and keeps the task in Recent. **Undo acknowledgment** restores the alert.
+A later failure, question or approval can still require attention. **Archive**
+moves an inactive task out of Recent and the filtered counts. Clear the filter
+and expand **Archived** to restore it. Acknowledgment does not change a check
+result, approve a tool or discard changes.
+
+Upgrade the GAIA Framework server first. Recovery actions appear when the server
+advertises support and supplies details for the failure. Older servers retain
+their existing review controls.
+
 ## Models and prompts
 
 Select a session to open **Activity**, or choose **New session**. If you left

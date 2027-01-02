@@ -13,6 +13,7 @@ struct SessionBrowser: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.codeLink) private var link
     @Environment(\.dismissCodeLink) private var dismissLink
+    @StateObject private var organization = CodeOrganizationViewModel()
     @State private var handoffFailed = false
     @State private var checkedRestore = false
     @State private var restoredDraft = false
@@ -72,7 +73,7 @@ struct SessionBrowser: View {
                 api: workspace.sessions, items: model.items, projects: catalog.projects == true,
                 archive: catalog.archive == true,
                 refreshID: model.refreshID, selectedID: model.selected, mode: .sidebar(search: model.filter),
-                catalog: catalog, renamed: { item in
+                catalog: catalog, organization: organization, renamed: { item in
                     model.update(item)
                     if model.selected == item.id { model.refreshID = UUID() }
                 }
@@ -220,7 +221,7 @@ struct SessionBrowser: View {
                     workspace: workspace, id: selected, catalog: catalog, panes: model.panes,
                     toolPresented: $toolPresented,
                     preferredWidth: $preferredWidth, refreshID: model.refreshID, refresh: load,
-                    questionDrafts: model.questionDrafts,
+                    organization: organization, questionDrafts: model.questionDrafts,
                     openRelated: { child in
                         guard model.selected == selected, model.catalog != nil else { return }
                         let reviewing = model.panes.tab == .changes
@@ -410,6 +411,7 @@ struct SessionBrowser: View {
                 }
             }
             .onChange(of: model.filter) { model.recordInteraction() }
+            .onChange(of: organization.refreshNeeded) { Task { await load() } }
             .background { SessionInteractionObserver(model: model) }
             .onChange(of: model.activeTask) {
                 if !workspace.isTrusted && model.activeTask { model.wakeAccessTimer() }
