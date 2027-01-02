@@ -19,6 +19,14 @@ bash scripts/verify-apple.sh 0.1.0 1
 
 Set `SIMULATOR_ID` to a disposable iPhone simulator UDID to select one explicitly. The script logs the output directory and checks both Release bundles' version, build number and default extension ID. Signing and real device work are separate. Keep team selections, credentials, provisioning profiles and local pairing codes off the branch.
 
+## App icon
+
+The [AppIcon set](../GaiaCode/Assets.xcassets/AppIcon.appiconset) uses the Apple Assistant’s 1024-pixel artwork. The same file supplies iPhone, iPad and the largest Mac slot. When the artwork changes, replace it and regenerate the smaller Mac PNGs at the pixel sizes in their filenames. Keep the in-app `GaiaMark` separate.
+
+The verification script checks the Mac icon resource and both mobile device families in the built bundles. To verify the appearance, launch a fresh build and check the Dock on Mac and the Home Screen on each simulator.
+
+[Mac icon](images/mac-app-icon.png) · [iPhone Home Screen](images/iphone-app-icon.png) · [iPad Home Screen](images/ipad-app-icon.png)
+
 ## Project layout
 
 The shared GaiaCode scheme builds the multiplatform app. Its synchronized
