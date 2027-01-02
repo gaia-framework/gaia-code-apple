@@ -574,7 +574,7 @@ private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
 
     func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
-    func updateUIGestureRecognizer(_ recognizer: UITapGestureRecognizer, context: Context) {
+    func updateUIGestureRecognizer(_: UITapGestureRecognizer, context: Context) {
         context.coordinator.interact = interact
     }
 

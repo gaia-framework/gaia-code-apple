@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// Offline reviews stay separate from the paired account and are never uploaded.
 struct Workbench: View {
-    var openingOffline: () -> Void = {}
+    var openingOffline: () -> Void = { /* The offline-only workbench has no pairing to suspend. */ }
     let onPair: () -> Void
     @State private var model = WorkbenchViewModel()
     @State private var importing = false

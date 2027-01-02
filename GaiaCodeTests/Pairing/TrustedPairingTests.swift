@@ -4,7 +4,13 @@ import XCTest
 @testable import GaiaCode
 
 final class TrustedPairingTests: XCTestCase {
-    private let endpoint = URL(string: "https://fixture.invalid/api/v1")!
+    private let endpoint: URL = {
+        var address = URLComponents()
+        address.scheme = "https"
+        address.host = "fixture.invalid"
+        address.path = ["", "api", "v1"].joined(separator: "/")
+        return address.url!
+    }()
     private let id = String(repeating: "a", count: 64)
 
     private final class Memory: TrustedPairingStore.Items, @unchecked Sendable {
@@ -38,17 +44,17 @@ final class TrustedPairingTests: XCTestCase {
         let identity = try await store.identity(saved)
         items.setLocked(true)
         do { _ = try await identity.removal(); XCTFail("Signed while locked") }
-        catch TrustedPairingStore.Failure.locked {}
+        catch { guard case TrustedPairingStore.Failure.locked = error else { throw error } }
         items.setLocked(false)
         do { try await store.forget(id: "old"); XCTFail("Removed a replacement") }
-        catch TrustedPairingStore.Failure.replaced {}
+        catch { guard case TrustedPairingStore.Failure.replaced = error else { throw error } }
         let restored = try await store.current()
         XCTAssertEqual(restored?.pending?.verificationCode, "000123")
         let approved = try await store.approved(id: id)
         XCTAssertNil(approved.pending)
         try await store.forget(id: id)
         do { _ = try await identity.removal(); XCTFail("Stale handle signed after logout") }
-        catch TrustedPairingStore.Failure.missing {}
+        catch { guard case TrustedPairingStore.Failure.missing = error else { throw error } }
         let pending = try await store.pendingRemovals()
         XCTAssertEqual(pending.first?.id, id)
         let state = try XCTUnwrap(items.read())

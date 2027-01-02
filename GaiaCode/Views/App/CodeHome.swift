@@ -25,7 +25,7 @@ struct CodeHome: View {
                     logoutUnconfirmed = !revoked
                 }
             } else if let active = trust.workspace, !offline {
-                SessionBrowser(workspace: active, renew: { trust.reconnect() }, disconnected: { _ in })
+                SessionBrowser(workspace: active, renew: { trust.reconnect() }, disconnected: { _ in /* TrustedPairing owns the reconnect or disconnected state. */ })
                     .id(trust.generation)
                     .safeAreaInset(edge: .top) {
                         if trust.verificationRequired {
