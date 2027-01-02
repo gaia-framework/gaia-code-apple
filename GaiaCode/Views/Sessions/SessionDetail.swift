@@ -306,8 +306,12 @@ struct SessionDetail: View {
     private func recovery(_ item: CodeSession) -> CodeFailureRecovery? {
         guard catalog.failureRecovery == true, item.currentFailure != nil, !panes.coding.busy,
               voiceCall?.busy != true, !(canShowAlongside && panes.inspecting) else { return nil }
+        // A single-repository result already links straight to the patch below.
+        // Keep a direct shortcut when the summary would open a repository list.
+        let showsDiffLink = item.review?.files?.isEmpty == false && item.parentTaskId == nil
+            && item.relatedTasks?.isEmpty != false
         return CodeFailureRecovery(item, api: workspace.sessions, catalog: catalog, organization: organization,
-            changes: { openTab(.changes) },
+            changes: showsDiffLink ? nil : { openTab(.changes) },
             followUp: CodingTurnModel.routeAvailable(item, catalog) ? focusComposer : nil,
             retry: workspace.sessions.allowsReview(.rerun, on: item, capabilities: catalog) ? {
                 openTab(.changes)
