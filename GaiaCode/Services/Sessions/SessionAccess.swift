@@ -3,6 +3,8 @@ import GaiaSDK
 
 @MainActor
 protocol SessionAccess: Sendable {
+    var isTrusted: Bool { get }
+    var hasRenewalInput: Bool { get }
     var expiration: Date? { get }
     var renewalDate: Date? { get }
     func renewIfDue() async throws

@@ -25,7 +25,15 @@ args=(-project GaiaCode.xcodeproj -scheme GaiaCode
 check_plist() {
     local file=$1
     python3 eng/macos-release.py app "$file" "$version" "$build"
-    echo "Verified $file for $version ($build) and the default Chrome Store ID."
+    if [[ "$file" == */Contents/Info.plist ]]; then
+        [[ $(plutil -extract CFBundleIconFile raw "$file") == AppIcon ]]
+        [[ -s "$(dirname "$file")/Resources/AppIcon.icns" ]]
+    else
+        for key in CFBundleIcons 'CFBundleIcons~ipad'; do
+            [[ $(plutil -extract "$key.CFBundlePrimaryIcon.CFBundleIconName" raw "$file") == AppIcon ]]
+        done
+    fi
+    echo "Verified version, build, Chrome Store ID and app icons in $file."
 }
 
 xcodebuild -version

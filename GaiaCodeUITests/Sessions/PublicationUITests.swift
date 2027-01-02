@@ -328,9 +328,13 @@ final class PublicationUITests: XCTestCase {
         capture("Search local repositories")
         local.tap()
         let inspection = app.descendants(matching: .any)["code.task.checkout"].firstMatch
+        let options = app.buttons["code.task.options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 6))
+        XCTAssertFalse(inspection.exists)
+        XCTAssertFalse(app.buttons["Refresh checkout"].exists)
+        options.tap()
         XCTAssertTrue(inspection.waitForExistence(timeout: 6))
         XCTAssertEqual(inspection.value as? String, "aaaaaaaaaa")
-        app.buttons["code.task.options"].firstMatch.tap()
         app.buttons["code.task.base"].firstMatch.tap()
         let branch = app.buttons["code.task.start.develop"].firstMatch
         XCTAssertTrue(branch.waitForExistence(timeout: 5))
@@ -338,6 +342,91 @@ final class PublicationUITests: XCTestCase {
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'dddddddddd'"), object: inspection)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 6), .completed)
         capture("Inspected local branch")
+    }
+
+    private func dismissPromptKeyboard() {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 2) else { return }
+        let hide = UIDevice.current.userInterfaceIdiom == .pad
+            ? keyboard.buttons["Hide keyboard"].firstMatch
+            : app.buttons["code.prompt.hideKeyboard"].firstMatch
+        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        hide.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+    }
+
+    func testCleanCheckoutAndRefreshLiveInSettingsWithoutBranchControls() {
+        // A host without optional branch or access capabilities still needs settings.
+        app.launchArguments = ["--ui-test-documents", "--fixture-create", "--fixture-local-checkout"]
+        app.launch()
+        let options = app.buttons["code.task.options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        let inspection = app.descendants(matching: .any)["code.task.checkout"].firstMatch
+        let refresh = app.buttons["Refresh checkout"].firstMatch
+        let prompt = app.descendants(matching: .any)["code.prompt"].firstMatch
+        prompt.tap()
+        prompt.typeText("Review calendar")
+        XCTAssertTrue(app.buttons["Send"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        dismissPromptKeyboard()
+        XCTAssertFalse(inspection.exists)
+        XCTAssertFalse(refresh.exists)
+        capture("Local task")
+        options.tap()
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        XCTAssertEqual(inspection.value as? String, "aaaaaaaaaa")
+        capture("Local checkout settings")
+        refresh.tap()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'bbbbbbbbbb'"), object: inspection)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 6), .completed)
+        options.tap()
+        XCTAssertTrue(inspection.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(refresh.exists)
+        XCTAssertEqual(prompt.value as? String, "Review calendar")
+    }
+
+    func testCheckoutWarningsStayVisibleOutsideSettings() {
+        launch(["--fixture-create", "--fixture-local-checkout", "--fixture-local-warnings"])
+        let changes = app.buttons["Local changes (1)"].firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["This host does not allow checks, direct shell access or restore."].exists)
+        XCTAssertFalse(app.buttons["Refresh checkout"].exists)
+        changes.tap()
+        XCTAssertTrue(app.staticTexts["Agenda.swift"].waitForExistence(timeout: 5))
+        capture("Local changes and disabled checks")
+    }
+
+    func testCheckoutFailureBlocksSendingUntilRetry() {
+        launch(["--fixture-create", "--fixture-local-checkout", "--fixture-local-offline"])
+        let warning = app.staticTexts["Couldn’t inspect the branch. Check that the Local Agent is connected."]
+        XCTAssertTrue(warning.waitForExistence(timeout: 8))
+        let prompt = app.descendants(matching: .any)["code.prompt"].firstMatch
+        prompt.tap()
+        prompt.typeText("Review calendar")
+        let send = app.buttons["Send"].firstMatch
+        XCTAssertFalse(send.isEnabled)
+        dismissPromptKeyboard()
+        app.buttons["Refresh checkout"].firstMatch.tap()
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertFalse(warning.exists)
+        XCTAssertFalse(app.buttons["Refresh checkout"].exists)
+    }
+
+    func testChangedBaseRevealsNewStartingCommit() {
+        launch(["--fixture-create", "--fixture-local-checkout", "--fixture-local-stale"])
+        let prompt = app.descendants(matching: .any)["code.prompt"].firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        prompt.tap()
+        prompt.typeText("Review calendar")
+        let send = app.buttons["Send"].firstMatch
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        send.tap()
+        let warning = app.staticTexts["The checkout changed. Review the latest commit before sending."]
+        XCTAssertTrue(warning.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let inspection = app.descendants(matching: .any)["code.task.checkout"].firstMatch
+        XCTAssertTrue(inspection.waitForExistence(timeout: 6))
+        XCTAssertEqual(inspection.value as? String, "bbbbbbbbbb")
+        capture("Changed checkout")
     }
 
     func testSearchMoreThanTwoHundredBranchesAndKeepDefaultName() {
@@ -441,6 +530,42 @@ final class PublicationUITests: XCTestCase {
         all.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.50)).tap()
         app.navigationBars["Additional repositories"].buttons["Cancel"].firstMatch.tap()
         XCTAssertEqual(scope.value as? String, "1 of 2")
+    }
+}
+#elseif os(macOS)
+import XCTest
+
+@MainActor
+final class MacPublicationUITests: XCTestCase {
+    func testWorkspaceSettingsRevealTheLocalCheckout() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-documents", "--fixture-create", "--fixture-publication",
+                               "--fixture-local-checkout"]
+        app.launch()
+        let options = app.buttons["code.task.options"].firstMatch
+        let inspection = app.descendants(matching: .any)["code.task.checkout"].firstMatch
+        let refresh = app.buttons["Refresh checkout"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        XCTAssertFalse(inspection.exists)
+        XCTAssertFalse(refresh.exists)
+        capture(app, "Local task")
+        options.click()
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        XCTAssertEqual(inspection.label, "Starting commit, aaaaaaaaaa")
+        capture(app, "Local checkout settings")
+        refresh.click()
+        XCTAssertTrue(inspection.wait(for: \.label, toEqual: "Starting commit, bbbbbbbbbb", timeout: 5))
+        options.click()
+        XCTAssertTrue(inspection.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(refresh.exists)
+    }
+
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 }
 #endif

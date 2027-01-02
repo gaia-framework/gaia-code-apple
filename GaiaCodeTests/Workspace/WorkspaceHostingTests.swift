@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import GaiaCodeReview
     import GaiaSDK
     import SwiftUI
     import XCTest
@@ -64,6 +65,28 @@
         }
 
         #if DEBUG
+        func testRecoveryFitsNarrowMacWindowWithoutSending() async throws {
+            let workspace = try DocumentsPreview.fixtureWorkspace(browser: true)
+            let task = try JSONDecoder().decode(CodeSession.self, from: Data("""
+            {"id":"calendar","title":"Calendar","state":"failed","version":2,"repository":"Example",
+             "branch":"main","host":"QA","model":"fixture","updatedAt":"now","targetId":"calendar",
+             "attentionReason":"failure","failure":{"phase":"verification","outcome":"incomplete",
+               "retryCheck":true,"id":"one","revision":"saved"},
+             "review":{"revision":"saved","diff":"+entry","checks":[],"truncated":false}}
+            """.utf8))
+            let capabilities = try JSONDecoder().decode(CodeCapabilities.self, from: Data("""
+            {"version":1,"enabled":true,"canCreate":true,"canReview":true,"actions":["rerun"],
+             "failureRecovery":true,"targets":[{"id":"calendar","name":"Calendar","branch":"main","host":"QA"}]}
+            """.utf8))
+            XCTAssertTrue(workspace.sessions.allowsReview(.rerun, on: task, capabilities: capabilities))
+            XCTAssertTrue(CodingTurnModel.routeAvailable(task, capabilities))
+            let untouched = { XCTFail("Rendering must not submit an operation") }
+            let recovery = CodeFailureRecovery(task, api: workspace.sessions, catalog: capabilities,
+                                               organization: CodeOrganizationViewModel(),
+                                               changes: untouched, followUp: untouched, retry: untouched)
+            try await render("Retry check", content: recovery.padding(), width: 360, height: 340)
+        }
+
         func testBrowserPreservesStateAcrossWindowLayouts() async throws {
             let workspace = try DocumentsPreview.fixtureWorkspace(browser: true)
             let catalog = try await workspace.sessions.capabilities()

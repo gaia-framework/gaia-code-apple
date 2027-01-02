@@ -11,6 +11,8 @@ struct SessionDetail: View {
     @Binding var preferredWidth: Double
     let refreshID: UUID
     let refresh: () async -> Void
+    var organization = CodeOrganizationViewModel()
+    @State private var requestedRetry: CodeSession?
     var questionDrafts = QuestionDraftStore()
     var openRelated: ((CodeSession) -> Void)?
     let changed: (CodeSession) -> Void
@@ -292,6 +294,31 @@ struct SessionDetail: View {
         panes.select(.history)
     }
 
+    private func focusComposer() {
+        showCoding()
+        Task { @MainActor in
+            await Task.yield()
+            guard panes.tab == .history, codingAvailable else { return }
+            taskFocused = true
+        }
+    }
+
+    private func recovery(_ item: CodeSession) -> CodeFailureRecovery? {
+        guard catalog.failureRecovery == true, item.currentFailure != nil, !panes.coding.busy,
+              voiceCall?.busy != true, !(canShowAlongside && panes.inspecting) else { return nil }
+        // A single-repository result already links straight to the patch below.
+        // Keep a direct shortcut when the summary would open a repository list.
+        let showsDiffLink = item.review?.files?.isEmpty == false && item.parentTaskId == nil
+            && item.relatedTasks?.isEmpty != false
+        return CodeFailureRecovery(item, api: workspace.sessions, catalog: catalog, organization: organization,
+            changes: showsDiffLink ? nil : { openTab(.changes) },
+            followUp: CodingTurnModel.routeAvailable(item, catalog) ? focusComposer : nil,
+            retry: workspace.sessions.allowsReview(.rerun, on: item, capabilities: catalog) ? {
+                openTab(.changes)
+                requestedRetry = item
+            } : nil)
+    }
+
     private func showQuestions() {
         taskFocused = false
         panes.select(.side)
@@ -320,7 +347,7 @@ struct SessionDetail: View {
                            openChanges: { openTab(.changes) },
                            openChecks: allowedTabs.contains(.checks) ? { openTab(.checks) } : nil,
                            canNavigate: !panes.coding.busy && voiceCall?.busy != true,
-                           showsControls: codingAvailable,
+                           recovery: recovery(item), showsControls: codingAvailable,
                            insert: acceptsHistory ? { addToDraft($0, from: item) } : nil,
                            compose: acceptsHistory ? { compose($0, from: item) } : nil)
             if codingAvailable {
@@ -468,10 +495,11 @@ struct SessionDetail: View {
                     isInspector: split,
                     reviewPresented: reviewShowing, checksOnly: reviewShowing && visibleTool == .checks,
                     submittedTurn: panes.coding.receipt,
-                    requestChanges: showCoding,
+                    requestChanges: focusComposer,
                     // A hidden iOS list can leave a recycled action in the accessibility tree.
                     showsTaskControls: reviewShowing
                         && !(panes.tab == .history && codingAvailable),
+                    organization: organization, requestedRetry: $requestedRetry,
                     sessionChanged: { item in
                         session = item
                         if let item { changed(item) }

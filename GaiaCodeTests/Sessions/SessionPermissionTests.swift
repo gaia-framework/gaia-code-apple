@@ -32,6 +32,30 @@ final class SessionPermissionTests: XCTestCase {
     }
 
     @MainActor
+    func testRememberedDraftRequiresSameAuthorityTargetAndFreshAccess() throws {
+        let original = SessionBrowserViewModel()
+        original.catalog = try catalog()
+        let item = try session()
+        original.show(item)
+        original.panes.coding.draft = "Ready for review"
+        let saved = try XCTUnwrap(original.rememberedSelection)
+        let next = SessionBrowserViewModel()
+        next.catalog = try catalog(owner: "another")
+        XCTAssertFalse(next.restore(saved, item: item))
+        XCTAssertNil(next.selected)
+        next.catalog = try catalog()
+        XCTAssertFalse(next.restore(saved, item: try session(target: "removed")))
+        XCTAssertNil(next.selected)
+        XCTAssertTrue(next.restore(saved, item: item))
+        XCTAssertEqual(next.selected, item.id)
+        XCTAssertEqual(next.panes.coding.draft, "Ready for review")
+        XCTAssertNil(next.panes.coding.retry)
+        XCTAssertFalse(next.panes.coding.busy)
+        next.expire()
+        XCTAssertNil(next.rememberedSelection)
+    }
+
+    @MainActor
     func testSidebarPollUpdatesOtherSessionsWithoutResettingPagesOrDrafts() async throws {
         let browser = SessionBrowserViewModel()
         browser.catalog = try catalog()

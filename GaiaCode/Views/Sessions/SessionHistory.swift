@@ -13,6 +13,7 @@ struct SessionHistory: View {
     let openChecks: (() -> Void)?
     let canNavigate: Bool
 
+    var recovery: CodeFailureRecovery?
     var showsControls = false
     var insert: ((String) -> Void)?
     var compose: ((CodeTurnView.DraftAction) -> Void)?
@@ -130,6 +131,7 @@ struct SessionHistory: View {
             }
             if latest {
                 latestRows(page)
+                if let recovery { recovery }
                 if canReview {
                     RelatedRepositories(parent: item, api: api, canNavigate: canNavigate,
                                         open: openRelated, changes: openChanges, checks: openChecks)
