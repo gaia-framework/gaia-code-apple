@@ -27,7 +27,7 @@ a secure Code web address. Sign in there separately. You can also use
 
 ## Pairing and access
 
-Each new window starts at **GAIA Code**. Choose **Open offline review**
+Without a remembered device, each new window starts at **GAIA Code**. Choose **Open offline review**
 to read a saved session JSON file locally. To connect, follow the steps below.
 
 In GAIA Assistant on iPhone or iPad, choose **More → Code → Pair GAIA Code**.
@@ -44,7 +44,7 @@ On Mac the ellipsis menu stays in the main toolbar when the sidebar
 is hidden. Open Settings from the [gear beside the sidebar toggle](images/mac-sidebar.png)
 or press Command-Comma.
 
-The foreground app renews eligible access near that deadline while in use
+With **Stay signed in** off, the foreground app renews eligible access near that deadline while in use
 or while the selected task is active. It checks again when you return or
 submit a message, sharing simultaneous renewal requests. A temporary connection
 failure schedules a retry while the current grant is valid. No message is
@@ -54,9 +54,42 @@ Choose **Pair again** and use a fresh one-time code. The server address is
 prefilled for this reconnect. Reopen the session to continue from its saved history.
 To review connected clients on the web, open **Code → Devices → Paired sessions**.
 
-The window holds its own Code credential in memory. Use **Disconnect**
+A temporary window holds its own Code credential in memory. Use **Disconnect**
 to request revocation before closing it. If disconnected offline, server
 access may remain valid until expiration.
+
+### Stay signed in
+
+On supported servers, **Stay signed in** is off by default. Turn it on only
+on a device you trust. Enter a recognizable name. In GAIA Assistant, open
+**More → Code → Paired devices**. Check the account and server and compare
+the name and six digits. Approve only a request you started. Choose **I
+approved this device** in Code. If the Keychain is unavailable you can
+continue temporarily. You can still open offline reviews while disconnected.
+
+The server sets the number of days a device can remain inactive. An
+administrator may allow **Stay signed in until removed** as a separate choice
+during approval. Both options remain subject to revocation and current access.
+Closing all windows, quitting or restarting leaves a trusted installation
+paired. A visible but unattended window, background polling and a running
+task cannot keep the trusted connection alive. Interact with the app or
+return to the window to reconnect. Its next active window proves the device key, checks the current
+task list and reopens a permitted task. An unsent text draft can return
+when the same task and account still have writing access. Check history
+before sending. Reconnection never sends a prompt, command or approval.
+
+For a sensitive action, sign in again to the same account in GAIA Assistant
+and use **Verify again** on that device. In Code, choose **Reconnect after
+verification** and review the action again. Reconnecting never grants
+additional repository or desktop privileges.
+
+**Sign out and forget this device** ends trusted access in every window using
+that installation. Save edits in other windows first. When offline, the app
+removes the usable key and keeps a removal request for delivery. Use **Retry
+removal** or remove the installation in Assistant if you cannot reconnect.
+Use Assistant to remove a lost device. Signing out of the authorizing
+Assistant session can also end linked access. Running tasks are separate.
+Use the task’s stop action if it should not continue.
 
 ## Import a GitHub repository for Managed Docker
 
@@ -219,6 +252,28 @@ A **Completed** session can still have changes to review. In a unified
 diff, removed lines use the original file’s line numbers. Other lines
 use the updated file’s numbers. Switch to the split view to compare
 both versions side by side when space allows.
+
+## Recover from a failed task
+
+Open the session in Activity or Changes. **View changes** opens the saved diff
+when one is available. A saved edit and a successful verification are separate
+results. If verification did not finish, **Retry check** asks for confirmation
+and runs only the configured check against the reviewed revision. A completed
+check that reported failure uses **Rerun checks**. A changed local worktree,
+missing permission or missing check can make retry unavailable. Refresh and
+inspect the latest result before deciding what to do next.
+
+**Continue** focuses the composer for new instructions in this session.
+Nothing runs until you send them. **Acknowledge failure** clears the current
+alert and keeps the task in Recent. **Undo acknowledgment** restores the alert.
+A later failure, question or approval can still require attention. **Archive**
+moves an inactive task out of Recent and the filtered counts. Clear the filter
+and expand **Archived** to restore it. Acknowledgment does not change a check
+result, approve a tool or discard changes.
+
+Upgrade the GAIA Framework server first. Recovery actions appear when the server
+advertises support and supplies details for the failure. Older servers retain
+their existing review controls.
 
 ## Models and prompts
 

@@ -308,3 +308,22 @@ draft scope per case. See [multi-file fixture checks](DEVELOPMENT.md#multi-file-
 for launch arguments and the simulated concurrent edit.
 
 Add state and storage tests to [GaiaCodeTests](../GaiaCodeTests) and native interactions to [GaiaCodeUITests](../GaiaCodeUITests). Exercise background return, process termination, expired access, concurrent windows and a stale remote file separately. See [setup and simulator commands](DEVELOPMENT.md).
+
+
+## Trusted pairing
+
+`TrustedPairing` coordinates one enrolled installation and one foreground
+restore across windows. Each temporary pairing stays local to its window.
+`TrustedPairingStore` serializes a device-only, when-unlocked Keychain item
+separate from editor and question drafts. Use the Secure Enclave when
+available. On other supported hardware use CryptoKit P-256 in the protected
+item. Neither the one-time pairing code nor the short-lived bearer belongs on
+disk. The pending comparison code is cleared on successful proof.
+
+The SDK restricts the origin and challenge purpose and serializes proof
+renewal. A cold restore reads fresh capabilities and an authorized task
+before matching the byte-exact task, target and server-provided draft scope.
+Only plain unsent composer text is eligible. A blocked grant, task or account
+must never restore an action or elevated permission. On local sign-out, swap
+the registration for its purpose-bound removal receipt in one Keychain
+update. This lets removal finish later without retaining signing access.
