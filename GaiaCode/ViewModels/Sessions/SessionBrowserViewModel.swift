@@ -138,6 +138,30 @@ final class SessionBrowserViewModel {
         }
     }
 
+    var rememberedSelection: TrustedPairingStore.Selection? {
+        guard let catalog, let scope = catalog.draftScope, !scope.isEmpty,
+              let selected, let session = item(for: selected), Drafts.permitted(session.targetId, catalog) else { return nil }
+        let coding = panes.coding
+        let draft = !coding.busy && coding.retry == nil && !coding.media.occupied
+            && coding.draft.utf16.count <= CodingTurnModel.limit && CodingTurnModel.allowed(session, catalog)
+            ? coding.draft : ""
+        return .init(task: selected, authority: Data(scope.utf8),
+                     target: session.targetId.map { Data($0.utf8) }, draft: draft)
+    }
+
+    /// The last task is a lookup hint, never a grant. Only rehydrate plain unsent text.
+    func restore(_ saved: TrustedPairingStore.Selection, item: CodeSession) -> Bool {
+        guard let catalog, catalog.available, let scope = catalog.draftScope, !scope.isEmpty,
+              selected == nil, !renewalRequired, saved.authority == Data(scope.utf8),
+              saved.task.utf8.elementsEqual(item.id.utf8), saved.target == item.targetId.map({ Data($0.utf8) }),
+              Drafts.permitted(item.targetId, catalog) else { return false }
+        show(item)
+        guard !saved.draft.isEmpty, CodingTurnModel.allowed(item, catalog), panes.coding.draft.isEmpty,
+              saved.draft.utf16.count <= CodingTurnModel.limit else { return false }
+        panes.coding.draft = saved.draft
+        return true
+    }
+
     func clearDocuments() {
         drafts.removeAll()
         for files in suspended.values { files.invalidate() }
@@ -194,7 +218,7 @@ final class SessionBrowserViewModel {
             if let due = workspace.renewalDate {
                 if now < due {
                     next = due
-                } else if recentlyUsed(now: now) {
+                } else if workspace.isTrusted ? workspace.hasRenewalInput : recentlyUsed(now: now) {
                     // A pending renewal cannot extend access by itself. The
                     // child timer is cancelled on reply or scene cancellation.
                     async let _: Void = enforceDeadline(expiration, workspace)

@@ -45,7 +45,7 @@ Select the **GaiaCode** scheme and a Mac or simulator. Choose your development t
 On iPhone, iPad and Mac, the welcome screen offers **Pair with GAIA** for a connected workspace and **Open offline review** to inspect a saved review locally.
 
 1. In GAIA Assistant on iPhone or iPad, open **More → Code → Pair GAIA Code**. On the web, choose **Code → Devices → Pair GAIA Code**. Request a one-time pairing code for the device.
-2. In GAIA Code, choose **Pair with GAIA**, enter the issuing server’s HTTPS address ending in `/api/v1`, then enter the code.
+2. In GAIA Code, choose **Pair with GAIA**, enter the issuing server’s HTTPS address ending in `/api/v1`, then enter the code. On a trusted device, you can choose **Stay signed in** when the server offers it. Approve the matching digits in Assistant → Code → Paired devices. See [Pairing and access](docs/SESSIONS.md#pairing-and-access).
 3. Choose **New session**. Select a repository under **Destination** to work with files. Check the base branch, host, model and permissions. Try “Read the project overview and explain how to run its tests.”
 4. Follow progress in **Activity**. Answer questions or review tool requests as they arrive. Open **Changes** to inspect the exact revision, files and checks.
 

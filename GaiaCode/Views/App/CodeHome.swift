@@ -4,6 +4,10 @@ import SwiftUI
 struct CodeHome: View {
     @Environment(\.codeLink) private var link
     @Environment(\.dismissCodeLink) private var dismissLink
+    @Environment(\.scenePhase) private var phase
+    @State private var window = UUID()
+    @State private var offline = false
+    private let trust = TrustedPairing.shared
     @State private var workspace: CodeWorkspaceClient?
     @State private var pairing = false
     @State private var reconnectAddress = ""
@@ -20,8 +24,28 @@ struct CodeHome: View {
                     self.workspace = nil
                     logoutUnconfirmed = !revoked
                 }
+            } else if let active = trust.workspace, !offline {
+                SessionBrowser(workspace: active, renew: { trust.reconnect() }, disconnected: { _ in })
+                    .id(trust.generation)
+                    .safeAreaInset(edge: .top) {
+                        if trust.verificationRequired {
+                            VStack {
+                                Text("Open Paired devices in GAIA Assistant and choose Verify again. Then reconnect and review the action before submitting.")
+                                Button("Reconnect after verification") { trust.reconnect() }
+                            }
+                            .padding()
+                        }
+                    }
+            } else if trust.state != .disconnected && !offline {
+                ReconnectView(trust: trust, openOffline: { offline = true }, openTemporary: { pairing = true })
             } else {
-                Workbench { pairing = true }
+                Workbench(openingOffline: { offline = true }, onPair: { pairing = true })
+                    .safeAreaInset(edge: .top) {
+                        if offline && trust.state != .disconnected {
+                            Button("Return to paired device and close offline reviews") { offline = false }
+                                .padding()
+                        }
+                    }
                     .safeAreaInset(edge: .top) {
                         if link != nil {
                             VStack(alignment: .leading, spacing: 8) {
@@ -36,6 +60,21 @@ struct CodeHome: View {
                             .padding()
                         }
                     }
+            }
+        }
+        .onChange(of: phase == .active && workspace == nil && !offline, initial: true) { _, active in
+            if active { trust.activate(window) } else { trust.deactivate(window) }
+        }
+        .onDisappear { trust.deactivate(window) }
+        .onChange(of: trust.state) {
+            if trust.state == .pending && pairing { offline = false; pairing = false }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if trust.removalPending {
+                VStack {
+                    Text("Signed out here. Remote removal is pending. You can also remove this device in GAIA Assistant.")
+                    Button("Retry removal") { Task { await trust.deliverRemovals() } }
+                }.font(.footnote).padding()
             }
         }
         .sheet(isPresented: $pairing) {

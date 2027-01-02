@@ -14,6 +14,11 @@ struct SessionBrowser: View {
     @Environment(\.codeLink) private var link
     @Environment(\.dismissCodeLink) private var dismissLink
     @State private var handoffFailed = false
+    @State private var checkedRestore = false
+    @State private var restoredDraft = false
+    private let trust = TrustedPairing.shared
+    private var disconnectTitle: String { workspace.isTrusted ? "Sign out and forget this device" : "Disconnect" }
+    private var reconnectTitle: String { workspace.isTrusted ? "Reconnect" : "Pair again" }
     @State private var linked = false
     @State private var signingOut = false
     @State private var confirmLogout = false
@@ -33,7 +38,7 @@ struct SessionBrowser: View {
     @ViewBuilder private var sidebarRows: some View {
         if model.renewalRequired {
             Label("This device’s access ended. Reconnect to continue here. Your task history is saved.", systemImage: "lock")
-            Button("Pair again", systemImage: "link", action: renew)
+            Button(reconnectTitle, systemImage: "link", action: renew)
         } else if model.failed || model.sidebarStale {
             Text(
                 model.catalog == nil
@@ -110,19 +115,23 @@ struct SessionBrowser: View {
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
                 .keyboardShortcut("r")
             Divider()
-            Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+            if workspace.isTrusted {
+                Text("Stay signed in on this device")
+                Button("Reconnect after verification", systemImage: "checkmark.shield", action: renew)
+            }
+            Button(disconnectTitle, systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                 confirmLogout = true
             }
-            .disabled(model.renewalRequired)
+            .disabled(model.renewalRequired && !workspace.isTrusted)
         }
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif
         .confirmationDialog(
-            "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
+            workspace.isTrusted ? "Sign out of all windows using this device? Running tasks can continue." : "Disconnect and revoke this window’s access?", isPresented: $confirmLogout,
             titleVisibility: .visible
         ) {
-            Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+            Button(disconnectTitle, role: .destructive) { Task { await disconnect() } }
         }
     }
 
@@ -247,9 +256,10 @@ struct SessionBrowser: View {
             ContentUnavailableView {
                 Label("Reconnect to GAIA", systemImage: "lock")
             } description: {
-                Text("Pairing expired or was revoked. Your task history is saved. Get a new pairing code in GAIA to continue.")
+                Text(workspace.isTrusted ? "Reconnect to check access and refresh your tasks." :
+                     "Pairing expired or was revoked. Your task history is saved. Get a new pairing code in GAIA to continue.")
             } actions: {
-                Button("Pair again", systemImage: "link", action: renew).buttonStyle(.borderedProminent)
+                Button(reconnectTitle, systemImage: "link", action: renew).buttonStyle(.borderedProminent)
             }
         } else {
             ContentUnavailableView(
@@ -343,10 +353,24 @@ struct SessionBrowser: View {
         return model.sidebarRefresh
     }
 
+    private func foregroundInteraction() {
+        guard phase == .active, !signingOut else { return }
+        if workspace.isTrusted {
+            guard trust.workspace?.sharesLease(with: workspace) == true else { return }
+            if model.renewalRequired || (workspace.expiration ?? .distantPast) <= Date() {
+                renew()
+                return
+            }
+            trust.noteForegroundInteraction()
+        }
+        model.recordInteraction()
+    }
+
     private var activeNavigation: some View {
         navigation
             .task(id: phase) {
                 guard phase == .active else { return }
+                // CodeHome records real scene activation. Rebuilding a view is not input.
                 model.recordInteraction()
                 if !toolPresented { await load() }
                 #if DEBUG
@@ -371,14 +395,25 @@ struct SessionBrowser: View {
     private var interactiveNavigation: some View {
         activeNavigation
             #if os(iOS)
-            .gesture(SessionTouchObserver(model: model))
+            .gesture(SessionTouchObserver(interact: foregroundInteraction))
             #else
-            .simultaneousGesture(TapGesture().onEnded { model.recordInteraction() })
-            .simultaneousGesture(DragGesture().onEnded { _ in model.recordInteraction() })
+            .simultaneousGesture(TapGesture().onEnded { foregroundInteraction() })
+            .simultaneousGesture(DragGesture().onEnded { _ in foregroundInteraction() })
             #endif
+            .onKeyPress(phases: .down) { _ in
+                if workspace.isTrusted { foregroundInteraction() }
+                return .ignored
+            }
+            .onChange(of: model.rememberedSelection) { _, selection in
+                if workspace.isTrusted, checkedRestore, phase == .active, let selection {
+                    trust.remember(selection, workspace: workspace)
+                }
+            }
             .onChange(of: model.filter) { model.recordInteraction() }
             .background { SessionInteractionObserver(model: model) }
-            .onChange(of: model.activeTask) { if model.activeTask { model.wakeAccessTimer() } }
+            .onChange(of: model.activeTask) {
+                if !workspace.isTrusted && model.activeTask { model.wakeAccessTimer() }
+            }
             .alert("Some edits may be lost", isPresented: $confirmUnprotected) {
                 Button("Keep working", role: .cancel) { confirmUnprotected = false }
                 Button("Disconnect anyway", role: .destructive) { Task { await disconnect(discarding: true) } }
@@ -392,6 +427,11 @@ struct SessionBrowser: View {
         interactiveNavigation
             .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             .task(id: readyLink) { await openLinkedSession() }
+            .alert("Restored an unsent draft", isPresented: $restoredDraft) {
+                Button("OK") { restoredDraft = false }
+            } message: {
+                Text("Check the latest task history before sending. Nothing was submitted during reconnection.")
+            }
             .alert("Session unavailable", isPresented: $handoffFailed) {
                 Button("OK") { handoffFailed = false }
             } message: {
@@ -427,7 +467,24 @@ struct SessionBrowser: View {
             .modifier(CodeSpeechScope(workspace: workspace, catalog: signingOut ? nil : model.catalog))
     }
 
-    private func load() async { await model.load(workspace) }
+    private func load() async {
+        await model.load(workspace)
+        guard workspace.isTrusted, trust.workspace?.sharesLease(with: workspace) == true,
+              !checkedRestore, !Task.isCancelled, model.catalog != nil else { return }
+        checkedRestore = true
+        guard link == nil, model.selected == nil, let selection = trust.saved?.selection else { return }
+        let generation = model.generation
+        let item: CodeSession
+        if let row = model.items.first(where: { $0.id.utf8.elementsEqual(selection.task.utf8) }) {
+            item = row
+        } else {
+            guard let row = try? await workspace.sessions.detail(id: selection.task) else { return }
+            item = row
+        }
+        guard phase == .active, !Task.isCancelled, generation == model.generation,
+              link == nil, model.selected == nil, trust.workspace?.sharesLease(with: workspace) == true else { return }
+        restoredDraft = model.restore(selection, item: item)
+    }
 
     private var readyLink: SessionLinkRequest? {
         guard phase == .active, !signingOut, !linked, !toolPresented, !model.creating,
@@ -468,6 +525,11 @@ struct SessionBrowser: View {
         }
         await model.questionDrafts.disconnect(server: workspace.apiRoot, authority: model.catalog?.draftScope)
         model.clearDocuments()
+        if workspace.isTrusted {
+            if trust.workspace?.sharesLease(with: workspace) == true { await trust.forget() }
+            signingOut = false
+            return
+        }
         do {
             try await workspace.logout()
             disconnected(true)
@@ -497,22 +559,26 @@ private struct SessionInteractionObserver: View {
 /// SwiftUI gestures on the split view can consume List row and disclosure
 /// taps. Observe the start of a touch without participating in recognition.
 private struct SessionTouchObserver: UIGestureRecognizerRepresentable {
-    let model: SessionBrowserViewModel
+    let interact: @MainActor () -> Void
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        weak var model: SessionBrowserViewModel?
+        var interact: (@MainActor () -> Void)?
 
         func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
-            model?.recordInteraction()
+            interact?()
             return false
         }
     }
 
     func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
+    func updateUIGestureRecognizer(_ recognizer: UITapGestureRecognizer, context: Context) {
+        context.coordinator.interact = interact
+    }
+
     func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
         let observer = UITapGestureRecognizer()
-        context.coordinator.model = model
+        context.coordinator.interact = interact
         observer.delegate = context.coordinator
         observer.cancelsTouchesInView = false
         observer.delaysTouchesEnded = false
