@@ -67,6 +67,7 @@
                 ENABLE_USER_SELECTED_FILES = readonly;
                 GAIA_CODE_CHROME_EXTENSION_ID = gdmfihlgaffpcdicfglppceflbikpmhg;
                 GENERATE_INFOPLIST_FILE = YES;
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
                 INFOPLIST_FILE = "GaiaCode-Info.plist";
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
                 INFOPLIST_KEY_NSMicrophoneUsageDescription = "GAIA Code sends microphone audio to your chosen voice provider only during a call you start.";
@@ -99,6 +100,7 @@
                 ENABLE_USER_SELECTED_FILES = readonly;
                 GAIA_CODE_CHROME_EXTENSION_ID = gdmfihlgaffpcdicfglppceflbikpmhg;
                 GENERATE_INFOPLIST_FILE = YES;
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
                 INFOPLIST_FILE = "GaiaCode-Info.plist";
                 INFOPLIST_KEY_CFBundleDisplayName = "GAIA Code";
                 INFOPLIST_KEY_NSMicrophoneUsageDescription = "GAIA Code sends microphone audio to your chosen voice provider only during a call you start.";
