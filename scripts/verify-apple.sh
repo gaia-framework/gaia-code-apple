@@ -27,7 +27,7 @@ check_plist() {
     python3 eng/macos-release.py app "$file" "$version" "$build"
     if [[ "$file" == */Contents/Info.plist ]]; then
         [[ $(plutil -extract CFBundleIconFile raw "$file") == AppIcon ]]
-        test -s "$(dirname "$file")/Resources/AppIcon.icns"
+        [[ -s "$(dirname "$file")/Resources/AppIcon.icns" ]]
     else
         for key in CFBundleIcons 'CFBundleIcons~ipad'; do
             [[ $(plutil -extract "$key.CFBundlePrimaryIcon.CFBundleIconName" raw "$file") == AppIcon ]]
